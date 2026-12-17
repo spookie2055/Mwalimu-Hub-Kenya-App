@@ -1,3 +1,4 @@
+import { useOptionalTheme } from '../../context/ThemeContext';
 import { BRAND_ASSETS, PRODUCT_NAME } from '../../lib/brand';
 
 export type ProductLogoVariant = 'stacked' | 'wide' | 'icon';
@@ -8,6 +9,7 @@ interface ProductLogoProps {
   imgClassName?: string;
   pulse?: boolean;
   alt?: string;
+  forceDefaultBrand?: boolean;
 }
 
 const VARIANT_SRC: Record<ProductLogoVariant, string> = {
@@ -32,25 +34,54 @@ const DEFAULT_IMG: Record<ProductLogoVariant, string> = {
 };
 
 /**
- * Renders the official Mwalimu Hub logo variants on a clean white card surface
- * (including in dark mode) without stretching, recolouring, or redrawing.
+ * Renders the main app logo/icon: defaults to the official Mwalimu Hub logo variants,
+ * or displays the chosen school badge / custom app icon when customized.
  */
 export function ProductLogo({
   variant = 'wide',
   className = '',
   imgClassName = '',
   pulse = false,
-  alt = PRODUCT_NAME,
+  alt,
+  forceDefaultBrand = false,
 }: ProductLogoProps) {
+  const themeCtx = useOptionalTheme();
+  const mode = themeCtx?.effectiveBrandConfig.appIconMode ?? 'mwalimu';
+  const customIcon = themeCtx?.effectiveAppIconUrl ?? '';
+  const useCustomBrandIcon =
+    !forceDefaultBrand &&
+    mode !== 'mwalimu' &&
+    Boolean(customIcon) &&
+    customIcon !== BRAND_ASSETS.logoIcon;
+
+  const src = useCustomBrandIcon ? customIcon : VARIANT_SRC[variant];
+  const resolvedAlt =
+    alt ||
+    (useCustomBrandIcon && themeCtx?.schoolName ? themeCtx.schoolName : PRODUCT_NAME);
+
+  const customImgClasses = useCustomBrandIcon
+    ? variant === 'stacked'
+      ? 'h-20 w-20 rounded-2xl object-contain select-none'
+      : variant === 'wide'
+        ? 'h-9 w-9 rounded-xl object-contain select-none'
+        : 'rounded-lg object-contain select-none'
+    : '';
+
   return (
     <span
       className={`${DEFAULT_WRAPPER[variant]} ${pulse ? 'animate-[pulse_2.2s_ease-in-out_infinite]' : ''} ${className}`.trim()}
     >
       <img
-        src={VARIANT_SRC[variant]}
-        alt={alt}
-        className={`${DEFAULT_IMG[variant]} ${imgClassName}`.trim()}
+        src={src}
+        alt={resolvedAlt}
+        referrerPolicy="no-referrer"
+        className={`${DEFAULT_IMG[variant]} ${imgClassName} ${customImgClasses}`.trim()}
       />
+      {useCustomBrandIcon && variant !== 'icon' && themeCtx?.schoolName && (
+        <span className="ml-2.5 pr-1 font-[var(--font-head)] font-extrabold text-sm text-[#0d1b5e] max-w-[160px] truncate">
+          {themeCtx.schoolName}
+        </span>
+      )}
     </span>
   );
 }

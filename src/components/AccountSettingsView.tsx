@@ -25,6 +25,7 @@ import { resizeImageUnderLimit } from '../lib/imageResize';
 import { sendPasswordResetOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
 import { AppUpdateButton } from './PWAInstallButton';
+import { BrandCustomizerSection } from './BrandCustomizerSection';
 import { SignatoryPadSection } from './teach/SignatoryPadSection';
 import { Chip, GlassCard, Pill, SaveButton } from './ui';
 
@@ -833,6 +834,9 @@ export function AccountSettingsView() {
           </div>
         </div>
       </GlassCard>
+
+      {/* Personal Theme Colors & Main App Icon */}
+      <BrandCustomizerSection mode="personal" />
 
       {/* Appearance, Install, Always-Visible Update Now & Sign Out */}
       <GlassCard as="section" padding="md" className="space-y-4">

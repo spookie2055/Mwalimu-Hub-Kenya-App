@@ -50,10 +50,10 @@ export function StatTile({
       <>
         <span
           className={`h-11 w-11 rounded-full ${
-            iconBgClass ?? 'bg-[#dce8fb] dark:bg-[#1d2e5c]'
+            iconBgClass ?? 'bg-[rgba(var(--mh-primary-rgb),0.12)] dark:bg-[rgba(var(--mh-primary-rgb),0.22)]'
           } ${
-            iconBgClass ? iconTextClass : 'text-[#0038c7] dark:text-[#8da2ff]'
-          } inline-flex items-center justify-center shrink-0`}
+            iconBgClass ? iconTextClass : 'text-[var(--mh-primary)]'
+          } inline-flex items-center justify-center shrink-0 shadow-[0_0_14px_-4px_rgba(var(--mh-primary-rgb),0.32)] transition-transform duration-200 group-hover:scale-105`}
         >
           <Icon className="h-5 w-5" aria-hidden="true" />
         </span>
@@ -74,7 +74,7 @@ export function StatTile({
       <>
         <div className="flex items-start justify-between gap-2">
           <span
-            className={`h-10 w-10 rounded-[14px] ${iconBgClass ?? gradientClass} ${iconTextClass} inline-flex items-center justify-center shadow-[var(--mh-shadow-sm)] shrink-0`}
+            className={`h-10 w-10 rounded-[14px] ${iconBgClass ?? gradientClass} ${iconTextClass} inline-flex items-center justify-center shadow-[0_6px_16px_-6px_rgba(var(--mh-primary-rgb),0.45)] shrink-0 transition-transform duration-200 group-hover:scale-105`}
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
@@ -97,17 +97,17 @@ export function StatTile({
 
   const layoutClasses =
     variant === 'centered'
-      ? 'glass !rounded-[20px] px-2.5 py-3.5 min-w-0 flex flex-col items-center justify-center gap-2 text-center'
-      : 'glass !rounded-[22px] p-4 min-w-0 flex flex-col justify-between gap-3';
+      ? 'stat-tile mh-card-smooth glass !rounded-[20px] px-2.5 py-3.5 min-w-0 flex flex-col items-center justify-center gap-2 text-center'
+      : 'stat-tile mh-card-smooth glass !rounded-[22px] p-4 min-w-0 flex flex-col justify-between gap-3';
 
   if (interactive) {
     return (
       <button
         type="button"
         onClick={handlePress}
-        className={`${layoutClasses} ${
+        className={`group ${layoutClasses} ${
           variant === 'centered' ? 'text-center' : 'text-left'
-        } active:scale-[0.98] transition-transform ${className}`.trim()}
+        } hover:-translate-y-0.5 hover:shadow-[0_12px_26px_-10px_rgba(var(--mh-primary-rgb),0.32),0_0_16px_-6px_rgba(var(--mh-primary-rgb),0.26)] active:scale-[0.975] active:opacity-90 ${className}`.trim()}
       >
         {inner}
       </button>

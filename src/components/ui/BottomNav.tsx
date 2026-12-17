@@ -30,20 +30,20 @@ export function BottomNav({ items, isItemActive }: BottomNavProps) {
               key={item.to}
               to={item.to}
               end={item.end}
-              className="relative min-h-[48px] h-full min-w-0 flex flex-col items-center justify-center gap-1 px-0.5"
+              className="group relative min-h-[48px] h-full min-w-0 flex flex-col items-center justify-center gap-1 px-0.5 transition-opacity duration-200 active:opacity-80"
             >
               <span
-                className={`h-[30px] w-[48px] rounded-[14px] flex items-center justify-center transition-colors ${
+                className={`h-[30px] w-[48px] rounded-[14px] flex items-center justify-center transition-all duration-200 ease-in-out ${
                   active
-                    ? 'mh-nav-spring bg-[rgba(0,56,199,0.10)] dark:bg-[rgba(141,162,255,0.20)] text-[var(--mh-primary)]'
-                    : 'text-[var(--mh-muted)]'
+                    ? 'mh-nav-spring mh-nav-glow bg-[rgba(var(--mh-primary-rgb),0.14)] dark:bg-[rgba(var(--mh-primary-rgb),0.22)] text-[var(--mh-primary)]'
+                    : 'text-[var(--mh-muted)] group-hover:bg-[rgba(var(--mh-primary-rgb),0.08)] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
                 <MaterialSymbol name={item.icon} filled={active} size={23} />
               </span>
               <span
-                className={`text-[11px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full ${
-                  active ? 'text-[var(--mh-primary)]' : 'text-[var(--mh-muted)]'
+                className={`text-[11px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full transition-colors duration-200 ${
+                  active ? 'text-[var(--mh-primary)]' : 'text-[var(--mh-muted)] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
                 {item.label}
@@ -51,7 +51,7 @@ export function BottomNav({ items, isItemActive }: BottomNavProps) {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-1 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-full bg-[var(--mh-primary)]"
+                  className="absolute bottom-1 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-full bg-[var(--mh-primary)] shadow-[0_0_8px_rgba(var(--mh-primary-rgb),0.75)]"
                 />
               )}
             </NavLink>

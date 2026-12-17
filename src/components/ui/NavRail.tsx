@@ -52,20 +52,20 @@ export function NavRail({
               key={item.to}
               to={item.to}
               end={item.end}
-              className="w-full min-h-[56px] py-1 flex flex-col items-center justify-center gap-1 rounded-[16px]"
+              className="group w-full min-h-[56px] py-1 flex flex-col items-center justify-center gap-1 rounded-[16px] transition-opacity duration-200 active:opacity-80"
             >
               <span
-                className={`h-[32px] w-[56px] rounded-[16px] flex items-center justify-center transition-colors ${
+                className={`h-[32px] w-[56px] rounded-[16px] flex items-center justify-center transition-all duration-200 ease-in-out ${
                   active
-                    ? 'mh-nav-spring bg-[rgba(0,41,183,0.14)] dark:bg-[rgba(141,162,255,0.22)] text-[var(--mh-primary)]'
-                    : 'text-[var(--mh-muted)]'
+                    ? 'mh-nav-spring mh-nav-glow bg-[rgba(var(--mh-primary-rgb),0.15)] dark:bg-[rgba(var(--mh-primary-rgb),0.24)] text-[var(--mh-primary)]'
+                    : 'text-[var(--mh-muted)] group-hover:bg-[rgba(var(--mh-primary-rgb),0.08)] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
                 <MaterialSymbol name={item.icon} filled={active} size={24} />
               </span>
               <span
-                className={`text-[11px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full px-1 ${
-                  active ? 'text-[var(--mh-primary)]' : 'text-[var(--mh-muted)]'
+                className={`text-[11px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full px-1 transition-colors duration-200 ${
+                  active ? 'text-[var(--mh-primary)]' : 'text-[var(--mh-muted)] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
                 {item.label}

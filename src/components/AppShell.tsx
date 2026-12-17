@@ -1,16 +1,17 @@
-import { HelpCircle, LifeBuoy, LogOut, Monitor, Moon, Settings, Sparkles, Sun, User, X, type LucideIcon } from 'lucide-react';
+import { HelpCircle, LifeBuoy, LogOut, Monitor, Moon, Settings, Sun, User, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { AppShellContext } from '../context/AppShellContext';
-import { useAppUpdate } from '../context/AppUpdateContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemePreference } from '../context/ThemeContext';
 import { useDocs } from '../hooks/useDocs';
 import { PRODUCT_ATTRIBUTION, getSchoolBrand } from '../lib/brand';
+import { initScrollMotion } from '../lib/scrollMotion';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
 import { isHeadTeacher } from '../lib/teachHelpers';
 import { AdminSchoolPicker } from './AdminSchoolControls';
 import { ErrorBoundary } from './ErrorBoundary';
+import { MiniUpdateLoader } from './MiniUpdateLoader';
 import { AppUpdateButton } from './PWAInstallButton';
 import { ProductLogo } from './brand/ProductLogo';
 import { AppBar, BottomNav, GlassCard, NavRail, Sheet, type NavItemConfig } from './ui';
@@ -106,18 +107,20 @@ function getPageTitle(pathname: string): string {
 
 export function AppShell() {
   const { profile, activeSchool, signOut } = useAuth();
-  const { preference, setPreference } = useTheme();
+  const { preference, setPreference, syncSchoolBrandContext } = useTheme();
   const { docs: schoolDocs } = useDocs('school');
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const location = useLocation();
   const navigate = useNavigate();
-  const { isApprovedForUpdate, pendingVersion, applyApprovedUpdate, updating } = useAppUpdate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    return initScrollMotion();
+  }, []);
 
   const openOverflowMenu = useCallback(() => {
     setMenuOpen(true);
@@ -132,6 +135,14 @@ export function AppShell() {
     () => getSchoolBrand(schoolDocs, activeSchool),
     [schoolDocs, activeSchool]
   );
+
+  useEffect(() => {
+    syncSchoolBrandContext({
+      brandTheme: schoolBrand.brandTheme ?? null,
+      schoolBadgeUrl: schoolBrand.badge,
+      schoolName: schoolBrand.name,
+    });
+  }, [schoolBrand.brandTheme, schoolBrand.badge, schoolBrand.name, syncSchoolBrandContext]);
 
   const staffRolesMap = useMemo(
     () => getStaffRolesMap(staffContactsDocs),
@@ -217,46 +228,6 @@ export function AppShell() {
                 : 'flex-1 min-w-0 p-4 pb-24 min-[600px]:p-6 min-[600px]:pb-10 max-w-6xl w-full mx-auto'
             }
           >
-            {/* [4] Update available notification with Update now button (approval-gated) */}
-            {isApprovedForUpdate && !updateBannerDismissed && (
-              <div className={isHome ? 'px-4 pt-3' : 'mb-4'}>
-                <GlassCard
-                  padding="sm"
-                  className="!rounded-[16px] !bg-[var(--mh-ee-bg)] border border-[var(--mh-ee)]/25 flex flex-wrap items-center justify-between gap-2.5"
-                >
-                  <button
-                    type="button"
-                    disabled={updating}
-                    onClick={() => void applyApprovedUpdate()}
-                    className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
-                  >
-                    <Sparkles className="h-4 w-4 text-[var(--mh-ee)] shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-extrabold text-[var(--mh-ee)] truncate">
-                      Update available {pendingVersion ? `v${pendingVersion}` : ''}
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={updating}
-                      onClick={() => void applyApprovedUpdate()}
-                      className="min-h-[36px] px-3 rounded-[12px] bg-[var(--mh-ee)] text-white text-xs font-extrabold disabled:opacity-60"
-                    >
-                      {updating ? 'Updating...' : 'Update'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Dismiss update notice"
-                      onClick={() => setUpdateBannerDismissed(true)}
-                      className="h-8 w-8 rounded-full inline-flex items-center justify-center text-[var(--mh-ee)] hover:bg-black/5 shrink-0"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </GlassCard>
-              </div>
-            )}
-
             <ErrorBoundary resetKey={location.pathname} inline>
               <div key={location.pathname} className="rise min-w-0">
                 <Outlet />
@@ -267,6 +238,9 @@ export function AppShell() {
 
         {/* Floating Glass Pill BottomNav (< 600px) */}
         <BottomNav items={primaryNav} isItemActive={isPrimaryDirectTab} />
+
+        {/* Persistent Compact GitHub Sync & Update Progress Loader */}
+        <MiniUpdateLoader />
 
         {/* Overflow Menu Sheet (⋮) */}
         <Sheet

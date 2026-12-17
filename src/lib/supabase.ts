@@ -1,4 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  getLiveServerOrigin,
+  isStandaloneApkHost,
+  usernameSlugToEmail,
+} from './authHelpers';
 import { beginRequest, endRequest, recordSessionBytes } from './requestTracker';
 
 const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
@@ -18,7 +23,19 @@ export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const SUPABASE_ORIGIN = SUPABASE_URL.replace(/\/+$/, '');
 
 function shouldRetryViaProxyStatus(status: number): boolean {
-  return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 530);
+  return (
+    status === 408 ||
+    status === 425 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (status >= 520 && status <= 530)
+  );
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function trackResponseBytes(res: Response, reqInit?: RequestInit) {
@@ -47,8 +64,8 @@ function trackResponseBytes(res: Response, reqInit?: RequestInit) {
 
 /**
  * Performs a direct fetch to Supabase first and automatically falls back to
- * the same-origin `/api/sb/*` Express proxy if direct browser connectivity
- * fails (e.g. blocked `*.supabase.co`, DNS/TLS errors, or transient 52x).
+ * the Express `/api/sb/*` proxy (or retries cleanly) if direct connectivity
+ * fails or returns a transient 5xx / server error.
  */
 export async function resilientSupabaseFetch(
   input: RequestInfo | URL,
@@ -64,15 +81,16 @@ export async function resilientSupabaseFetch(
         : input.url;
 
     const isSupabaseTarget = rawUrl.startsWith(SUPABASE_ORIGIN);
-    const isStandaloneApk =
-      typeof window !== 'undefined' && window.location?.hostname === 'app.mwalimuhub.hub';
-    if (!isSupabaseTarget || typeof window === 'undefined' || isStandaloneApk) {
+    if (!isSupabaseTarget || typeof window === 'undefined') {
       const res = await fetch(input, init);
       trackResponseBytes(res, init);
       return res;
     }
 
-    // Clone body upfront if input is a Request so we can safely retry via proxy
+    const onApk = isStandaloneApkHost();
+    const liveOrigin = onApk ? getLiveServerOrigin() : '';
+
+    // Clone body upfront if input is a Request so we can safely retry via proxy or direct retry
     let fallbackInit: RequestInit | undefined = init;
     if (input instanceof Request && !init) {
       const cloned = input.clone();
@@ -88,7 +106,8 @@ export async function resilientSupabaseFetch(
     }
 
     const relativePath = rawUrl.slice(SUPABASE_ORIGIN.length) || '/';
-    const proxyUrl = `/api/sb${relativePath.startsWith('/') ? relativePath : `/${relativePath}`}`;
+    const proxyPath = `/api/sb${relativePath.startsWith('/') ? relativePath : `/${relativePath}`}`;
+    const proxyUrl = !onApk ? proxyPath : liveOrigin ? `${liveOrigin}${proxyPath}` : '';
 
     try {
       const directRes = await fetch(input, init);
@@ -96,21 +115,40 @@ export async function resilientSupabaseFetch(
         trackResponseBytes(directRes, fallbackInit);
         return directRes;
       }
-      try {
-        const proxyRes = await fetch(proxyUrl, fallbackInit);
-        trackResponseBytes(proxyRes, fallbackInit);
-        return proxyRes;
-      } catch {
-        trackResponseBytes(directRes, fallbackInit);
-        return directRes;
+
+      if (proxyUrl) {
+        try {
+          const proxyRes = await fetch(proxyUrl, fallbackInit);
+          if (proxyRes.status < 500) {
+            trackResponseBytes(proxyRes, fallbackInit);
+            return proxyRes;
+          }
+        } catch {
+          // Fall through to one quick direct retry
+        }
       }
+
+      await sleepMs(260);
+      const retryRes = await fetch(input, fallbackInit);
+      trackResponseBytes(retryRes, fallbackInit);
+      return retryRes;
     } catch (directErr) {
       if (init?.signal?.aborted) {
         throw directErr;
       }
-      const proxyRes = await fetch(proxyUrl, fallbackInit);
-      trackResponseBytes(proxyRes, fallbackInit);
-      return proxyRes;
+      if (proxyUrl) {
+        try {
+          const proxyRes = await fetch(proxyUrl, fallbackInit);
+          trackResponseBytes(proxyRes, fallbackInit);
+          return proxyRes;
+        } catch {
+          // Fall through to one direct retry
+        }
+      }
+      await sleepMs(300);
+      const retryRes = await fetch(input, fallbackInit);
+      trackResponseBytes(retryRes, fallbackInit);
+      return retryRes;
     }
   } finally {
     endRequest();
@@ -133,13 +171,7 @@ export const supabase = createClient(
 );
 
 export function usernameToEmail(username: string): string {
-  return (
-    username
-      .trim()
-      .toLowerCase()
-      .replace(/@/g, '_at_')
-      .replace(/\+/g, '_plus_') + '@mwalimuhub.app'
-  );
+  return usernameSlugToEmail(username);
 }
 
 const DEFAULT_PAGE_SIZE = 1000;

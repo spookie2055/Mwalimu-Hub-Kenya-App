@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, ShieldCheck } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { ProductLogo } from '../components/brand/ProductLogo';
@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
 import { detectAndSendForgotPasswordOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
+import { initScrollMotion } from '../lib/scrollMotion';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 export function SignInScreen() {
@@ -29,6 +30,10 @@ export function SignInScreen() {
   const [otpNewPassword, setOtpNewPassword] = useState('');
   const [otpConfirmPassword, setOtpConfirmPassword] = useState('');
   const [showOtpPassword, setShowOtpPassword] = useState(false);
+
+  useEffect(() => {
+    return initScrollMotion();
+  }, []);
 
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -149,16 +154,20 @@ export function SignInScreen() {
     <div className="min-h-dvh text-[var(--mh-text)] flex flex-col min-[600px]:justify-between min-[600px]:p-4 min-[600px]:pt-[calc(1rem+env(safe-area-inset-top,0px))] min-[600px]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       {/* Blue Hero Top Section (phones) / Compact Logo Header (tablets & desktop) */}
       <div className="hero !rounded-none !px-4 !pt-[max(14px,env(safe-area-inset-top))] !pb-14 min-[600px]:!bg-none min-[600px]:!shadow-none min-[600px]:!p-0">
-        <header className="flex items-center justify-end max-w-md w-full mx-auto">
-          <ThemeToggle />
-        </header>
+        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-1 min-[600px]:hidden" />
+        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-2 min-[600px]:hidden" />
+        <div className="mh-hero-content">
+          <header className="flex items-center justify-end max-w-md w-full mx-auto">
+            <ThemeToggle />
+          </header>
 
-        <div className="max-w-md mx-auto pt-2 flex flex-col items-center">
-          <ProductLogo
-            variant="stacked"
-            imgClassName="h-24 min-[600px]:h-28 w-auto object-contain select-none"
-            className="px-5 py-3 shadow-[var(--mh-shadow)]"
-          />
+          <div className="max-w-md mx-auto pt-2 flex flex-col items-center">
+            <ProductLogo
+              variant="stacked"
+              imgClassName="h-24 min-[600px]:h-28 w-auto object-contain select-none"
+              className="px-5 py-3 shadow-[0_12px_32px_-8px_rgba(var(--mh-primary-rgb),0.45),0_0_24px_-6px_rgba(var(--mh-primary-rgb),0.32)]"
+            />
+          </div>
         </div>
       </div>
 

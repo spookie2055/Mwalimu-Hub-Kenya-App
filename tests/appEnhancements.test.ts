@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildLoginEmailCandidates,
+  isRetryableAuthOrServerError,
+} from '../src/lib/authHelpers';
+import { formatServerError } from '../src/lib/errors';
+import { computeUpdateMarker, shouldAutoOpenWhatsNew } from '../src/lib/appVersion';
+import {
+  computeThemeCssVars,
+  hexToRgbTriplet,
+  resolveEffectiveAppIconUrl,
+} from '../src/lib/themePresets';
+
+test('Teacher login handles @username, spaces, uppercase, and email inputs cleanly', () => {
+  assert.deepEqual(buildLoginEmailCandidates('@Wanjiku.M'), ['wanjiku.m@mwalimuhub.app']);
+  assert.deepEqual(buildLoginEmailCandidates('  Wanjiku M  '), [
+    'wanjiku m@mwalimuhub.app',
+    'wanjiku.m@mwalimuhub.app',
+    'wanjiku_m@mwalimuhub.app',
+    'wanjikum@mwalimuhub.app',
+  ]);
+  assert.deepEqual(buildLoginEmailCandidates('teacher@school.ac.ke'), [
+    'teacher@school.ac.ke',
+    'teacher_at_school.ac.ke@mwalimuhub.app',
+  ]);
+});
+
+test('Retryable auth & friendly error formatting eliminate raw server error alerts', () => {
+  assert.equal(isRetryableAuthOrServerError({ status: 500, message: 'Server error' }), true);
+  assert.equal(isRetryableAuthOrServerError({ status: 502, message: 'Bad Gateway' }), true);
+  assert.equal(isRetryableAuthOrServerError({ status: 400, message: 'Invalid login credentials' }), false);
+
+  const formatted = formatServerError({ status: 500, message: 'Server error' });
+  assert.equal(formatted.toLowerCase().includes('server error'), false);
+  assert.match(formatted, /busy/i);
+});
+
+test('WhatsNew auto-open only triggers after a genuine version/commit/build update transition', () => {
+  const curMarker = computeUpdateMarker('1.1.0', 'build-2026-12-17', 'abc123456789');
+  assert.equal(curMarker, '1.1.0::build-2026-12-17::abc123456789');
+
+  // First-time visit (no previous marker) should NOT auto-open
+  assert.equal(
+    shouldAutoOpenWhatsNew({
+      currentMarker: curMarker,
+      previousMarker: '',
+      ackKey: '',
+      hasUpdParam: false,
+    }),
+    false
+  );
+
+  // Repeat load with same marker should NOT auto-open
+  assert.equal(
+    shouldAutoOpenWhatsNew({
+      currentMarker: curMarker,
+      previousMarker: curMarker,
+      ackKey: '',
+      hasUpdParam: false,
+    }),
+    false
+  );
+
+  // Actual update transition without prior ack MUST auto-open
+  assert.equal(
+    shouldAutoOpenWhatsNew({
+      currentMarker: curMarker,
+      previousMarker: '1.0.9::build-2026-12-10::111222333444',
+      ackKey: '1.0.9::build-2026-12-10::111222333444',
+      hasUpdParam: false,
+    }),
+    true
+  );
+
+  // Once acknowledged, repeat load MUST NOT auto-open again
+  assert.equal(
+    shouldAutoOpenWhatsNew({
+      currentMarker: curMarker,
+      previousMarker: '1.0.9::build-2026-12-10::111222333444',
+      ackKey: curMarker,
+      hasUpdParam: false,
+    }),
+    false
+  );
+
+  // Fresh reload via ?_upd param triggers What's New if not already acknowledged
+  assert.equal(
+    shouldAutoOpenWhatsNew({
+      currentMarker: curMarker,
+      previousMarker: '',
+      ackKey: '',
+      hasUpdParam: true,
+    }),
+    true
+  );
+});
+
+test('School theme presets, custom hex colors, and main app icon resolver produce valid CSS tokens', () => {
+  assert.equal(hexToRgbTriplet('#0b7a4b'), '11, 122, 75');
+
+  const emeraldLight = computeThemeCssVars(
+    { presetId: 'emerald', appIconMode: 'school' },
+    false
+  );
+  assert.equal(emeraldLight.cssVars['--mh-primary'], '#0b7a4b');
+  assert.equal(emeraldLight.cssVars['--mh-primary-rgb'], '11, 122, 75');
+  assert.equal(emeraldLight.cssVars['--mh-gold'], '#e0a91f');
+
+  const customDark = computeThemeCssVars(
+    {
+      presetId: 'custom',
+      primaryHex: '#b91c1c',
+      accentHex: '#facc15',
+      appIconMode: 'custom',
+      customIconUrl: 'https://example.com/icon.png',
+    },
+    true
+  );
+  assert.match(customDark.cssVars['--mh-primary'], /^#[0-9a-f]{6}$/);
+  assert.notEqual(customDark.cssVars['--mh-primary'], '#0038c7');
+  assert.equal(customDark.cssVars['--mh-gold'], '#facc15');
+
+  assert.equal(
+    resolveEffectiveAppIconUrl(
+      { presetId: 'emerald', appIconMode: 'school' },
+      'https://example.com/school-badge.png'
+    ),
+    'https://example.com/school-badge.png'
+  );
+  assert.equal(
+    resolveEffectiveAppIconUrl(
+      { presetId: 'emerald', appIconMode: 'custom', customIconUrl: 'https://example.com/my-icon.png' },
+      'https://example.com/school-badge.png'
+    ),
+    'https://example.com/my-icon.png'
+  );
+});

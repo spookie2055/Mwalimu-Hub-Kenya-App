@@ -19,7 +19,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
+        registerType: 'autoUpdate',
         includeAssets: ['favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand/logo-stacked.jpg', 'brand/logo-wide.jpg', 'brand/logo-icon.jpg', 'brand/watermark-bw.jpg'],
         manifest: {
           id: '/',
@@ -55,6 +55,8 @@ export default defineConfig(() => {
         },
         workbox: {
           // [3] Low data use: cache-first app shell & static assets; never precache version.json or APKs
+          skipWaiting: true,
+          clientsClaim: true,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,webp,svg,woff,woff2}'],
           globIgnores: ['**/version.json', '**/*.apk'],

@@ -28,12 +28,14 @@
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var isDark = saved === 'dark' || ((!saved || saved === 'system') && prefersDark);
           var meta = document.querySelector('meta[name="theme-color"]');
+          var customDark = localStorage.getItem('mh_theme_color_dark');
+          var customLight = localStorage.getItem('mh_theme_color_light');
           if (isDark) {
             document.documentElement.classList.add('dark');
-            if (meta) meta.setAttribute('content', '#0a1020');
+            if (meta) meta.setAttribute('content', customDark || '#0a1020');
           } else {
             document.documentElement.classList.remove('dark');
-            if (meta) meta.setAttribute('content', '#eef2fb');
+            if (meta) meta.setAttribute('content', customLight || '#0038c7');
           }
         } catch (e) {}
       })();

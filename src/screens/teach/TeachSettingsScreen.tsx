@@ -9,6 +9,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { AdminSchoolPicker } from '../../components/AdminSchoolControls';
+import { BrandCustomizerSection } from '../../components/BrandCustomizerSection';
 import { AppUpdateButton } from '../../components/PWAInstallButton';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { SchoolBadge } from '../../components/brand/SchoolBadge';
@@ -19,6 +20,7 @@ import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { Chip, EmptyState, GlassCard, Pill, SaveButton, Skeleton } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useLowData } from '../../context/LowDataContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
 import { saveDoc } from '../../lib/docs';
@@ -26,6 +28,11 @@ import { formatServerError } from '../../lib/errors';
 import { getSafeBadgeUrl } from '../../lib/resultsHelpers';
 import { supabase } from '../../lib/supabase';
 import { canControlAcademic, isHeadTeacher } from '../../lib/teachHelpers';
+import {
+  DEFAULT_BRAND_THEME,
+  sanitizeBrandThemeConfig,
+  type BrandThemeConfig,
+} from '../../lib/themePresets';
 
 const MAX_LOGO_DIM = 240;
 const MAX_LOGO_BYTES = 150 * 1024; // 150 KB
@@ -96,6 +103,7 @@ function resizeLogoUnder150Kb(file: File): Promise<string> {
 export function TeachSettingsScreen() {
   const { profile, activeSchoolId, activeSchool, reloadSchools } = useAuth();
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
+  const { syncSchoolBrandContext } = useTheme();
   const { showError, showSuccess } = useToast();
   const { docs: schoolDocs, loading, error: schoolError, refetch } = useDocs('school');
 
@@ -129,6 +137,9 @@ export function TeachSettingsScreen() {
   const [admYear, setAdmYear] = useState(String(new Date().getFullYear()));
   const [admNextSeq, setAdmNextSeq] = useState('1');
   const [admAllowOverride, setAdmAllowOverride] = useState(false);
+
+  // School Brand Theme & App Icon
+  const [brandTheme, setBrandTheme] = useState<BrandThemeConfig>(DEFAULT_BRAND_THEME);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -179,6 +190,12 @@ export function TeachSettingsScreen() {
     const rawSeq = Number(admObj.nextSeq ?? 1);
     setAdmNextSeq(Number.isFinite(rawSeq) && rawSeq >= 1 ? String(Math.round(rawSeq)) : '1');
     setAdmAllowOverride(admObj.allowOverride === true);
+
+    setBrandTheme(
+      b.brandTheme || schoolObj.brandTheme
+        ? sanitizeBrandThemeConfig(b.brandTheme ?? schoolObj.brandTheme)
+        : { ...DEFAULT_BRAND_THEME }
+    );
   }, [settingsDoc, activeSchool]);
 
   if (!headTeacher) {
@@ -275,6 +292,7 @@ export function TeachSettingsScreen() {
           nextSeq: Math.max(1, Math.round(Number(admNextSeq) || 1)),
           allowOverride: admAllowOverride,
         },
+        brandTheme,
       });
 
       // 2. Sync schools table (name, county, address, logo)
@@ -485,6 +503,22 @@ export function TeachSettingsScreen() {
                 </div>
               </div>
             </GlassCard>
+
+            {/* School Theme Colors & Main App Icon */}
+            <BrandCustomizerSection
+              mode="school"
+              value={brandTheme}
+              schoolBadgeOverride={safeBadgePreview}
+              schoolNameOverride={name || activeSchool?.name || 'Mwalimu Hub'}
+              onChange={(next) => {
+                setBrandTheme(next);
+                syncSchoolBrandContext({
+                  brandTheme: next,
+                  schoolBadgeUrl: safeBadgePreview,
+                  schoolName: name || activeSchool?.name || 'Mwalimu Hub',
+                });
+              }}
+            />
 
             {/* Learner reports */}
             <GlassCard as="section" padding="md" className="space-y-3">

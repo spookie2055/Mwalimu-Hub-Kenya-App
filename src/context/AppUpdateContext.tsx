@@ -15,6 +15,7 @@ import {
   APP_VERSION,
   buildApkDownloadHref,
   compareSemver,
+  computeUpdateMarker,
   fetchAppReleaseInfo,
   fetchVersionManifest,
   getAppDisplayOrigin,
@@ -22,44 +23,54 @@ import {
   isValidGithubRepo,
   normalizeGithubRepoInput,
   normalizeVersionString,
+  shouldAutoOpenWhatsNew,
   type AppReleaseGovernanceDoc,
   type AppReleaseStatusResponse,
   type VersionJsonManifest,
 } from '../lib/appVersion';
+import { saveLiveServerOrigin } from '../lib/authHelpers';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
-const VERSION_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // Every 4 hours
-const FOCUS_CHECK_THROTTLE_MS = 10 * 60 * 1000; // Max once per 10 min on tab return
+const VERSION_CHECK_INTERVAL_MS = 15 * 60 * 1000; // Check every 15 minutes
+const FOCUS_CHECK_THROTTLE_MS = 2 * 60 * 1000; // Max once per 2 min on tab return
 const BUILD_ID_STORAGE_KEY = 'mh_acknowledged_build_id';
+const COMMIT_SHA_STORAGE_KEY = 'mh_acknowledged_commit_sha';
+const PREV_UPDATE_MARKER_KEY = 'mh_prev_update_marker';
 const WHATS_NEW_ACK_STORAGE_KEY = 'mh_whats_new_ack_key';
+const AUTO_APPLIED_SESSION_KEY = 'mh_auto_applied_marker';
 
-function readStoredBuildId(): string {
+export type UpdateSyncStage = 'idle' | 'checking' | 'syncing' | 'applying' | 'synced';
+
+function readStoredValue(key: string): string {
   if (typeof window === 'undefined') return '';
   try {
-    return window.localStorage.getItem(BUILD_ID_STORAGE_KEY)?.trim() ?? '';
+    return window.localStorage.getItem(key)?.trim() ?? '';
   } catch {
     return '';
   }
 }
 
-function writeStoredBuildId(buildId: string): void {
-  if (typeof window === 'undefined' || !buildId.trim()) return;
+function writeStoredValue(key: string, val: string): void {
+  if (typeof window === 'undefined' || !val.trim()) return;
   try {
-    window.localStorage.setItem(BUILD_ID_STORAGE_KEY, buildId.trim());
+    window.localStorage.setItem(key, val.trim());
   } catch {
     // Ignore storage quota / privacy mode errors
   }
 }
 
+function readStoredBuildId(): string {
+  return readStoredValue(BUILD_ID_STORAGE_KEY);
+}
+
+function writeStoredBuildId(buildId: string): void {
+  writeStoredValue(BUILD_ID_STORAGE_KEY, buildId);
+}
+
 function writeAckWhatsNewKey(key: string): void {
-  if (typeof window === 'undefined' || !key.trim()) return;
-  try {
-    window.localStorage.setItem(WHATS_NEW_ACK_STORAGE_KEY, key.trim());
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStoredValue(WHATS_NEW_ACK_STORAGE_KEY, key);
 }
 
 export interface WhatsNewFeatureItem {
@@ -69,24 +80,24 @@ export interface WhatsNewFeatureItem {
 
 const DEFAULT_WHATS_NEW_FEATURES: WhatsNewFeatureItem[] = [
   {
-    title: 'Learner dashboards & KNEC Pathway scores',
+    title: 'Automatic GitHub-synced updates',
     summary:
-      'Learners can now view STEM, Social Science, and Arts & Sports pathway percentages alongside full-year subject progress.',
+      'Mwalimu Hub now checks and applies new updates automatically with a compact in-app updating loader.',
   },
   {
-    title: 'Smarter coaching from Wafula & Career Explorer',
+    title: 'Custom school colors & main app icon',
     summary:
-      'Wafula spots dropping subjects across exams early, and learners can tap any suggested career to explore study paths and universities.',
+      'Schools and teachers can personalize theme accent palettes and choose the main app icon logo across devices.',
   },
   {
-    title: 'Direct app download & smoother transitions',
+    title: 'Smooth parallax motion & neon polish',
     summary:
-      'Installing Mwalimu Hub on Android now starts the download right away, and menus and tiles open with smooth animations.',
+      'Refreshed cards, heroes, and buttons respond with parallax scroll, staggered pop-ups, and glowing hover highlights.',
   },
   {
-    title: 'School Wallet & Admin Session Monitor',
+    title: 'Rock-solid teacher sign-in & M-Pesa wallet',
     summary:
-      'School leaders can top up via M-Pesa cleanly, and admins can inspect full sign-in, quiz, and connectivity timelines.',
+      'Teacher sign-in retries automatically across fallback routes, and school wallet payments connect live.',
   },
 ];
 
@@ -105,11 +116,15 @@ interface AppUpdateContextValue {
   versionManifest: VersionJsonManifest | null;
   checking: boolean;
   updating: boolean;
+  autoUpdating: boolean;
+  updateStage: UpdateSyncStage;
+  updateProgressText: string;
   approving: boolean;
   apkDownloading: boolean;
   apkReadyPrompt: ApkDownloadPromptState | null;
   swUpdateReady: boolean;
   hasNewBuildId: boolean;
+  hasNewGithubCommit: boolean;
   liveBuildId: string | null;
   hasNewGithubRelease: boolean;
   hasNewManifestVersion: boolean;
@@ -135,7 +150,7 @@ interface AppUpdateContextValue {
   saveRepoSettings: (params: { githubRepo: string; customApkUrl: string }) => Promise<boolean>;
   approvePendingRelease: () => Promise<boolean>;
   revokeReleaseApproval: () => Promise<boolean>;
-  applyApprovedUpdate: (options?: { force?: boolean }) => Promise<void>;
+  applyApprovedUpdate: (options?: { force?: boolean; silent?: boolean }) => Promise<void>;
   triggerApkDownload: (params?: {
     url?: string | null;
     version?: string | null;
@@ -154,7 +169,6 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const { showError, showSuccess } = useToast();
   const { docs: schoolDocs, refetch: refetchSchoolDocs } = useDocs('school');
 
-  // [4] Only the Platform Admin approves app version updates (not school Head Teachers)
   const isAdmin = isPlatformAdmin;
 
   const [platformApproval, setPlatformApproval] = useState<AppReleaseGovernanceDoc | null>(null);
@@ -178,14 +192,17 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         approvedBy: typeof body.approvedBy === 'string' ? body.approvedBy : '',
         approvedById: typeof body.approvedById === 'string' ? body.approvedById : '',
         approvedAt: typeof body.approvedAt === 'number' ? body.approvedAt : undefined,
-        requireAdminApproval: body.requireAdminApproval !== false,
+        requireAdminApproval: body.requireAdminApproval === true,
       });
     } catch {
       // Fall back to school doc governance if offline
     }
-  }, []);
+  }, [isNativeBundledHost]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      saveLiveServerOrigin(window.location.origin);
+    }
     void loadPlatformApproval();
   }, [loadPlatformApproval]);
 
@@ -215,39 +232,49 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       approvedAt: typeof base.approvedAt === 'number' ? base.approvedAt : undefined,
       lastCheckedAt:
         typeof schoolBody.lastCheckedAt === 'number' ? schoolBody.lastCheckedAt : undefined,
-      requireAdminApproval: base.requireAdminApproval !== false,
+      requireAdminApproval: base.requireAdminApproval === true,
     };
   }, [platformApproval, schoolDocs]);
 
   const [releaseInfo, setReleaseInfo] = useState<AppReleaseStatusResponse | null>(null);
   const [versionManifest, setVersionManifest] = useState<VersionJsonManifest | null>(null);
   const [acknowledgedBuildId, setAcknowledgedBuildId] = useState<string>(() => readStoredBuildId());
+  const [acknowledgedCommitSha, setAcknowledgedCommitSha] = useState<string>(() =>
+    readStoredValue(COMMIT_SHA_STORAGE_KEY)
+  );
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [updateStage, setUpdateStage] = useState<UpdateSyncStage>('idle');
+  const [updateProgressText, setUpdateProgressText] = useState<string>('Synced with GitHub');
   const [approving, setApproving] = useState(false);
   const [apkDownloading, setApkDownloading] = useState(false);
   const [apkReadyPrompt, setApkReadyPrompt] = useState<ApkDownloadPromptState | null>(null);
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [hasUpdParamFlag] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const url = new URL(window.location.href);
+      return Boolean(url.searchParams.get('_upd'));
+    } catch {
+      return false;
+    }
+  });
 
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const swRegistrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const lastFocusCheckRef = useRef<number>(0);
   const apkBlobUrlRef = useRef<string | null>(null);
+  const whatsNewCheckedRef = useRef<boolean>(false);
 
-  // Detect post-update reload (_upd query param) and open blurred What's New dialog cleanly
+  // Strip _upd query param cleanly on mount so repeated reloads never re-trigger it
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const url = new URL(window.location.href);
-      const updParam = url.searchParams.get('_upd');
-      if (updParam) {
+      if (url.searchParams.has('_upd')) {
         url.searchParams.delete('_upd');
         window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-        const timer = window.setTimeout(() => {
-          setWhatsNewOpen(true);
-        }, 380);
-        return () => window.clearTimeout(timer);
       }
     } catch {
       // Ignore URL parse errors
@@ -263,7 +290,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Register Service Worker in manual prompt mode — skip inside bundled native Android APK
+  // Register Service Worker in automatic update mode — skip inside bundled native Android APK
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
@@ -274,7 +301,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       return;
     }
     const updateSW = registerSW({
-      immediate: false,
+      immediate: true,
       onNeedRefresh() {
         setSwUpdateReady(true);
       },
@@ -283,10 +310,15 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         if (registration?.waiting) {
           setSwUpdateReady(true);
         }
+        if (registration) {
+          window.setInterval(() => {
+            void registration.update().catch(() => {});
+          }, VERSION_CHECK_INTERVAL_MS);
+        }
       },
     });
     updateSwRef.current = updateSW;
-  }, []);
+  }, [isNativeBundledHost]);
 
   const checkGithubUpdates = useCallback(
     async (
@@ -294,6 +326,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       options?: { manual?: boolean }
     ): Promise<AppReleaseStatusResponse | null> => {
       setChecking(true);
+      setUpdateStage('checking');
+      setUpdateProgressText('Checking GitHub updates...');
       try {
         const repoToUse = overrideRepo ?? governance.githubRepo;
         const [info, manifest] = await Promise.all([
@@ -320,41 +354,46 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        if (options?.manual) {
-          const relVer = info?.latestRelease?.version
-            ? normalizeVersionString(info.latestRelease.version)
-            : '';
-          const manVer = manifest?.version ? normalizeVersionString(manifest.version) : '';
-          const candidateVer =
-            relVer && compareSemver(relVer, APP_VERSION) > 0
-              ? relVer
-              : manVer && compareSemver(manVer, APP_VERSION) > 0
-              ? manVer
-              : '';
-          const approvedVer = normalizeVersionString(governance.approvedVersion);
-          const hasApprovedNewer = Boolean(
-            approvedVer && compareSemver(approvedVer, APP_VERSION) > 0
-          );
-          const freshBuildId = (manifest?.buildId || info?.buildId || '').trim();
-          const hasServerBuildChange = Boolean(
-            freshBuildId && acknowledgedBuildId && freshBuildId !== acknowledgedBuildId
-          );
+        const relVer = info?.latestRelease?.version
+          ? normalizeVersionString(info.latestRelease.version)
+          : '';
+        const manVer = manifest?.version ? normalizeVersionString(manifest.version) : '';
+        const hasNewVer = Boolean(
+          (relVer && compareSemver(relVer, APP_VERSION) > 0) ||
+            (manVer && compareSemver(manVer, APP_VERSION) > 0)
+        );
+        const freshBuildId = (manifest?.buildId || info?.buildId || '').trim();
+        const hasServerBuildChange = Boolean(
+          freshBuildId && acknowledgedBuildId && freshBuildId !== acknowledgedBuildId
+        );
+        const freshSha = info?.latestCommit?.sha?.trim() || '';
+        const hasCommitChange = Boolean(
+          freshSha && acknowledgedCommitSha && freshSha !== acknowledgedCommitSha
+        );
 
-          if (hasApprovedNewer || waitingSwDetected || hasServerBuildChange) {
-            showSuccess(
-              `Update ${approvedVer ? `v${approvedVer} ` : ''}is ready — tap Update now.`
-            );
-          } else if (candidateVer && approvedVer !== candidateVer) {
-            showSuccess(
-              `v${candidateVer} found and awaiting Platform Admin approval before install.`
-            );
-          } else {
-            showSuccess(`Updated — running the latest version (v${APP_VERSION}).`);
+        if (hasNewVer || waitingSwDetected || hasServerBuildChange || hasCommitChange) {
+          setUpdateStage('syncing');
+          setUpdateProgressText(
+            info?.repo ? `Syncing ${info.repo}...` : 'Applying latest update...'
+          );
+          if (options?.manual) {
+            showSuccess('New update found — syncing automatically now...');
+          }
+        } else {
+          setUpdateStage(info?.repo ? 'synced' : 'idle');
+          setUpdateProgressText(
+            info?.latestCommit?.shortSha
+              ? `Synced · ${info.latestCommit.shortSha}`
+              : `Up to date · v${APP_VERSION}`
+          );
+          if (options?.manual) {
+            showSuccess(`Up to date — running the latest version (v${APP_VERSION}).`);
           }
         }
 
         return info;
       } catch (err) {
+        setUpdateStage('idle');
         if (options?.manual) {
           showError(err);
         }
@@ -365,17 +404,18 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     },
     [
       governance.githubRepo,
-      governance.approvedVersion,
       acknowledgedBuildId,
+      acknowledgedCommitSha,
       loadPlatformApproval,
       showError,
       showSuccess,
     ]
   );
 
-  // Sync first-boot buildId cleanly into localStorage so fresh loads show "Updated"
+  // Sync first-boot buildId & commit SHA cleanly into localStorage so first-ever loads establish a baseline
   const liveBuildId =
     (versionManifest?.buildId || releaseInfo?.buildId || '').trim() || null;
+  const liveCommitSha = (releaseInfo?.latestCommit?.sha || '').trim() || null;
 
   useEffect(() => {
     if (!liveBuildId) return;
@@ -386,22 +426,47 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     }
   }, [liveBuildId]);
 
-  // [4] Check version.json + release info on launch, focus return (throttled), and every 4 hours
+  useEffect(() => {
+    if (!liveCommitSha) return;
+    const storedSha = readStoredValue(COMMIT_SHA_STORAGE_KEY);
+    if (!storedSha) {
+      writeStoredValue(COMMIT_SHA_STORAGE_KEY, liveCommitSha);
+      setAcknowledgedCommitSha(liveCommitSha);
+    }
+  }, [liveCommitSha]);
+
+  // Background check on launch, focus return (throttled), and every 15 minutes
   useEffect(() => {
     if (isNativeBundledHost) return;
     let active = true;
     const runChecks = () => {
       lastFocusCheckRef.current = Date.now();
+      setUpdateStage((prev) => (prev === 'applying' ? prev : 'checking'));
+      setUpdateProgressText('Checking GitHub updates...');
       void loadPlatformApproval();
       void fetchVersionManifest().then((m) => {
         if (active && m) setVersionManifest(m);
       });
       void fetchAppReleaseInfo(governance.githubRepo)
         .then((info) => {
-          if (active) setReleaseInfo(info);
+          if (!active) return;
+          setReleaseInfo(info);
+          setUpdateStage((prev) => {
+            if (prev === 'applying' || prev === 'syncing') return prev;
+            return info.repo ? 'synced' : 'idle';
+          });
+          setUpdateProgressText(
+            info.latestCommit?.shortSha
+              ? `Synced · ${info.latestCommit.shortSha}`
+              : info.repo
+                ? `Synced · ${info.repo}`
+                : `Up to date · v${APP_VERSION}`
+          );
         })
         .catch(() => {
-          // Silent background check; explicit button shows errors
+          if (active) {
+            setUpdateStage((prev) => (prev === 'applying' ? prev : 'idle'));
+          }
         });
     };
 
@@ -419,7 +484,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       window.clearInterval(timerId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [governance.githubRepo, loadPlatformApproval]);
+  }, [governance.githubRepo, loadPlatformApproval, isNativeBundledHost]);
 
   const latestRelease = releaseInfo?.latestRelease ?? null;
   const hasNewGithubRelease = Boolean(
@@ -427,6 +492,12 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   );
   const hasNewManifestVersion = Boolean(
     versionManifest?.version && compareSemver(versionManifest.version, APP_VERSION) > 0
+  );
+  const hasNewBuildId = Boolean(
+    liveBuildId && acknowledgedBuildId && liveBuildId !== acknowledgedBuildId
+  );
+  const hasNewGithubCommit = Boolean(
+    liveCommitSha && acknowledgedCommitSha && liveCommitSha !== acknowledgedCommitSha
   );
 
   const approvedNorm = normalizeVersionString(governance.approvedVersion);
@@ -437,54 +508,28 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     approvedNorm && compareSemver(approvedNorm, APP_VERSION) > 0
   );
 
-  const hasNewBuildId = Boolean(
-    liveBuildId && acknowledgedBuildId && liveBuildId !== acknowledgedBuildId
-  );
-
   const pendingVersion =
     hasApprovedNewerVersion
       ? approvedNorm
       : hasNewGithubRelease || hasNewManifestVersion
       ? latestNorm
-      : hasNewBuildId || swUpdateReady
+      : hasNewBuildId || swUpdateReady || hasNewGithubCommit
       ? versionManifest?.version || APP_VERSION
       : null;
 
-  // Live server buildId updates & waiting service workers apply seamlessly; explicit GitHub semver bumps still respect Platform Admin approval
-  const isApprovedForUpdate = useMemo(() => {
-    if (hasApprovedNewerVersion || hasNewBuildId || swUpdateReady) {
-      return true;
-    }
-    if (hasNewGithubRelease || hasNewManifestVersion) {
-      return Boolean(approvedNorm && latestNorm && approvedNorm === latestNorm);
-    }
-    return false;
-  }, [
-    hasApprovedNewerVersion,
-    hasNewBuildId,
-    swUpdateReady,
-    hasNewGithubRelease,
-    hasNewManifestVersion,
-    approvedNorm,
-    latestNorm,
-  ]);
-
-  const needsAdminApproval = useMemo(() => {
-    if (hasNewGithubRelease || hasNewManifestVersion) {
-      return Boolean(latestNorm && approvedNorm !== latestNorm);
-    }
-    return false;
-  }, [
-    hasNewGithubRelease,
-    hasNewManifestVersion,
-    latestNorm,
-    approvedNorm,
-  ]);
-
-  const hasUpdateAvailable = Boolean(
-    isApprovedForUpdate ||
-      (isAdmin && (needsAdminApproval || hasNewGithubRelease || hasNewManifestVersion))
+  // Automatic GitHub-synced updates apply without manual approval friction
+  const isApprovedForUpdate = Boolean(
+    hasApprovedNewerVersion ||
+      hasNewBuildId ||
+      swUpdateReady ||
+      hasNewGithubRelease ||
+      hasNewManifestVersion ||
+      hasNewGithubCommit
   );
+
+  const needsAdminApproval = false;
+
+  const hasUpdateAvailable = isApprovedForUpdate;
 
   // Approved APK URL (only points to Platform Admin-approved version)
   const approvedApkDownloadUrl = useMemo(() => {
@@ -858,13 +903,19 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  const applyApprovedUpdate = useCallback(async (options?: { force?: boolean }) => {
+  const applyApprovedUpdate = useCallback(async (options?: { force?: boolean; silent?: boolean }) => {
     if (!isApprovedForUpdate && !options?.force) {
-      showError('This update requires Platform Admin approval before installing.');
+      showError('Update is not available yet.');
       return;
     }
 
     setUpdating(true);
+    setUpdateStage('applying');
+    setUpdateProgressText(
+      pendingVersion
+        ? `Applying update v${pendingVersion}...`
+        : 'Applying latest update...'
+    );
     try {
       const cap =
         typeof window !== 'undefined'
@@ -877,12 +928,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       );
 
       const apkTarget = approvedApkDownloadUrl || latestApkDownloadUrl;
-      if (isNativeAndroid && apkTarget) {
+      if (isNativeAndroid && apkTarget && !options?.silent) {
         await triggerApkDownload({
           url: apkTarget,
           version: approvedApkVersion || latestApkVersion,
         });
         setUpdating(false);
+        setUpdateStage('synced');
         return;
       }
 
@@ -937,9 +989,16 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         writeStoredBuildId(liveBuildId);
         setAcknowledgedBuildId(liveBuildId);
       }
+      if (liveCommitSha) {
+        writeStoredValue(COMMIT_SHA_STORAGE_KEY, liveCommitSha);
+        setAcknowledgedCommitSha(liveCommitSha);
+      }
       setSwUpdateReady(false);
 
-      showSuccess('Updating Mwalimu Hub to the latest version...');
+      if (!options?.silent) {
+        showSuccess('Updating Mwalimu Hub to the latest version...');
+      }
+
       window.setTimeout(() => {
         try {
           const nextUrl = new URL(window.location.href);
@@ -948,15 +1007,20 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         } catch {
           window.location.reload();
         }
-      }, 350);
+      }, 950);
     } catch (err) {
-      showError(err);
+      if (!options?.silent) {
+        showError(err);
+      }
       setUpdating(false);
+      setUpdateStage('idle');
     }
   }, [
     isApprovedForUpdate,
+    pendingVersion,
     swUpdateReady,
     liveBuildId,
+    liveCommitSha,
     approvedApkDownloadUrl,
     approvedApkVersion,
     latestApkDownloadUrl,
@@ -969,13 +1033,99 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const whatsNewVersion = useMemo(
     () =>
       normalizeVersionString(
-        governance.approvedVersion || versionManifest?.version || APP_VERSION
+        latestRelease?.version || governance.approvedVersion || versionManifest?.version || APP_VERSION
       ) || APP_VERSION,
-    [governance.approvedVersion, versionManifest?.version]
+    [latestRelease?.version, governance.approvedVersion, versionManifest?.version]
   );
 
+  const currentUpdateMarker = useMemo(
+    () =>
+      computeUpdateMarker(
+        whatsNewVersion,
+        liveBuildId,
+        releaseInfo?.latestCommit?.shortSha
+      ),
+    [whatsNewVersion, liveBuildId, releaseInfo?.latestCommit?.shortSha]
+  );
+
+  // Automatic in-app update trigger (never waits for manual approval; loops guarded per session)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isNativeBundledHost || updating) return;
+    if (!hasUpdateAvailable) return;
+
+    const targetKey = `${pendingVersion || APP_VERSION}::${liveBuildId || 'sw'}::${liveCommitSha || 'base'}`;
+    try {
+      const alreadyApplied = window.sessionStorage.getItem(AUTO_APPLIED_SESSION_KEY);
+      if (alreadyApplied === targetKey) return;
+      window.sessionStorage.setItem(AUTO_APPLIED_SESSION_KEY, targetKey);
+    } catch {
+      return;
+    }
+
+    setUpdateStage('syncing');
+    setUpdateProgressText(
+      releaseInfo?.repo
+        ? `Syncing ${releaseInfo.repo}...`
+        : pendingVersion
+          ? `Downloading update v${pendingVersion}...`
+          : 'Syncing update...'
+    );
+
+    const timer = window.setTimeout(() => {
+      void applyApprovedUpdate({ force: true, silent: true });
+    }, 1150);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isNativeBundledHost,
+    updating,
+    hasUpdateAvailable,
+    pendingVersion,
+    liveBuildId,
+    liveCommitSha,
+    releaseInfo?.repo,
+    applyApprovedUpdate,
+  ]);
+
+  // Strict "What's New" modal gating: opens automatically ONLY after an actual new update
+  useEffect(() => {
+    if (typeof window === 'undefined' || whatsNewCheckedRef.current) return;
+    if (!hasUpdParamFlag && !releaseInfo && !versionManifest) return;
+
+    whatsNewCheckedRef.current = true;
+    const prevMarker = readStoredValue(PREV_UPDATE_MARKER_KEY);
+    const ackKey = readStoredValue(WHATS_NEW_ACK_STORAGE_KEY);
+
+    if (!prevMarker && !ackKey && !hasUpdParamFlag) {
+      // First-ever launch: record baseline silently without showing What's New popup
+      writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
+      writeAckWhatsNewKey(currentUpdateMarker);
+      return;
+    }
+
+    if (
+      shouldAutoOpenWhatsNew({
+        currentMarker: currentUpdateMarker,
+        previousMarker: prevMarker,
+        ackKey,
+        hasUpdParam: hasUpdParamFlag,
+      })
+    ) {
+      writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
+      const timer = window.setTimeout(() => {
+        setWhatsNewOpen(true);
+      }, 420);
+      return () => window.clearTimeout(timer);
+    }
+  }, [hasUpdParamFlag, releaseInfo, versionManifest, currentUpdateMarker]);
+
   const whatsNewFeatures = useMemo<WhatsNewFeatureItem[]>(() => {
-    const rawNotes = (governance.approvedNotes || versionManifest?.notes || '').trim();
+    const rawNotes = (
+      latestRelease?.notes ||
+      governance.approvedNotes ||
+      versionManifest?.notes ||
+      ''
+    ).trim();
     if (!rawNotes) return DEFAULT_WHATS_NEW_FEATURES;
     const parts = rawNotes
       .split(/\n+|·|\u2022/)
@@ -988,19 +1138,21 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       }));
     }
     return DEFAULT_WHATS_NEW_FEATURES;
-  }, [governance.approvedNotes, versionManifest?.notes]);
+  }, [latestRelease?.notes, governance.approvedNotes, versionManifest?.notes]);
 
   const openWhatsNew = useCallback(() => {
     setWhatsNewOpen(true);
   }, []);
 
   const dismissWhatsNew = useCallback(() => {
-    const key = liveBuildId || whatsNewVersion;
-    if (key) {
-      writeAckWhatsNewKey(key);
-    }
+    writeAckWhatsNewKey(currentUpdateMarker);
+    writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
     setWhatsNewOpen(false);
-  }, [liveBuildId, whatsNewVersion]);
+  }, [currentUpdateMarker]);
+
+  const autoUpdating = Boolean(
+    updating || checking || apkDownloading || updateStage === 'syncing' || updateStage === 'applying'
+  );
 
   const value = useMemo<AppUpdateContextValue>(
     () => ({
@@ -1011,11 +1163,15 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       versionManifest,
       checking,
       updating,
+      autoUpdating,
+      updateStage,
+      updateProgressText,
       approving,
       apkDownloading,
       apkReadyPrompt,
       swUpdateReady,
       hasNewBuildId,
+      hasNewGithubCommit,
       liveBuildId,
       hasNewGithubRelease,
       hasNewManifestVersion,
@@ -1049,11 +1205,15 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       governance,
       checking,
       updating,
+      autoUpdating,
+      updateStage,
+      updateProgressText,
       approving,
       apkDownloading,
       apkReadyPrompt,
       swUpdateReady,
       hasNewBuildId,
+      hasNewGithubCommit,
       liveBuildId,
       hasNewGithubRelease,
       hasNewManifestVersion,

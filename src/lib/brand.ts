@@ -1,4 +1,5 @@
 import { getSafeBadgeUrl } from './resultsHelpers';
+import { sanitizeBrandThemeConfig, type BrandThemeConfig } from './themePresets';
 import type { DocRecord } from '../types/app';
 
 export const BRAND_ASSETS = {
@@ -34,6 +35,7 @@ export interface SchoolBrand {
   phone: string;
   email: string;
   abbreviation: string;
+  brandTheme?: BrandThemeConfig;
 }
 
 export interface SchoolBrandFallback {
@@ -104,6 +106,9 @@ export function getSchoolBrand(
     .filter(Boolean)
     .join(' · ');
 
+  const rawBrandTheme = body.brandTheme ?? schoolObj.brandTheme;
+  const brandTheme = rawBrandTheme ? sanitizeBrandThemeConfig(rawBrandTheme) : undefined;
+
   return {
     name: name || 'School Workspace',
     motto,
@@ -115,6 +120,7 @@ export function getSchoolBrand(
     phone,
     email,
     abbreviation,
+    brandTheme,
   };
 }
 

@@ -6,11 +6,7 @@ export function isForbiddenError(err: unknown): boolean {
 export function isNetworkError(err: unknown): boolean {
   if (err && typeof err === 'object') {
     const maybe = err as { status?: unknown; name?: unknown };
-    if (
-      typeof maybe.status === 'number' &&
-      maybe.status >= 400 &&
-      maybe.status < 500
-    ) {
+    if (typeof maybe.status === 'number' && maybe.status >= 400) {
       return false;
     }
     if (maybe.name === 'AuthApiError') {
@@ -36,7 +32,7 @@ export function isNetworkError(err: unknown): boolean {
 
   if (
     typeof navigator !== 'undefined' &&
-    !navigator.onLine &&
+    navigator.onLine === false &&
     !msg.includes('invalid login credentials')
   ) {
     return true;
@@ -125,6 +121,16 @@ export function formatServerError(err: unknown): string {
 
   if (lower.includes('invalid login credentials')) {
     return 'Incorrect username or password.';
+  }
+
+  if (
+    lower === 'server error' ||
+    lower === 'internal server error' ||
+    lower.includes('unexpected_failure') ||
+    lower.includes('database error querying schema') ||
+    (code && /^HTTP 5\d\d$/.test(code))
+  ) {
+    return 'The sign-in service is momentarily busy. Please wait a second and try again.';
   }
 
   const base = raw || 'Something went wrong. Please try again.';

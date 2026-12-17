@@ -475,6 +475,10 @@ test('Safaricom Daraja production URLs and credential resolution match Go-Live e
 
 test('Free hosting domains work without paid custom domain and Install App buttons are removed from app screens', () => {
   assert.equal(
+    isSafeApkUrl('https://mwalimuhubkenya.co.ke/mwalimu-hub.apk'),
+    'https://mwalimuhubkenya.co.ke/mwalimu-hub.apk'
+  );
+  assert.equal(
     isSafeApkUrl('https://mwalimu-hub.onrender.com/mwalimu-hub.apk'),
     'https://mwalimu-hub.onrender.com/mwalimu-hub.apk'
   );

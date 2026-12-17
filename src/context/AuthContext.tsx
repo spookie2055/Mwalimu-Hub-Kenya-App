@@ -14,6 +14,13 @@ import {
   rotateAnalyticsSession,
   trackAnalyticsEvent,
 } from '../lib/analyticsTracker';
+import {
+  buildLoginEmailCandidates,
+  isInvalidCredentialsError,
+  isRetryableAuthOrServerError,
+  resolveServerApiUrl,
+  saveLiveServerOrigin,
+} from '../lib/authHelpers';
 import { setActiveSchoolId as syncDocsSchoolId } from '../lib/docs';
 import { formatServerError, isSessionExpiredError } from '../lib/errors';
 import { notifySessionExpired, subscribeSessionExpired } from '../lib/sessionEvents';
@@ -23,9 +30,8 @@ import {
   fetchAllRows,
   resilientSupabaseFetch,
   supabase,
-  usernameToEmail,
 } from '../lib/supabase';
-import type { SchoolRecord, UserProfile } from '../types/app';
+import type { SchoolRecord, TeacherRole, UserProfile, UserRole } from '../types/app';
 
 interface AuthContextValue {
   session: Session | null;
@@ -56,6 +62,74 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const SESSION_CHECK_INTERVAL_MS = 45_000;
 const SCHOOL_CHOICE_PREFIX = 'mwalimu_admin_school_';
+const PROFILE_CACHE_PREFIX = 'mwalimu_profile_cache_';
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function readCachedProfile(userId: string): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(`${PROFILE_CACHE_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    if (parsed && parsed.id === userId && parsed.role) {
+      return parsed as UserProfile;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writeCachedProfile(profile: UserProfile): void {
+  try {
+    localStorage.setItem(`${PROFILE_CACHE_PREFIX}${profile.id}`, JSON.stringify(profile));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function clearCachedProfile(userId: string): void {
+  try {
+    localStorage.removeItem(`${PROFILE_CACHE_PREFIX}${userId}`);
+  } catch {
+    // Ignore storage remove errors
+  }
+}
+
+function buildFallbackProfileFromUser(authUser?: User | null): UserProfile | null {
+  if (!authUser?.id) return null;
+  const meta =
+    authUser.user_metadata && typeof authUser.user_metadata === 'object'
+      ? (authUser.user_metadata as Record<string, unknown>)
+      : {};
+  const rawRole = typeof meta.role === 'string' ? meta.role.toLowerCase().trim() : '';
+  if (rawRole !== 'admin' && rawRole !== 'teacher' && rawRole !== 'student') {
+    return null;
+  }
+  const emailUser = authUser.email ? authUser.email.split('@')[0] : '';
+  const troleRaw = typeof meta.trole === 'string' ? meta.trole.toLowerCase().trim() : '';
+  const trole: TeacherRole | null =
+    troleRaw === 'class' || troleRaw === 'subject' ? troleRaw : null;
+  return {
+    id: authUser.id,
+    username: String(meta.username ?? emailUser ?? authUser.id).trim(),
+    name: String(meta.name ?? meta.full_name ?? meta.username ?? emailUser ?? 'Staff Member').trim(),
+    role: rawRole as UserRole,
+    assign:
+      meta.assign && typeof meta.assign === 'object'
+        ? (meta.assign as Record<string, string[]>)
+        : null,
+    must_change: Boolean(meta.must_change),
+    school_id: typeof meta.school_id === 'string' ? meta.school_id : null,
+    photo: typeof meta.photo === 'string' ? meta.photo : null,
+    trole,
+    cgrade: typeof meta.cgrade === 'string' ? meta.cgrade : null,
+    learner_id: typeof meta.learner_id === 'string' ? meta.learner_id : null,
+    tsc: typeof meta.tsc === 'string' ? meta.tsc : null,
+  };
+}
 
 function getStoredSchoolChoice(userId: string): string | null {
   try {
@@ -233,52 +307,125 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [triggerSessionExpired]);
 
-  const fetchProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
-    const existing = profileInFlightRef.current;
-    if (existing && existing.userId === userId) {
-      return existing.promise;
-    }
-
-    const run = (async (): Promise<UserProfile | null> => {
-      setProfileError(null);
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-
-      if (error) {
-        if (isSessionExpiredError(error)) {
-          notifySessionExpired();
-        }
-        const formatted = formatServerError(error);
-        setProfileError(formatted);
-        throw new Error(formatted);
-      }
-
-      const loaded = data as UserProfile;
-      setProfile(loaded);
-      if (loaded.school_id) {
-        syncDocsSchoolId(loaded.school_id);
-      } else if (loaded.role === 'admin') {
-        const remembered = getStoredSchoolChoice(loaded.id);
-        if (remembered) {
-          setSelectedSchoolIdState(remembered);
-          syncDocsSchoolId(remembered);
-        }
-      }
-      return loaded;
-    })();
-
-    profileInFlightRef.current = { userId, promise: run };
-    try {
-      return await run;
-    } finally {
-      if (profileInFlightRef.current?.promise === run) {
-        profileInFlightRef.current = null;
+  const applyLoadedProfile = useCallback((loaded: UserProfile) => {
+    setProfile(loaded);
+    setProfileError(null);
+    writeCachedProfile(loaded);
+    if (loaded.school_id) {
+      syncDocsSchoolId(loaded.school_id);
+    } else if (loaded.role === 'admin') {
+      const remembered = getStoredSchoolChoice(loaded.id);
+      if (remembered) {
+        setSelectedSchoolIdState(remembered);
+        syncDocsSchoolId(remembered);
       }
     }
   }, []);
+
+  const fetchProfile = useCallback(
+    async (
+      userId: string,
+      authUser?: User | null,
+      accessToken?: string
+    ): Promise<UserProfile | null> => {
+      const existing = profileInFlightRef.current;
+      if (existing && existing.userId === userId) {
+        return existing.promise;
+      }
+
+      const run = (async (): Promise<UserProfile | null> => {
+        setProfileError(null);
+        let lastErr: unknown = null;
+
+        // 1. Resilient direct Supabase query (.limit(1) avoids .single() PGRST 406/500 pitfalls)
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (attempt > 0) await sleepMs(260);
+          try {
+            const { data, error } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', userId)
+              .limit(1);
+            if (!error && Array.isArray(data) && data.length > 0) {
+              const loaded = data[0] as UserProfile;
+              applyLoadedProfile(loaded);
+              return loaded;
+            }
+            if (error) {
+              lastErr = error;
+              if (isSessionExpiredError(error)) {
+                notifySessionExpired();
+                const formatted = formatServerError(error);
+                setProfileError(formatted);
+                throw new Error(formatted);
+              }
+            }
+          } catch (err) {
+            lastErr = err;
+            if (isSessionExpiredError(err)) {
+              notifySessionExpired();
+              const formatted = formatServerError(err);
+              setProfileError(formatted);
+              throw new Error(formatted);
+            }
+          }
+        }
+
+        // 2. Resilient backend fallback (/api/auth/profile)
+        const profileApiUrl = resolveServerApiUrl('/api/auth/profile');
+        if (profileApiUrl) {
+          try {
+            let token = accessToken;
+            if (!token) {
+              const { data: sessionData } = await supabase.auth.getSession();
+              token = sessionData.session?.access_token;
+            }
+            if (token) {
+              const res = await fetch(profileApiUrl, {
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+                },
+              });
+              if (res.ok) {
+                const payload = (await res.json().catch(() => ({}))) as { profile?: UserProfile };
+                if (payload.profile && payload.profile.id === userId) {
+                  applyLoadedProfile(payload.profile);
+                  return payload.profile;
+                }
+              } else if (res.status === 401) {
+                notifySessionExpired();
+                throw new Error('Your session has expired. Please sign in again.');
+              }
+            }
+          } catch (serverErr) {
+            if (!lastErr) lastErr = serverErr;
+          }
+        }
+
+        // 3. Cached profile / user_metadata recovery so transient DB hiccups never lock staff out
+        const cached = readCachedProfile(userId) ?? buildFallbackProfileFromUser(authUser);
+        if (cached) {
+          applyLoadedProfile(cached);
+          return cached;
+        }
+
+        const formatted = formatServerError(lastErr || 'Your account profile could not be loaded.');
+        setProfileError(formatted);
+        throw new Error(formatted);
+      })();
+
+      profileInFlightRef.current = { userId, promise: run };
+      try {
+        return await run;
+      } finally {
+        if (profileInFlightRef.current?.promise === run) {
+          profileInFlightRef.current = null;
+        }
+      }
+    },
+    [applyLoadedProfile]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -294,7 +441,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (data.session?.user) {
           hadSessionRef.current = true;
           try {
-            await fetchProfile(data.session.user.id);
+            await fetchProfile(
+              data.session.user.id,
+              data.session.user,
+              data.session.access_token
+            );
             trackAnalyticsEvent({ type: 'app_open', path: window.location.pathname || '/' });
           } catch {
             if (mounted) {
@@ -348,7 +499,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (profileRef.current?.id === nextSession.user.id && event === 'TOKEN_REFRESHED') {
           return;
         }
-        fetchProfile(nextSession.user.id).catch(() => {
+        fetchProfile(
+          nextSession.user.id,
+          nextSession.user,
+          nextSession.access_token
+        ).catch(() => {
           if (mounted && profileRef.current?.id !== nextSession.user.id) {
             setProfile(null);
             syncDocsSchoolId(null);
@@ -457,21 +612,135 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string): Promise<UserProfile> => {
       explicitSignOutRef.current = false;
       setSessionExpired(false);
+      if (typeof window !== 'undefined') {
+        saveLiveServerOrigin(window.location.origin);
+      }
 
-      const email = usernameToEmail(username);
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+      const candidates = buildLoginEmailCandidates(username);
+      if (candidates.length === 0) {
+        throw new Error('Enter your school username.');
+      }
 
-      if (error || !data.user || !data.session) {
-        throw new Error(formatServerError(error || 'Sign in failed.'));
+      let signedUser: User | null = null;
+      let signedSession: Session | null = null;
+      let lastError: unknown = null;
+      let sawInvalidCredentials = false;
+
+      // 1. Try client-side Supabase Auth across normalized email/username candidates with 1 quick retry on 5xx/network
+      for (const email of candidates) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (attempt > 0) await sleepMs(260);
+          try {
+            const { data, error } = await supabase.auth.signInWithPassword({
+              email,
+              password,
+            });
+            if (!error && data.user && data.session) {
+              signedUser = data.user;
+              signedSession = data.session;
+              break;
+            }
+            if (error) {
+              lastError = error;
+              if (isInvalidCredentialsError(error)) {
+                sawInvalidCredentials = true;
+                break;
+              }
+              if (!isRetryableAuthOrServerError(error)) {
+                break;
+              }
+            }
+          } catch (err) {
+            lastError = err;
+            if (!isRetryableAuthOrServerError(err)) {
+              break;
+            }
+          }
+        }
+        if (signedUser && signedSession) break;
+      }
+
+      // 2. Resilient server-assisted sign-in fallback (/api/auth/sign-in)
+      // Handles server-side proxy retries, email/recovery-email/TSC lookup, and transient Supabase 5xx errors
+      if (!signedUser || !signedSession) {
+        const serverSignInUrl = resolveServerApiUrl('/api/auth/sign-in');
+        if (serverSignInUrl) {
+          try {
+            const res = await fetch(serverSignInUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+              },
+              body: JSON.stringify({
+                identifier: username.trim(),
+                password,
+              }),
+            });
+            const body = (await res.json().catch(() => ({}))) as {
+              error?: string;
+              code?: string;
+              session?: Session;
+              user?: User;
+              profile?: UserProfile;
+            };
+            if (res.ok && body.session?.access_token && body.session?.refresh_token) {
+              const { data: setData, error: setErr } = await supabase.auth.setSession({
+                access_token: body.session.access_token,
+                refresh_token: body.session.refresh_token,
+              });
+              const resolvedSession = setData?.session ?? body.session;
+              const resolvedUser = setData?.user ?? body.user ?? resolvedSession.user;
+              if (!setErr && resolvedUser && resolvedSession) {
+                signedSession = resolvedSession;
+                signedUser = resolvedUser;
+
+                if (body.profile && body.profile.id === resolvedUser.id) {
+                  hadSessionRef.current = true;
+                  setSession(resolvedSession);
+                  setUser(resolvedUser);
+                  applyLoadedProfile(body.profile);
+                  rotateAnalyticsSession();
+                  trackAnalyticsEvent({
+                    type: 'login',
+                    path: window.location.pathname || '/',
+                    label: body.profile.role,
+                    flushImmediately: true,
+                  });
+                  return body.profile;
+                }
+              }
+            } else if (body.error) {
+              lastError = {
+                message: body.error,
+                status: res.status,
+                code: body.code,
+              };
+              if (res.status === 401 || isInvalidCredentialsError(body.error)) {
+                sawInvalidCredentials = true;
+              }
+            }
+          } catch (serverErr) {
+            if (!lastError) lastError = serverErr;
+          }
+        }
+      }
+
+      if (!signedUser || !signedSession) {
+        if (sawInvalidCredentials && (!lastError || isInvalidCredentialsError(lastError))) {
+          throw new Error('Incorrect username or password.');
+        }
+        throw new Error(formatServerError(lastError || 'Sign in failed.'));
       }
 
       hadSessionRef.current = true;
-      setSession(data.session);
-      setUser(data.user);
-      const loadedProfile = await fetchProfile(data.user.id);
+      setSession(signedSession);
+      setUser(signedUser);
+      const loadedProfile = await fetchProfile(
+        signedUser.id,
+        signedUser,
+        signedSession.access_token
+      );
       if (!loadedProfile) {
         throw new Error('Your account profile could not be loaded.');
       }
@@ -484,7 +753,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       return loadedProfile;
     },
-    [fetchProfile]
+    [applyLoadedProfile, fetchProfile]
   );
 
   const signOut = useCallback(async () => {
@@ -499,6 +768,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await flushAnalyticsQueue().catch(() => {});
     if (profile?.id) {
       setStoredSchoolChoice(profile.id, null);
+      clearCachedProfile(profile.id);
     }
     setSessionExpired(false);
     setReturnToPath(null);
@@ -515,8 +785,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     if (!user?.id) return null;
-    return fetchProfile(user.id);
-  }, [user?.id, fetchProfile]);
+    return fetchProfile(user.id, user, session?.access_token);
+  }, [user, session?.access_token, fetchProfile]);
 
   const updatePassword = useCallback(
     async (currentPassword: string, newPassword: string): Promise<void> => {

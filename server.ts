@@ -750,6 +750,8 @@ function isAllowedApkUrlServer(raw: unknown, requestHost?: string): string | nul
     const configuredHost = getConfiguredAppHostnameServer();
     const cleanReqHost = (requestHost || '').split(':')[0]?.toLowerCase() || '';
     if (
+      host === 'mwalimuhubkenya.co.ke' ||
+      host.endsWith('.mwalimuhubkenya.co.ke') ||
       host === 'github.com' ||
       host.endsWith('.githubusercontent.com') ||
       isFreePlatformHostServer(host) ||
@@ -839,11 +841,31 @@ async function startServer() {
             ? new Uint8Array(req.body)
             : undefined;
 
-        const upstream = await fetch(targetUrl, {
-          method,
-          headers,
-          body: rawBody,
-        });
+        let upstream: globalThis.Response | null = null;
+        let lastProxyErr: unknown = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (attempt > 0) {
+            await new Promise((r) => setTimeout(r, 220));
+          }
+          try {
+            const candidate = await fetch(targetUrl, {
+              method,
+              headers,
+              body: rawBody,
+              signal: AbortSignal.timeout(12000),
+            });
+            upstream = candidate;
+            if (candidate.status < 500) break;
+          } catch (err) {
+            lastProxyErr = err;
+          }
+        }
+
+        if (!upstream) {
+          const msg = lastProxyErr instanceof Error ? lastProxyErr.message : 'Could not reach Supabase.';
+          res.status(502).json({ error: msg, message: msg });
+          return;
+        }
 
         res.status(upstream.status);
         upstream.headers.forEach((value, key) => {
@@ -870,6 +892,344 @@ async function startServer() {
   );
 
   app.use(express.json({ limit: '512kb' }));
+
+  function serverUsernameSlugToEmail(username: string): string {
+    return (
+      username
+        .trim()
+        .replace(/^@+/, '')
+        .trim()
+        .toLowerCase()
+        .replace(/@/g, '_at_')
+        .replace(/\+/g, '_plus_') + '@mwalimuhub.app'
+    );
+  }
+
+  function serverBuildEmailCandidates(rawIdentifier: string): string[] {
+    const cleaned = rawIdentifier.trim().replace(/^@+/, '').trim();
+    if (!cleaned) return [];
+    const lower = cleaned.toLowerCase();
+    const list: string[] = [];
+    const push = (val: string) => {
+      const v = val.trim().toLowerCase();
+      if (v && !list.includes(v)) list.push(v);
+    };
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(lower)) {
+      push(lower);
+      if (!lower.endsWith('@mwalimuhub.app')) {
+        push(serverUsernameSlugToEmail(cleaned));
+      }
+      return list;
+    }
+    push(serverUsernameSlugToEmail(cleaned));
+    if (/\s+/.test(cleaned)) {
+      push(serverUsernameSlugToEmail(cleaned.replace(/\s+/g, '.')));
+      push(serverUsernameSlugToEmail(cleaned.replace(/\s+/g, '_')));
+      push(serverUsernameSlugToEmail(cleaned.replace(/\s+/g, '')));
+    }
+    return list;
+  }
+
+  async function fetchServerProfileForUser(params: {
+    userId: string;
+    accessToken?: string;
+    anonKey: string;
+    userMeta?: Record<string, unknown>;
+    userEmail?: string;
+  }): Promise<Record<string, unknown> | null> {
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+    const attempts: Array<{ key: string; auth: string }> = [];
+    if (params.accessToken && params.anonKey) {
+      attempts.push({ key: params.anonKey, auth: params.accessToken });
+    }
+    if (serviceKey) {
+      attempts.push({ key: serviceKey, auth: serviceKey });
+    }
+
+    for (const cred of attempts) {
+      for (let retry = 0; retry < 2; retry += 1) {
+        if (retry > 0) await new Promise((r) => setTimeout(r, 200));
+        try {
+          const profRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(params.userId)}&select=*&limit=1`,
+            {
+              headers: {
+                apikey: cred.key,
+                Authorization: `Bearer ${cred.auth}`,
+              },
+              signal: AbortSignal.timeout(8000),
+            }
+          );
+          if (profRes.ok) {
+            const rows = (await profRes.json()) as Array<Record<string, unknown>>;
+            if (Array.isArray(rows) && rows[0]) {
+              return rows[0];
+            }
+          } else if (profRes.status < 500) {
+            break;
+          }
+        } catch {
+          // Retry next
+        }
+      }
+    }
+
+    const meta = params.userMeta ?? {};
+    const rawRole = typeof meta.role === 'string' ? meta.role.toLowerCase() : '';
+    if (rawRole === 'student' || rawRole === 'teacher' || rawRole === 'admin') {
+      const uname =
+        (typeof meta.username === 'string' && meta.username.trim()) ||
+        (typeof params.userEmail === 'string' ? params.userEmail.split('@')[0] : 'user');
+      return {
+        id: params.userId,
+        username: uname,
+        name: (typeof meta.name === 'string' && meta.name.trim()) || uname,
+        role: rawRole,
+        assign: typeof meta.assign === 'string' ? meta.assign : null,
+        must_change: Boolean(meta.must_change),
+        school_id:
+          typeof meta.school_id === 'string' && meta.school_id.trim() ? meta.school_id.trim() : null,
+        photo: typeof meta.photo === 'string' ? meta.photo : null,
+        trole: typeof meta.trole === 'string' ? meta.trole : null,
+        cgrade: typeof meta.cgrade === 'string' ? meta.cgrade : null,
+        learner_id: typeof meta.learner_id === 'string' ? meta.learner_id : null,
+        tsc: typeof meta.tsc === 'string' ? meta.tsc : null,
+      };
+    }
+
+    return null;
+  }
+
+  app.post('/api/auth/sign-in', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { identifier?: unknown; password?: unknown };
+    const identifier = cleanInput(body.identifier, 160);
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!identifier || !password) {
+      res.status(400).json({ error: 'Enter both your username and password.' });
+      return;
+    }
+
+    const effectiveAnonKey = resolveAnonKey(req);
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+    const authApiKey = effectiveAnonKey || serviceKey;
+
+    if (!authApiKey) {
+      res.status(503).json({
+        error: 'The sign-in service is missing its Supabase key configuration.',
+        code: 'auth_not_configured',
+      });
+      return;
+    }
+
+    const candidates = serverBuildEmailCandidates(identifier);
+
+    // Optional service-role lookup so teachers signing in by recovery email, TSC, or exact username case resolve reliably
+    if (serviceKey) {
+      const cleaned = identifier.replace(/^@+/, '').trim();
+      const queries = [
+        `username=ilike.${encodeURIComponent(cleaned)}`,
+        `recovery_email=ilike.${encodeURIComponent(cleaned)}`,
+        `tsc=eq.${encodeURIComponent(cleaned)}`,
+      ];
+      for (const filter of queries) {
+        try {
+          const lookupRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/profiles?${filter}&select=id,username&limit=1`,
+            {
+              headers: {
+                apikey: serviceKey,
+                Authorization: `Bearer ${serviceKey}`,
+              },
+              signal: AbortSignal.timeout(5000),
+            }
+          );
+          if (!lookupRes.ok) continue;
+          const rows = (await lookupRes.json()) as Array<{ id?: string; username?: string }>;
+          const matched = rows?.[0];
+          if (matched?.username) {
+            const slugEmail = serverUsernameSlugToEmail(matched.username);
+            if (!candidates.includes(slugEmail)) candidates.unshift(slugEmail);
+          }
+          if (matched?.id) {
+            const adminUserRes = await fetch(
+              `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(matched.id)}`,
+              {
+                headers: {
+                  apikey: serviceKey,
+                  Authorization: `Bearer ${serviceKey}`,
+                },
+                signal: AbortSignal.timeout(5000),
+              }
+            );
+            if (adminUserRes.ok) {
+              const adminUser = (await adminUserRes.json()) as { email?: string };
+              if (adminUser.email) {
+                const exact = adminUser.email.trim().toLowerCase();
+                if (!candidates.includes(exact)) candidates.unshift(exact);
+              }
+            }
+          }
+        } catch {
+          // Non-fatal lookup failure; proceed with normalized candidates
+        }
+      }
+    }
+
+    let invalidCreds = false;
+    let lastStatus = 502;
+    let lastMessage = 'The sign-in service is momentarily busy. Please wait a second and try again.';
+
+    for (const email of candidates) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 220 * attempt));
+        try {
+          const tokenRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: {
+              apikey: authApiKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ email, password }),
+            signal: AbortSignal.timeout(10000),
+          });
+
+          const rawText = await tokenRes.text();
+          let payload: Record<string, unknown> = {};
+          try {
+            payload = JSON.parse(rawText) as Record<string, unknown>;
+          } catch {
+            // Non-JSON upstream error
+          }
+
+          if (tokenRes.ok && typeof payload.access_token === 'string' && payload.user) {
+            const userObj = payload.user as {
+              id?: string;
+              email?: string;
+              user_metadata?: Record<string, unknown>;
+            };
+            const profile = userObj.id
+              ? await fetchServerProfileForUser({
+                  userId: userObj.id,
+                  accessToken: payload.access_token,
+                  anonKey: authApiKey,
+                  userMeta: userObj.user_metadata,
+                  userEmail: userObj.email,
+                })
+              : null;
+
+            res.json({
+              session: {
+                access_token: payload.access_token,
+                refresh_token: payload.refresh_token,
+                expires_in: payload.expires_in,
+                expires_at: payload.expires_at,
+                token_type: payload.token_type || 'bearer',
+                user: payload.user,
+              },
+              user: payload.user,
+              profile,
+            });
+            return;
+          }
+
+          const errMsg = String(
+            payload.error_description || payload.msg || payload.error || rawText || ''
+          ).trim();
+          const lower = errMsg.toLowerCase();
+
+          if (
+            tokenRes.status === 400 ||
+            tokenRes.status === 401 ||
+            lower.includes('invalid login credentials') ||
+            lower.includes('invalid_grant')
+          ) {
+            invalidCreds = true;
+            lastStatus = 401;
+            lastMessage = 'Incorrect username or password.';
+            break;
+          }
+
+          if (tokenRes.status >= 500 || lower.includes('server error')) {
+            lastStatus = 503;
+            lastMessage =
+              'The sign-in service is momentarily busy. Please wait a second and try again.';
+            continue;
+          }
+
+          lastStatus = tokenRes.status || 502;
+          lastMessage = errMsg || lastMessage;
+          break;
+        } catch {
+          lastStatus = 503;
+          lastMessage =
+            'The sign-in service is momentarily busy. Please wait a second and try again.';
+        }
+      }
+    }
+
+    res.status(invalidCreds ? 401 : lastStatus).json({
+      error: invalidCreds ? 'Incorrect username or password.' : lastMessage,
+      code: invalidCreds ? 'invalid_credentials' : 'auth_temporarily_unavailable',
+    });
+  });
+
+  app.get('/api/auth/profile', async (req: Request, res: Response) => {
+    const token = getBearerToken(req);
+    const anonKey = resolveAnonKey(req);
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+    const effectiveKey = anonKey || serviceKey;
+
+    if (!token || token.split('.').length !== 3) {
+      res.status(401).json({ error: 'Sign in required.' });
+      return;
+    }
+    if (!effectiveKey) {
+      res.status(503).json({ error: 'Supabase authentication key is missing on the server.' });
+      return;
+    }
+
+    try {
+      const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+        headers: {
+          apikey: effectiveKey,
+          Authorization: `Bearer ${token}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!userRes.ok) {
+        res.status(401).json({ error: 'Session expired. Please sign in again.' });
+        return;
+      }
+      const userObj = (await userRes.json()) as {
+        id?: string;
+        email?: string;
+        user_metadata?: Record<string, unknown>;
+      };
+      if (!userObj.id) {
+        res.status(401).json({ error: 'Invalid user session.' });
+        return;
+      }
+
+      const profile = await fetchServerProfileForUser({
+        userId: userObj.id,
+        accessToken: token,
+        anonKey: effectiveKey,
+        userMeta: userObj.user_metadata,
+        userEmail: userObj.email,
+      });
+
+      if (!profile) {
+        res.status(404).json({ error: 'Your account profile could not be loaded.' });
+        return;
+      }
+      res.json({ profile });
+    } catch {
+      res.status(503).json({
+        error: 'The profile service is momentarily busy. Please wait a second and try again.',
+      });
+    }
+  });
 
   app.get('/api/wallet/status', async (req: Request, res: Response) => {
     const auth = await verifyTeacherToken(
@@ -1949,6 +2309,75 @@ async function startServer() {
     }
   });
 
+  const githubSyncCache = new Map<
+    string,
+    {
+      ts: number;
+      latestRelease: {
+        tag: string;
+        version: string;
+        name: string;
+        notes: string;
+        publishedAt: string;
+        htmlUrl: string;
+        prerelease: boolean;
+        apk: { name: string; sizeBytes: number; downloadUrl: string } | null;
+      } | null;
+      latestCommit: {
+        sha: string;
+        shortSha: string;
+        message: string;
+        date: string;
+        htmlUrl: string;
+      } | null;
+      githubError?: string;
+    }
+  >();
+
+  function resolveIntegratedGithubRepo(
+    explicitRepo?: unknown,
+    savedRepoRaw?: unknown
+  ): { repo: string | null; source: string | null } {
+    const q = normalizeGithubRepoSlug(explicitRepo);
+    if (q) return { repo: q, source: 'query' };
+
+    const saved = normalizeGithubRepoSlug(savedRepoRaw);
+    if (saved) return { repo: saved, source: 'saved' };
+
+    const envRepo = normalizeGithubRepoSlug(
+      process.env.GITHUB_REPO || process.env.VITE_GITHUB_REPO
+    );
+    if (envRepo) return { repo: envRepo, source: 'env' };
+
+    try {
+      const pkgRaw = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+      ) as { repository?: string | { url?: string } };
+      const repoVal =
+        typeof pkgRaw.repository === 'string'
+          ? pkgRaw.repository
+          : pkgRaw.repository?.url;
+      const pkgSlug = normalizeGithubRepoSlug(repoVal);
+      if (pkgSlug) return { repo: pkgSlug, source: 'package.json' };
+    } catch {
+      // Ignore missing package repository field
+    }
+
+    try {
+      const gitCfgPath = path.resolve(__dirname, '.git', 'config');
+      if (fs.existsSync(gitCfgPath)) {
+        const cfgText = fs.readFileSync(gitCfgPath, 'utf8');
+        const match = cfgText.match(/url\s*=\s*(.+)/);
+        const gitSlug = normalizeGithubRepoSlug(match?.[1]?.trim());
+        if (gitSlug) return { repo: gitSlug, source: 'git-origin' };
+      }
+    } catch {
+      // Ignore git config read error
+    }
+
+    return { repo: null, source: null };
+  }
+
   async function fetchGithubLatestRelease(repo: string): Promise<{
     latestRelease: {
       tag: string;
@@ -1960,8 +2389,24 @@ async function startServer() {
       prerelease: boolean;
       apk: { name: string; sizeBytes: number; downloadUrl: string } | null;
     } | null;
+    latestCommit: {
+      sha: string;
+      shortSha: string;
+      message: string;
+      date: string;
+      htmlUrl: string;
+    } | null;
     githubError?: string;
   }> {
+    const cached = githubSyncCache.get(repo);
+    if (cached && Date.now() - cached.ts < 60_000) {
+      return {
+        latestRelease: cached.latestRelease,
+        latestCommit: cached.latestCommit,
+        githubError: cached.githubError,
+      };
+    }
+
     try {
       const ghHeaders: Record<string, string> = {
         Accept: 'application/vnd.github+json',
@@ -1972,69 +2417,111 @@ async function startServer() {
         ghHeaders.Authorization = `Bearer ${ghToken}`;
       }
 
-      const ghRes = await fetch(
-        `https://api.github.com/repos/${repo}/releases?per_page=8`,
-        {
+      const [ghRes, commitRes] = await Promise.all([
+        fetch(`https://api.github.com/repos/${repo}/releases?per_page=8`, {
           headers: ghHeaders,
           signal: AbortSignal.timeout(8000),
-        }
-      );
+        }).catch(() => null),
+        fetch(`https://api.github.com/repos/${repo}/commits?per_page=1`, {
+          headers: ghHeaders,
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null),
+      ]);
 
-      if (!ghRes.ok) {
-        return { latestRelease: null };
-      }
+      let latestCommit: {
+        sha: string;
+        shortSha: string;
+        message: string;
+        date: string;
+        htmlUrl: string;
+      } | null = null;
 
-      const releases = (await ghRes.json()) as Array<{
-        draft?: boolean;
-        prerelease?: boolean;
-        tag_name?: string;
-        name?: string;
-        body?: string;
-        published_at?: string;
-        html_url?: string;
-        assets?: Array<{
-          name?: string;
-          size?: number;
-          browser_download_url?: string;
+      if (commitRes && commitRes.ok) {
+        const commits = (await commitRes.json().catch(() => [])) as Array<{
+          sha?: string;
+          html_url?: string;
+          commit?: { message?: string; author?: { date?: string } };
         }>;
-      }>;
-
-      const published = (Array.isArray(releases) ? releases : []).filter((r) => !r.draft);
-      const chosen = published.find((r) => !r.prerelease) ?? published[0] ?? null;
-
-      if (!chosen || !chosen.tag_name) {
-        return { latestRelease: null };
+        const head = Array.isArray(commits) ? commits[0] : null;
+        if (head?.sha) {
+          const firstLine = String(head.commit?.message || '')
+            .split('\n')[0]
+            .trim()
+            .slice(0, 140);
+          latestCommit = {
+            sha: head.sha,
+            shortSha: head.sha.slice(0, 7),
+            message: firstLine || 'Latest repository update',
+            date: String(head.commit?.author?.date || ''),
+            htmlUrl: String(head.html_url || `https://github.com/${repo}`),
+          };
+        }
       }
 
-      const apkAsset = (chosen.assets ?? []).find((a) =>
-        String(a.name ?? '').toLowerCase().endsWith('.apk')
-      );
-      const safeApkHref = apkAsset?.browser_download_url
-        ? isAllowedApkUrlServer(apkAsset.browser_download_url)
-        : null;
-      const version = normalizeSemverServer(chosen.tag_name);
+      let latestRelease: {
+        tag: string;
+        version: string;
+        name: string;
+        notes: string;
+        publishedAt: string;
+        htmlUrl: string;
+        prerelease: boolean;
+        apk: { name: string; sizeBytes: number; downloadUrl: string } | null;
+      } | null = null;
 
-      return {
-        latestRelease: {
-          tag: String(chosen.tag_name),
-          version,
-          name: String(chosen.name || chosen.tag_name),
-          notes: String(chosen.body || '').slice(0, 4000),
-          publishedAt: String(chosen.published_at || ''),
-          htmlUrl: String(chosen.html_url || `https://github.com/${repo}/releases`),
-          prerelease: Boolean(chosen.prerelease),
-          apk:
-            apkAsset && safeApkHref
-              ? {
-                  name: String(apkAsset.name || `Mwalimu-Hub-${version}.apk`),
-                  sizeBytes: Number(apkAsset.size ?? 0),
-                  downloadUrl: safeApkHref,
-                }
-              : null,
-        },
-      };
+      if (ghRes && ghRes.ok) {
+        const releases = (await ghRes.json().catch(() => [])) as Array<{
+          draft?: boolean;
+          prerelease?: boolean;
+          tag_name?: string;
+          name?: string;
+          body?: string;
+          published_at?: string;
+          html_url?: string;
+          assets?: Array<{
+            name?: string;
+            size?: number;
+            browser_download_url?: string;
+          }>;
+        }>;
+
+        const published = (Array.isArray(releases) ? releases : []).filter((r) => !r.draft);
+        const chosen = published.find((r) => !r.prerelease) ?? published[0] ?? null;
+
+        if (chosen && chosen.tag_name) {
+          const apkAsset = (chosen.assets ?? []).find((a) =>
+            String(a.name ?? '').toLowerCase().endsWith('.apk')
+          );
+          const safeApkHref = apkAsset?.browser_download_url
+            ? isAllowedApkUrlServer(apkAsset.browser_download_url)
+            : null;
+          const version = normalizeSemverServer(chosen.tag_name);
+
+          latestRelease = {
+            tag: String(chosen.tag_name),
+            version,
+            name: String(chosen.name || chosen.tag_name),
+            notes: String(chosen.body || '').slice(0, 4000),
+            publishedAt: String(chosen.published_at || ''),
+            htmlUrl: String(chosen.html_url || `https://github.com/${repo}/releases`),
+            prerelease: Boolean(chosen.prerelease),
+            apk:
+              apkAsset && safeApkHref
+                ? {
+                    name: String(apkAsset.name || `Mwalimu-Hub-${version}.apk`),
+                    sizeBytes: Number(apkAsset.size ?? 0),
+                    downloadUrl: safeApkHref,
+                  }
+                : null,
+          };
+        }
+      }
+
+      const result = { latestRelease, latestCommit };
+      githubSyncCache.set(repo, { ts: Date.now(), ...result });
+      return result;
     } catch {
-      return { latestRelease: null };
+      return { latestRelease: null, latestCommit: null };
     }
   }
 
@@ -2094,14 +2581,14 @@ async function startServer() {
   });
 
   app.get('/api/app/release-info', async (req: Request, res: Response) => {
-    const queryRepo = normalizeGithubRepoSlug(req.query.repo);
     const savedApproval = readJsonStore<Partial<PlatformReleaseApprovalState>>(
       'platform-release.json',
       {}
     );
-    const savedRepo = normalizeGithubRepoSlug(savedApproval.githubRepo);
-    const envRepo = normalizeGithubRepoSlug(process.env.GITHUB_REPO);
-    const repo = queryRepo || savedRepo || envRepo;
+    const { repo, source: repoSource } = resolveIntegratedGithubRepo(
+      req.query.repo,
+      savedApproval.githubRepo
+    );
     const localApkAvailable = Boolean(getLocalPublicApkPath());
     const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
     const fallbackApkUrl = isAllowedApkUrlServer(process.env.APK_DOWNLOAD_URL, requestHost);
@@ -2126,7 +2613,9 @@ async function startServer() {
         appUrl: canonicalAppUrl,
         repoConfigured: false,
         repo: null,
+        repoSource: null,
         latestRelease: null,
+        latestCommit: null,
         fallbackApkUrl,
         localApkAvailable,
         latestApkUrl,
@@ -2136,7 +2625,7 @@ async function startServer() {
       return;
     }
 
-    const { latestRelease } = await fetchGithubLatestRelease(repo);
+    const { latestRelease, latestCommit } = await fetchGithubLatestRelease(repo);
     const isNewerAvailable = Boolean(
       latestRelease && compareSemverServer(latestRelease.version, CURRENT_APP_VERSION) > 0
     );
@@ -2156,7 +2645,9 @@ async function startServer() {
       appUrl: canonicalAppUrl,
       repoConfigured: true,
       repo,
+      repoSource,
       latestRelease,
+      latestCommit,
       fallbackApkUrl,
       localApkAvailable,
       latestApkUrl,
@@ -2200,9 +2691,7 @@ async function startServer() {
 
     // If no explicit URL was passed, resolve latest GitHub release .apk asset automatically
     if (!candidateUrl) {
-      const repo =
-        normalizeGithubRepoSlug(savedApproval.githubRepo) ||
-        normalizeGithubRepoSlug(process.env.GITHUB_REPO);
+      const { repo } = resolveIntegratedGithubRepo(undefined, savedApproval.githubRepo);
       if (repo) {
         const { latestRelease } = await fetchGithubLatestRelease(repo);
         if (latestRelease?.apk?.downloadUrl) {
@@ -2489,10 +2978,11 @@ async function startServer() {
     }
   });
 
-  // [4] Platform Admin global release approval endpoints (only Platform Admin approves updates)
+  // [4] Platform release & GitHub auto-sync governance endpoints
   app.get('/api/app/release-approval', (_req: Request, res: Response) => {
+    const resolved = resolveIntegratedGithubRepo();
     const state = readJsonStore<PlatformReleaseApprovalState>('platform-release.json', {
-      githubRepo: normalizeGithubRepoSlug(process.env.GITHUB_REPO) ?? '',
+      githubRepo: resolved.repo ?? '',
       customApkUrl: '',
       approvedVersion: '',
       approvedTag: '',
@@ -2501,8 +2991,11 @@ async function startServer() {
       approvedBy: '',
       approvedById: '',
       approvedAt: null,
-      requireAdminApproval: true,
+      requireAdminApproval: false,
     });
+    if (!state.githubRepo && resolved.repo) {
+      state.githubRepo = resolved.repo;
+    }
     res.json(state);
   });
 
@@ -2519,8 +3012,9 @@ async function startServer() {
       return;
     }
 
+    const resolved = resolveIntegratedGithubRepo();
     const current = readJsonStore<PlatformReleaseApprovalState>('platform-release.json', {
-      githubRepo: normalizeGithubRepoSlug(process.env.GITHUB_REPO) ?? '',
+      githubRepo: resolved.repo ?? '',
       customApkUrl: '',
       approvedVersion: '',
       approvedTag: '',
@@ -2529,7 +3023,7 @@ async function startServer() {
       approvedBy: '',
       approvedById: '',
       approvedAt: null,
-      requireAdminApproval: true,
+      requireAdminApproval: false,
     });
 
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -2559,7 +3053,7 @@ async function startServer() {
         ...next,
         githubRepo: repoInput ?? '',
         customApkUrl: customApk,
-        requireAdminApproval: true,
+        requireAdminApproval: false,
       };
     } else {
       const targetApk =
@@ -2570,7 +3064,7 @@ async function startServer() {
       }
       next = {
         ...next,
-        githubRepo: normalizeGithubRepoSlug(body.githubRepo) || current.githubRepo,
+        githubRepo: normalizeGithubRepoSlug(body.githubRepo) || current.githubRepo || resolved.repo || '',
         approvedVersion: normalizeSemverServer(body.approvedVersion),
         approvedTag: cleanInput(body.approvedTag, 40),
         approvedApkUrl: targetApk,
@@ -2578,7 +3072,7 @@ async function startServer() {
         approvedBy: auth.user.name || auth.user.username || 'Platform Admin',
         approvedById: auth.user.userId,
         approvedAt: Date.now(),
-        requireAdminApproval: true,
+        requireAdminApproval: false,
       };
     }
 

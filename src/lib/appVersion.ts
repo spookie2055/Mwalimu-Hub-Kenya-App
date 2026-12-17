@@ -54,19 +54,58 @@ export interface GithubReleaseInfo {
   apk: GithubApkAsset | null;
 }
 
+export interface GithubCommitInfo {
+  sha: string;
+  shortSha: string;
+  message: string;
+  date: string;
+  htmlUrl: string;
+}
+
 export interface AppReleaseStatusResponse {
   currentVersion: string;
   buildId?: string;
   appUrl: string;
   repoConfigured: boolean;
   repo: string | null;
+  repoSource?: string | null;
   latestRelease: GithubReleaseInfo | null;
+  latestCommit?: GithubCommitInfo | null;
   fallbackApkUrl: string | null;
   localApkAvailable: boolean;
   latestApkUrl?: string | null;
   latestApkVersion?: string | null;
   isNewerAvailable: boolean;
   githubError?: string;
+}
+
+export function computeUpdateMarker(
+  version: string,
+  buildId?: string | null,
+  commitSha?: string | null
+): string {
+  const normVer = normalizeVersionString(version) || '1.0.0';
+  const cleanBuild = typeof buildId === 'string' ? buildId.trim() : '';
+  const cleanSha = typeof commitSha === 'string' ? commitSha.trim().slice(0, 12) : '';
+  if (cleanSha) return `${normVer}::${cleanBuild || 'live'}::${cleanSha}`;
+  if (cleanBuild) return `${normVer}::${cleanBuild}`;
+  return normVer;
+}
+
+export function shouldAutoOpenWhatsNew(params: {
+  currentMarker: string;
+  previousMarker: string;
+  ackKey: string;
+  hasUpdParam: boolean;
+}): boolean {
+  const cur = params.currentMarker.trim();
+  const prev = params.previousMarker.trim();
+  const ack = params.ackKey.trim();
+  if (!cur) return false;
+  if (ack && ack === cur) return false;
+  if (params.hasUpdParam) return true;
+  // Open only when an older installed version/build actually transitioned to a new one
+  return Boolean(prev && prev !== cur);
 }
 
 export interface AppReleaseGovernanceDoc {
@@ -151,6 +190,8 @@ export function isSafeApkUrl(raw: unknown): string | null {
         ? window.location.hostname.toLowerCase()
         : '';
     if (
+      host === 'mwalimuhubkenya.co.ke' ||
+      host.endsWith('.mwalimuhubkenya.co.ke') ||
       host === 'github.com' ||
       host.endsWith('.githubusercontent.com') ||
       host.endsWith('.run.app') ||
