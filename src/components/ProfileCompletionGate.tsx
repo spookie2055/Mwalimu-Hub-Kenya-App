@@ -1,0 +1,764 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  Circle,
+  GraduationCap,
+  Landmark,
+  Phone,
+  Save,
+  SkipForward,
+  Sparkles,
+  Upload,
+  UserCheck,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { useDocs } from '../hooks/useDocs';
+import { callEdgeFunction } from '../lib/api';
+import { saveDoc } from '../lib/docs';
+import { resizeImageUnderLimit } from '../lib/imageResize';
+import {
+  getStaffContactPhone,
+  isProfileCompletionDeferred,
+  setCachedProfilePct,
+  setProfileCompletionCache,
+  setProfileCompletionDeferred,
+  type ProfileCompletionDraft,
+} from '../lib/profileCompletion';
+import { GlassCard, Pill, SaveButton } from './ui';
+
+export {
+  isProfileCompletionDone,
+  setProfileCompletionCache,
+  type ProfileCompletionDraft,
+} from '../lib/profileCompletion';
+
+function getInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'MH';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
+export function ProfileCompletionGate({
+  onUnlocked,
+  manuallyOpened = false,
+}: {
+  onUnlocked: () => void;
+  manuallyOpened?: boolean;
+}) {
+  const { profile, activeSchool, refreshProfile } = useAuth();
+  const { showError, showSuccess } = useToast();
+  const { docs: completionDocs, loading: loadingCompletion } = useDocs('profile_completion');
+  const { docs: learnerDocs, loading: loadingLearners } = useDocs('learners');
+  const { docs: schoolDocs, loading: loadingSchool } = useDocs('school');
+  const { docs: staffContactsDocs, loading: loadingStaffContacts } = useDocs('staff_contacts');
+
+  const isStudent = profile?.role === 'student';
+  const docPath = profile ? `profile_completion/user_${profile.id}` : '';
+  const storedDoc = useMemo(
+    () => completionDocs.find((d) => d.path === docPath) ?? null,
+    [completionDocs, docPath]
+  );
+
+  const matchingLearnerDoc = useMemo(() => {
+    if (!profile || !isStudent) return null;
+    return (
+      learnerDocs.find(
+        (d) =>
+          d.path === `learners/${profile.learner_id}` ||
+          String(d.body?.id ?? '') === String(profile.learner_id ?? '')
+      ) ?? null
+    );
+  }, [learnerDocs, profile, isStudent]);
+
+  const settingsDoc = useMemo(
+    () => schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0] ?? null,
+    [schoolDocs]
+  );
+
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [county, setCounty] = useState('');
+  const [roleDetail, setRoleDetail] = useState('');
+  const [guardianName, setGuardianName] = useState('');
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [tsc, setTsc] = useState('');
+  const [photo, setPhoto] = useState('');
+  const [bio, setBio] = useState('');
+  const [kemisCode, setKemisCode] = useState('');
+  const [upiOrTsc, setUpiOrTsc] = useState('');
+  const [resizingPhoto, setResizingPhoto] = useState(false);
+
+  const [activePart, setActivePart] = useState<'contact' | 'learner' | 'personal' | 'kemis'>('contact');
+  const [saving, setSaving] = useState(false);
+
+  const waitingForDocs =
+    !manuallyOpened &&
+    (loadingCompletion || loadingSchool || (isStudent ? loadingLearners : loadingStaffContacts));
+
+  // Hydrate initial values from stored draft -> profile -> learner/staff_contacts/school doc
+  useEffect(() => {
+    if (!profile) return;
+    const b = (storedDoc?.body ?? {}) as Partial<ProfileCompletionDraft>;
+    const rawProfile = profile as unknown as Record<string, unknown>;
+    const lb = matchingLearnerDoc?.body ?? {};
+    const sb = (settingsDoc?.body?.school ?? {}) as Record<string, unknown>;
+    const staffPhone = getStaffContactPhone(staffContactsDocs, profile.id);
+
+    const rawRecoveryEmail =
+      typeof rawProfile.recovery_email === 'string'
+        ? rawProfile.recovery_email
+        : typeof rawProfile.email === 'string' && !rawProfile.email.endsWith('@mwalimuhub.app')
+        ? rawProfile.email
+        : '';
+
+    const nextFullName = b.fullName || profile.name || '';
+    const nextPhone = b.phone || staffPhone || String(lb.phone ?? '') || '';
+    const nextEmail = b.email || rawRecoveryEmail || '';
+    const nextCounty = b.county || String(sb.county ?? activeSchool?.county ?? '') || '';
+    const nextRoleDetail =
+      b.roleDetail ||
+      profile.cgrade ||
+      String(lb.grade ?? '') ||
+      (profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff');
+    const nextGuardianName = b.guardianName || String(lb.guardian ?? '') || '';
+    const nextGuardianPhone = b.guardianPhone || String(lb.phone ?? '') || '';
+    const nextTsc = b.tsc ?? profile.tsc ?? '';
+    const nextPhoto = b.photo || profile.photo || '';
+    const nextBio = b.bio || '';
+    const nextKemisCode =
+      b.kemisCode ||
+      String(settingsDoc?.body?.kemisCode ?? sb.kemisCode ?? activeSchool?.id?.slice(0, 8) ?? '') ||
+      '';
+    const nextUpiOrTsc = b.upiOrTsc || String(lb.upi ?? '') || '';
+
+    setFullName(nextFullName);
+    setPhone(nextPhone);
+    setEmail(nextEmail);
+    setCounty(nextCounty);
+    setRoleDetail(nextRoleDetail);
+    setGuardianName(nextGuardianName);
+    setGuardianPhone(nextGuardianPhone);
+    setTsc(nextTsc);
+    setPhoto(nextPhoto);
+    setBio(nextBio);
+    setKemisCode(nextKemisCode);
+    setUpiOrTsc(nextUpiOrTsc);
+
+    // Auto-unlock only when not manually opened from "Finish up" / Settings
+    if (!manuallyOpened && !waitingForDocs) {
+      const computedDone = isStudent
+        ? Boolean(
+            nextPhone.trim() &&
+              (nextEmail.trim() || nextCounty.trim()) &&
+              nextRoleDetail.trim() &&
+              nextGuardianName.trim() &&
+              nextKemisCode.trim() &&
+              nextUpiOrTsc.trim()
+          )
+        : Boolean(
+            nextPhone.trim() &&
+              nextEmail.trim() &&
+              nextFullName.trim() &&
+              nextRoleDetail.trim() &&
+              nextPhoto.trim()
+          );
+
+      if (b.completed === true || computedDone) {
+        setProfileCompletionCache(profile.id, true);
+        setProfileCompletionDeferred(profile.id, false);
+        setCachedProfilePct(profile.id, 100);
+        onUnlocked();
+      } else if (b.deferred === true || isProfileCompletionDeferred(profile.id)) {
+        setProfileCompletionDeferred(profile.id, true);
+        onUnlocked();
+      }
+    }
+  }, [
+    profile,
+    isStudent,
+    storedDoc,
+    matchingLearnerDoc,
+    settingsDoc,
+    staffContactsDocs,
+    activeSchool,
+    manuallyOpened,
+    waitingForDocs,
+    onUnlocked,
+  ]);
+
+  if (!profile) return null;
+
+  // Completion checks: KEMIS is ONLY for learners; Staff have Contact details + Personal profile
+  const contactDone = isStudent
+    ? Boolean(phone.trim() && (email.trim() || county.trim()))
+    : Boolean(phone.trim() && email.trim());
+
+  const learnerDone = Boolean(roleDetail.trim() && guardianName.trim());
+  const kemisDone = Boolean(kemisCode.trim() && upiOrTsc.trim());
+
+  const personalCoreDone = Boolean(fullName.trim() && roleDetail.trim());
+  const photoDone = Boolean(photo.trim());
+
+  const checks = isStudent
+    ? [
+        { id: 'contact', label: 'Contact details', done: contactDone, tab: 'contact' as const },
+        { id: 'learner', label: 'Learner details', done: learnerDone, tab: 'learner' as const },
+        { id: 'kemis', label: 'KEMIS details', done: kemisDone, tab: 'kemis' as const },
+      ]
+    : [
+        { id: 'contact', label: 'Contact details', done: contactDone, tab: 'contact' as const },
+        { id: 'personal', label: 'Personal profile', done: personalCoreDone, tab: 'personal' as const },
+        { id: 'photo', label: 'Profile photo', done: photoDone, tab: 'personal' as const },
+      ];
+
+  const completedParts = checks.filter((c) => c.done).length;
+  const pct = Math.round((completedParts / checks.length) * 100);
+  const remainingSections = checks.filter((c) => !c.done).map((c) => c.label);
+
+  const handlePhotoUpload = async (file: File | null) => {
+    if (!file) return;
+    setResizingPhoto(true);
+    try {
+      const resized = await resizeImageUnderLimit(file, 240, 150 * 1024);
+      setPhoto(resized);
+      showSuccess('Profile photo ready.');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setResizingPhoto(false);
+    }
+  };
+
+  const handleSkipNow = async () => {
+    setCachedProfilePct(profile.id, pct);
+    setProfileCompletionDeferred(profile.id, true);
+    setSaving(true);
+    try {
+      if (docPath) {
+        await saveDoc(docPath, {
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          county: county.trim(),
+          roleDetail: roleDetail.trim(),
+          guardianName: guardianName.trim(),
+          guardianPhone: guardianPhone.trim(),
+          tsc: tsc.trim(),
+          photo: photo.trim(),
+          bio: bio.trim(),
+          kemisCode: isStudent ? kemisCode.trim() : '',
+          upiOrTsc: isStudent ? upiOrTsc.trim() : '',
+          completed: pct === 100,
+          deferred: pct < 100,
+          pct,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // Never trap the user on the gate if offline or save fails during skip
+    } finally {
+      setSaving(false);
+      showSuccess(
+        pct === 100
+          ? 'Profile 100% complete!'
+          : `Saved at ${pct}%. You can finish up anytime from Overview.`
+      );
+      onUnlocked();
+    }
+  };
+
+  const handleSaveDraft = async (unlockIfFull = false) => {
+    if (!docPath) {
+      onUnlocked();
+      return;
+    }
+
+    if (unlockIfFull && pct < 100) {
+      const firstIncomplete = checks.find((c) => !c.done);
+      showError(`Please complete remaining sections: ${remainingSections.join(', ')}`);
+      if (firstIncomplete) setActivePart(firstIncomplete.tab);
+      return;
+    }
+
+    setSaving(true);
+    const done = pct === 100;
+    try {
+      await saveDoc(docPath, {
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        county: county.trim(),
+        roleDetail: roleDetail.trim(),
+        guardianName: guardianName.trim(),
+        guardianPhone: guardianPhone.trim(),
+        tsc: tsc.trim(),
+        photo: photo.trim(),
+        bio: bio.trim(),
+        kemisCode: isStudent ? kemisCode.trim() : '',
+        upiOrTsc: isStudent ? upiOrTsc.trim() : '',
+        completed: done,
+        deferred: !done,
+        pct,
+        completedAt: done ? Date.now() : null,
+        updatedAt: Date.now(),
+      });
+
+      // Keep staff phone synced cleanly into staff_contacts/main
+      if (!isStudent && phone.trim()) {
+        const currentPhones =
+          (staffContactsDocs.find((d) => d.path === 'staff_contacts/main')?.body?.phones as Record<
+            string,
+            string
+          >) ?? {};
+        await saveDoc('staff_contacts/main', {
+          phones: { ...currentPhones, [profile.id]: phone.trim() },
+        }).catch(() => {});
+      }
+
+      // Sync profile fields (name, photo, optional TSC)
+      if (!isStudent) {
+        await callEdgeFunction('api', {
+          action: 'update_me',
+          name: fullName.trim() || profile.name,
+          username: profile.username,
+          photo: photo.trim() || null,
+          tsc: tsc.trim() || null,
+        }).catch(() => {});
+      }
+
+      // Sync recovery email on profile if provided
+      if (email.trim()) {
+        await callEdgeFunction('api', {
+          action: 'recovery_save',
+          recovery_email: email.trim(),
+          email: email.trim(),
+        }).catch(() => {});
+      }
+
+      await refreshProfile().catch(() => {});
+
+      setCachedProfilePct(profile.id, pct);
+      if (done) {
+        setProfileCompletionCache(profile.id, true);
+        setProfileCompletionDeferred(profile.id, false);
+        showSuccess('Profile 100% complete! Welcome to Mwalimu Hub.');
+      } else {
+        setProfileCompletionCache(profile.id, false);
+        setProfileCompletionDeferred(profile.id, true);
+        showSuccess(
+          `Progress saved (${pct}%). You can finish up later from Overview.`
+        );
+      }
+
+      // Crucial fix: always unlock / exit when Save & continue later or 100% complete is clicked
+      onUnlocked();
+    } catch (err) {
+      // If user clicked "Save & continue later", let them proceed rather than trapping them
+      if (!unlockIfFull) {
+        setCachedProfilePct(profile.id, pct);
+        setProfileCompletionDeferred(profile.id, true);
+        showError('Saved locally — continuing to workspace.');
+        onUnlocked();
+      } else {
+        showError(err);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (waitingForDocs) {
+    return (
+      <div className="min-h-dvh px-4 py-6 flex items-center justify-center bg-[var(--mh-bg)] text-[var(--mh-text)]">
+        <GlassCard padding="lg" className="w-full max-w-sm text-center space-y-3">
+          <div className="h-9 w-9 mx-auto rounded-full border-2 border-[var(--mh-primary)] border-t-transparent animate-spin" />
+          <p className="text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+            Loading workspace...
+          </p>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  const tabs = isStudent
+    ? [
+        { id: 'contact' as const, label: '1. Contact', done: contactDone, icon: Phone },
+        { id: 'learner' as const, label: '2. Learner', done: learnerDone, icon: GraduationCap },
+        { id: 'kemis' as const, label: '3. KEMIS', done: kemisDone, icon: Landmark },
+      ]
+    : [
+        { id: 'contact' as const, label: '1. Contact details', done: contactDone, icon: Phone },
+        {
+          id: 'personal' as const,
+          label: '2. Personal profile',
+          done: personalCoreDone && photoDone,
+          icon: UserCheck,
+        },
+      ];
+
+  return (
+    <div className="min-h-dvh px-4 py-6 sm:py-10 flex items-center justify-center bg-[var(--mh-bg)] text-[var(--mh-text)]">
+      <div className="w-full max-w-2xl space-y-4">
+        <GlassCard padding="lg" className="space-y-5">
+          {/* Header + Progress Bar */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="h-9 w-9 rounded-[12px] bg-[var(--mh-primary)] text-white inline-flex items-center justify-center shrink-0">
+                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h1 className="font-[var(--font-head)] text-lg sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                    Complete your profile
+                  </h1>
+                  <p className="text-xs font-semibold text-[var(--mh-muted)]">
+                    {isStudent
+                      ? `Hello ${profile.name || profile.username} · Contact, Learner & KEMIS details`
+                      : `Hello ${profile.name || profile.username} · Contact details & Personal profile (or skip and finish later)`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Pill tone={pct === 100 ? 'ee' : 'me'} className="num">
+                  {pct}% Complete
+                </Pill>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSkipNow()}
+                  className="btn-tonal !min-h-[36px] !px-3 text-xs inline-flex items-center gap-1"
+                >
+                  <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Skip for now</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div
+                className="h-3 w-full rounded-full bg-[var(--mh-bg-2)] overflow-hidden"
+                role="progressbar"
+                aria-valuenow={pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#0029b7] to-[#0b6e47] transition-all duration-300"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              {remainingSections.length > 0 ? (
+                <p className="text-xs font-semibold text-[var(--mh-ae)]">
+                  Remaining: {remainingSections.join(' · ')}
+                </p>
+              ) : (
+                <p className="text-xs font-extrabold text-[var(--mh-ee)]">
+                  Profile 100% complete — tap below to continue!
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Stepper Tabs */}
+          <div className={`grid gap-2 ${isStudent ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {tabs.map((step) => {
+              const Icon = step.icon;
+              const active = activePart === step.id;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => setActivePart(step.id)}
+                  className={`min-h-[48px] px-3 py-2 rounded-[14px] border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                    active
+                      ? 'border-[var(--mh-primary)] bg-[var(--mh-me-bg)] text-[var(--mh-primary)]'
+                      : 'border-[var(--mh-line)] bg-[var(--mh-surface-solid)] text-[var(--mh-muted)]'
+                  }`}
+                >
+                  {step.done ? (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--mh-ee)] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">{step.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Section Form Body */}
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void handleSaveDraft(true);
+            }}
+            className="space-y-4"
+            noValidate
+          >
+            {activePart === 'contact' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="mh-label block">Phone number *</label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="e.g. 0712 345 678"
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="mh-label block">
+                    Email address {isStudent ? '' : '*'}
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={isStudent ? 'e.g. parent@example.com' : 'e.g. teacher@school.ac.ke'}
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="mh-label block">
+                    County / Home town {isStudent ? '*' : '(optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={county}
+                    onChange={(e) => setCounty(e.target.value)}
+                    placeholder="e.g. Kiambu"
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Personal profile (Teachers & Staff — NO KEMIS) */}
+            {!isStudent && activePart === 'personal' && (
+              <div className="space-y-4">
+                <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3.5 flex flex-wrap items-center gap-3.5">
+                  {photo ? (
+                    <img
+                      src={photo}
+                      alt={fullName || profile.username}
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-16 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
+                    />
+                  ) : (
+                    <div className="h-16 w-16 rounded-full bg-gradient-to-br from-[#3b5bff] to-[#0d1b5e] text-white flex items-center justify-center text-lg font-extrabold shrink-0">
+                      {getInitials(fullName || profile.name || profile.username)}
+                    </div>
+                  )}
+
+                  <div className="flex-1 min-w-[200px] space-y-2">
+                    <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] flex items-center gap-1.5">
+                      <Camera className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
+                      <span>Profile picture *</span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="btn-tonal !min-h-[42px] !px-3.5 text-xs cursor-pointer inline-flex items-center gap-1.5">
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{resizingPhoto ? 'Resizing...' : 'Upload photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={resizingPhoto}
+                          onChange={(e) => void handlePhotoUpload(e.target.files?.[0] ?? null)}
+                          className="sr-only"
+                        />
+                      </label>
+                      {photo && (
+                        <button
+                          type="button"
+                          onClick={() => setPhoto('')}
+                          className="btn-tonal !min-h-[42px] !px-3 text-xs !bg-[var(--mh-be-bg)] !text-[var(--mh-be)]"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="mh-label block">Full name *</label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Full name"
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="mh-label block">TSC number (optional)</label>
+                    <input
+                      type="text"
+                      value={tsc}
+                      onChange={(e) => setTsc(e.target.value)}
+                      placeholder="Optional — leave blank if non-TSC"
+                      className="w-full num"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="mh-label block">Role / Teaching focus *</label>
+                    <input
+                      type="text"
+                      value={roleDetail}
+                      onChange={(e) => setRoleDetail(e.target.value)}
+                      placeholder="e.g. Grade 6 Class Teacher / Accountant"
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="mh-label block">Emergency contact / Next of kin</label>
+                    <input
+                      type="text"
+                      value={guardianName}
+                      onChange={(e) => setGuardianName(e.target.value)}
+                      placeholder="Optional name & phone"
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Learner-specific sections (Learners ONLY) */}
+            {isStudent && activePart === 'learner' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="mh-label block">Current Grade / Class *</label>
+                  <input
+                    type="text"
+                    value={roleDetail}
+                    onChange={(e) => setRoleDetail(e.target.value)}
+                    placeholder="e.g. Grade 6"
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="mh-label block">Parent / Guardian full name *</label>
+                  <input
+                    type="text"
+                    value={guardianName}
+                    onChange={(e) => setGuardianName(e.target.value)}
+                    placeholder="Full name"
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="mh-label block">Guardian phone number</label>
+                  <input
+                    type="tel"
+                    value={guardianPhone}
+                    onChange={(e) => setGuardianPhone(e.target.value)}
+                    placeholder="e.g. 0722 000 000"
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            )}
+
+            {isStudent && activePart === 'kemis' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="mh-label block">School KEMIS Code *</label>
+                  <input
+                    type="text"
+                    value={kemisCode}
+                    onChange={(e) => setKemisCode(e.target.value)}
+                    placeholder="e.g. KE-20418"
+                    className="w-full num"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="mh-label block">Learner UPI / Birth Cert No. *</label>
+                  <input
+                    type="text"
+                    value={upiOrTsc}
+                    onChange={(e) => setUpiOrTsc(e.target.value)}
+                    placeholder="e.g. UPI-88412"
+                    className="w-full num"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Status Checklist */}
+            <div className="rounded-[16px] bg-[var(--mh-bg)]/70 border border-[var(--mh-line)] p-3 flex flex-wrap gap-3 text-xs font-semibold">
+              {checks.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActivePart(item.tab)}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  {item.done ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[var(--mh-ee)]" aria-hidden="true" />
+                  ) : (
+                    <Circle className="h-3.5 w-3.5 text-[var(--mh-muted)]" aria-hidden="true" />
+                  )}
+                  <span className={item.done ? 'text-[var(--mh-ee)]' : 'text-[var(--mh-muted)]'}>
+                    {item.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Footer Controls: Save & continue later (always exits) OR Complete */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[var(--mh-line)]">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveDraft(false)}
+                className="btn-tonal !min-h-[48px] !px-4 text-xs sm:text-sm inline-flex items-center gap-1.5"
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>Save &amp; continue later</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                {pct < 100 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isStudent) {
+                        setActivePart(
+                          activePart === 'contact'
+                            ? 'learner'
+                            : activePart === 'learner'
+                            ? 'kemis'
+                            : 'contact'
+                        );
+                      } else {
+                        setActivePart(activePart === 'contact' ? 'personal' : 'contact');
+                      }
+                    }}
+                    className="btn-tonal !min-h-[48px] !px-4 text-xs sm:text-sm"
+                  >
+                    Next section
+                  </button>
+                )}
+
+                <SaveButton
+                  type="submit"
+                  saving={saving}
+                  idleLabel={pct === 100 ? 'Complete & unlock (100%)' : `Finish (${pct}%)`}
+                  savingLabel="Saving..."
+                  className="!min-h-[48px] !px-5 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          </form>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}

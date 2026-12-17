@@ -1,0 +1,502 @@
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { useAuth } from '../context/AuthContext';
+import { trackAnalyticsEvent } from '../lib/analyticsTracker';
+import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
+import { NotFoundScreen } from '../screens/NotFoundScreen';
+import { SessionExpiredScreen } from '../screens/SessionExpiredScreen';
+import { SignInScreen } from '../screens/SignInScreen';
+import { LearnAccountScreen } from '../screens/learn/LearnAccountScreen';
+import { LearnMoreScreen } from '../screens/learn/LearnMoreScreen';
+import { LearnOverviewScreen } from '../screens/learn/LearnOverviewScreen';
+import { TeachAccountScreen } from '../screens/teach/TeachAccountScreen';
+import { TeachBoardingScreen } from '../screens/teach/TeachBoardingScreen';
+import { TeachCalendarScreen } from '../screens/teach/TeachCalendarScreen';
+import { TeachExamsScreen } from '../screens/teach/TeachExamsScreen';
+import { TeachHelpScreen } from '../screens/teach/TeachHelpScreen';
+import { TeachLearnersScreen } from '../screens/teach/TeachLearnersScreen';
+import { TeachMarksScreen } from '../screens/teach/TeachMarksScreen';
+import { TeachMoreScreen } from '../screens/teach/TeachMoreScreen';
+import { TeachOverviewScreen } from '../screens/teach/TeachOverviewScreen';
+import { TeachSchemeDetailScreen } from '../screens/teach/TeachSchemeDetailScreen';
+import { TeachSchemesScreen } from '../screens/teach/TeachSchemesScreen';
+import { TeachSettingsScreen } from '../screens/teach/TeachSettingsScreen';
+import { TeachTeachersScreen } from '../screens/teach/TeachTeachersScreen';
+import { TeachTimetableScreen } from '../screens/teach/TeachTimetableScreen';
+import { AppShell } from './AppShell';
+import {
+  ProfileCompletionGate,
+} from './ProfileCompletionGate';
+import {
+  clearProfileOnboardingFlags,
+  isProfileOnboardingDismissed,
+} from '../lib/profileCompletion';
+import { WafulaTour } from './WafulaTour';
+import { WhatsNewModal } from './WhatsNewModal';
+import { ProductLogo } from './brand/ProductLogo';
+import { GlassCard, Skeleton } from './ui';
+
+// [3] Low data use: lazy-load heavy modules (PDF, OCR, charts, analytics, live class, forms) only when visited
+const ParentResultsPortalScreen = lazy(() =>
+  import('../screens/ParentResultsPortalScreen').then((m) => ({
+    default: m.ParentResultsPortalScreen,
+  }))
+);
+const SupportCentreScreen = lazy(() =>
+  import('../screens/SupportCentreScreen').then((m) => ({
+    default: m.SupportCentreScreen,
+  }))
+);
+const CareerGuidanceScreen = lazy(() =>
+  import('../screens/CareerGuidanceScreen').then((m) => ({
+    default: m.CareerGuidanceScreen,
+  }))
+);
+
+const LearnAssignmentsScreen = lazy(() =>
+  import('../screens/learn/LearnAssignmentsScreen').then((m) => ({
+    default: m.LearnAssignmentsScreen,
+  }))
+);
+const LearnLibraryScreen = lazy(() =>
+  import('../screens/learn/LearnLibraryScreen').then((m) => ({ default: m.LearnLibraryScreen }))
+);
+const LearnLiveClassScreen = lazy(() =>
+  import('../screens/learn/LearnLiveClassScreen').then((m) => ({ default: m.LearnLiveClassScreen }))
+);
+const LearnMessagesScreen = lazy(() =>
+  import('../screens/learn/LearnMessagesScreen').then((m) => ({ default: m.LearnMessagesScreen }))
+);
+const LearnResultsScreen = lazy(() =>
+  import('../screens/learn/LearnResultsScreen').then((m) => ({ default: m.LearnResultsScreen }))
+);
+
+const TeachActivityLogScreen = lazy(() =>
+  import('../screens/teach/TeachActivityLogScreen').then((m) => ({
+    default: m.TeachActivityLogScreen,
+  }))
+);
+const TeachAssignmentsScreen = lazy(() =>
+  import('../screens/teach/TeachAssignmentsScreen').then((m) => ({
+    default: m.TeachAssignmentsScreen,
+  }))
+);
+const TeachCommunicationsScreen = lazy(() =>
+  import('../screens/teach/TeachCommunicationsScreen').then((m) => ({
+    default: m.TeachCommunicationsScreen,
+  }))
+);
+const TeachDataScreen = lazy(() =>
+  import('../screens/teach/TeachDataScreen').then((m) => ({ default: m.TeachDataScreen }))
+);
+const TeachDocumentsScreen = lazy(() =>
+  import('../screens/teach/TeachDocumentsScreen').then((m) => ({ default: m.TeachDocumentsScreen }))
+);
+const TeachInsightsScreen = lazy(() =>
+  import('../screens/teach/TeachInsightsScreen').then((m) => ({ default: m.TeachInsightsScreen }))
+);
+const TeachLibraryScreen = lazy(() =>
+  import('../screens/teach/TeachLibraryScreen').then((m) => ({ default: m.TeachLibraryScreen }))
+);
+const TeachLiveClassScreen = lazy(() =>
+  import('../screens/teach/TeachLiveClassScreen').then((m) => ({ default: m.TeachLiveClassScreen }))
+);
+const TeachMessagesScreen = lazy(() =>
+  import('../screens/teach/TeachMessagesScreen').then((m) => ({ default: m.TeachMessagesScreen }))
+);
+const TeachNoticesScreen = lazy(() =>
+  import('../screens/teach/TeachNoticesScreen').then((m) => ({ default: m.TeachNoticesScreen }))
+);
+const TeachRegisterScreen = lazy(() =>
+  import('../screens/teach/TeachRegisterScreen').then((m) => ({ default: m.TeachRegisterScreen }))
+);
+const TeachResultsScreen = lazy(() =>
+  import('../screens/teach/TeachResultsScreen').then((m) => ({ default: m.TeachResultsScreen }))
+);
+const TeachSummaryScreen = lazy(() =>
+  import('../screens/teach/TeachSummaryScreen').then((m) => ({ default: m.TeachSummaryScreen }))
+);
+const TeachSystemAuditScreen = lazy(() =>
+  import('../screens/teach/TeachSystemAuditScreen').then((m) => ({
+    default: m.TeachSystemAuditScreen,
+  }))
+);
+const TeachUserAnalyticsScreen = lazy(() =>
+  import('../screens/teach/TeachUserAnalyticsScreen').then((m) => ({
+    default: m.TeachUserAnalyticsScreen,
+  }))
+);
+const TeachWalletScreen = lazy(() =>
+  import('../screens/teach/TeachWalletScreen').then((m) => ({
+    default: m.TeachWalletScreen,
+  }))
+);
+
+function RouteFallback() {
+  return (
+    <div className="space-y-4 py-2">
+      <Skeleton variant="card" count={2} />
+    </div>
+  );
+}
+
+function SplashOverlay({ visible }: { visible: boolean }) {
+  const [rendered, setRendered] = useState(visible);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setRendered(true);
+      return;
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      setRendered(false);
+    }, 300);
+
+    return () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [visible]);
+
+  if (!rendered) return null;
+
+  return (
+    <div
+      aria-hidden={!visible}
+      className={`fixed inset-0 z-[100] bg-[var(--mh-bg)] text-[var(--mh-text)] flex items-center justify-center p-6 transition-opacity duration-300 ${
+        visible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      }`}
+    >
+      <div className="relative flex flex-col items-center">
+        {/* Shimmering conic ring behind glass splash card */}
+        <div
+          aria-hidden="true"
+          className="mh-splash-ring absolute -inset-2 rounded-[30px] opacity-80 blur-[1px]"
+          style={{
+            background:
+              'conic-gradient(from 0deg, var(--mh-primary), var(--mh-primary-2), var(--mh-gold), var(--mh-primary))',
+          }}
+        />
+        <GlassCard
+          padding="lg"
+          className="relative !rounded-[26px] !bg-[var(--mh-surface-solid)]/95 px-8 py-7 flex flex-col items-center gap-4 text-center min-w-[260px]"
+        >
+          <ProductLogo
+            variant="stacked"
+            className="!border-0 !shadow-none !p-1"
+            imgClassName="h-24 w-auto object-contain select-none"
+          />
+          <p className="font-[var(--font-head)] text-sm font-extrabold tracking-wide text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+            Learn · Teach · Excel
+          </p>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+function getHomeRoute(role: 'admin' | 'teacher' | 'student'): string {
+  return role === 'student' ? '/learn' : '/teach';
+}
+
+function isReturnPathAllowed(
+  path: string | null,
+  role: 'admin' | 'teacher' | 'student'
+): path is string {
+  if (!path) return false;
+  if (role === 'student') {
+    return path.startsWith('/learn');
+  }
+  if (role === 'teacher') {
+    if (
+      path.startsWith('/teach/summary') ||
+      path.startsWith('/teach/insights') ||
+      path.startsWith('/teach/wallet') ||
+      path.startsWith('/teach/teachers') ||
+      path.startsWith('/teach/activity') ||
+      path.startsWith('/teach/settings') ||
+      path.startsWith('/teach/data') ||
+      path.startsWith('/teach/audit')
+    ) {
+      return false;
+    }
+    return path.startsWith('/teach');
+  }
+  return path.startsWith('/teach');
+}
+
+export function RoleRouter() {
+  const {
+    session,
+    profile,
+    loading,
+    profileError,
+    sessionExpired,
+    returnToPath,
+    clearReturnToPath,
+    refreshProfile,
+    signOut,
+  } = useAuth();
+  const navigate = useNavigate();
+
+  // [1] Track whether first-login profile completion is satisfied or skipped/deferred for now
+  const [onboardingUnlocked, setOnboardingUnlocked] = useState(false);
+  const [onboardingManualOpen, setOnboardingManualOpen] = useState(false);
+
+  const dismissedSync = Boolean(profile?.id && isProfileOnboardingDismissed(profile.id));
+
+  useEffect(() => {
+    if (!profile?.id) {
+      setOnboardingUnlocked(false);
+      setOnboardingManualOpen(false);
+      return;
+    }
+    setOnboardingUnlocked(isProfileOnboardingDismissed(profile.id));
+  }, [profile?.id]);
+
+  // Allow users to re-open their profile completion sheet from Overview ("Finish up") or Settings
+  useEffect(() => {
+    const handler = () => {
+      if (profile?.id) {
+        clearProfileOnboardingFlags(profile.id);
+        setOnboardingManualOpen(true);
+        setOnboardingUnlocked(false);
+      }
+    };
+    window.addEventListener('mh:open-profile-completion', handler);
+    return () => window.removeEventListener('mh:open-profile-completion', handler);
+  }, [profile?.id]);
+
+  // Restore user's pre-expiry path after re-authentication when valid for their role
+  useEffect(() => {
+    if (!session || !profile || profile.must_change || !returnToPath) return;
+    const target = isReturnPathAllowed(returnToPath, profile.role)
+      ? returnToPath
+      : getHomeRoute(profile.role);
+    clearReturnToPath();
+    navigate(target, { replace: true });
+  }, [session, profile, returnToPath, clearReturnToPath, navigate]);
+
+  const location = useLocation();
+  const showSplash = loading || Boolean(session && !profile && !profileError);
+
+  useEffect(() => {
+    if (!session || !profile) return;
+    trackAnalyticsEvent({ type: 'page_visit', path: location.pathname });
+  }, [session, profile, location.pathname]);
+
+  if (
+    location.pathname === '/results-portal' ||
+    location.pathname === '/portal' ||
+    location.pathname === '/results' ||
+    location.pathname.startsWith('/results/')
+  ) {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ParentResultsPortalScreen />
+      </Suspense>
+    );
+  }
+
+  if (sessionExpired) {
+    return (
+      <>
+        <SplashOverlay visible={showSplash} />
+        <SessionExpiredScreen />
+      </>
+    );
+  }
+
+  if (session && !profile && profileError) {
+    return (
+      <>
+        <SplashOverlay visible={showSplash} />
+        <div className="min-h-dvh text-[var(--mh-text)] flex items-center justify-center p-4">
+          <GlassCard padding="lg" className="w-full max-w-md space-y-4">
+            <h1 className="text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              Could not load profile
+            </h1>
+            <p className="text-sm font-semibold text-[var(--mh-muted)]">{profileError}</p>
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void refreshProfile().catch(() => {})}
+                className="btn-primary flex-1"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="btn-tonal"
+              >
+                Sign out
+              </button>
+            </div>
+          </GlassCard>
+        </div>
+      </>
+    );
+  }
+
+  // Unauthenticated -> /login (preserve public Parent Results Portal & 404 for unknown paths)
+  if (!session || !profile) {
+    return (
+      <>
+        <SplashOverlay visible={showSplash} />
+        {!showSplash && (
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={<Navigate to="/login" replace />} />
+              <Route path="/login" element={<SignInScreen />} />
+              <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
+              <Route path="/portal" element={<ParentResultsPortalScreen />} />
+              <Route path="/results" element={<ParentResultsPortalScreen />} />
+              <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+              <Route path="/change-password" element={<Navigate to="/login" replace />} />
+              <Route path="/teach/*" element={<Navigate to="/login" replace />} />
+              <Route path="/learn/*" element={<Navigate to="/login" replace />} />
+              <Route
+                path="*"
+                element={<NotFoundScreen homePath="/login" ctaLabel="Go to sign in" />}
+              />
+            </Routes>
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
+  // Forced password change when must_change is true
+  if (profile.must_change) {
+    return (
+      <>
+        <SplashOverlay visible={showSplash} />
+        <Routes>
+          <Route path="/change-password" element={<ChangePasswordScreen />} />
+          <Route path="*" element={<Navigate to="/change-password" replace />} />
+        </Routes>
+      </>
+    );
+  }
+
+  // [1] First-login Profile Completion Gate (never flash when already dismissed/completed)
+  const effectiveOnboardingUnlocked = !onboardingManualOpen && (onboardingUnlocked || dismissedSync);
+  if (!effectiveOnboardingUnlocked) {
+    return (
+      <>
+        <SplashOverlay visible={showSplash} />
+        <ProfileCompletionGate
+          manuallyOpened={onboardingManualOpen}
+          onUnlocked={() => {
+            setOnboardingManualOpen(false);
+            setOnboardingUnlocked(true);
+          }}
+        />
+      </>
+    );
+  }
+
+  const homePath = getHomeRoute(profile.role);
+  const isDosUser = String(profile.trole || '').toLowerCase().includes('dos');
+
+  return (
+    <>
+      <SplashOverlay visible={showSplash} />
+      {/* Wafula Guided Tour (first visit only; replayable via More > Guide) */}
+      <WafulaTour isDos={isDosUser} />
+      <WhatsNewModal />
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Navigate to={homePath} replace />} />
+          <Route path="/login" element={<Navigate to={homePath} replace />} />
+          <Route path="/change-password" element={<Navigate to={homePath} replace />} />
+          <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
+          <Route path="/portal" element={<ParentResultsPortalScreen />} />
+          <Route path="/results" element={<ParentResultsPortalScreen />} />
+          <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+
+          {/* Teacher & Admin Workspace */}
+          {profile.role !== 'student' && (
+            <Route path="/teach" element={<AppShell />}>
+              <Route index element={<TeachOverviewScreen />} />
+              <Route path="learners" element={<TeachLearnersScreen />} />
+              <Route path="register" element={<TeachRegisterScreen />} />
+              <Route path="boarding" element={<TeachBoardingScreen />} />
+              <Route path="marks" element={<TeachMarksScreen />} />
+              <Route path="results" element={<TeachResultsScreen />} />
+              <Route path="more" element={<TeachMoreScreen />} />
+              <Route path="assignments" element={<TeachAssignmentsScreen />} />
+              <Route path="calendar" element={<TeachCalendarScreen />} />
+              <Route path="timetable" element={<TeachTimetableScreen />} />
+              <Route path="library" element={<TeachLibraryScreen />} />
+              <Route path="schemes" element={<TeachSchemesScreen />} />
+              <Route path="schemes/:schemeId" element={<TeachSchemeDetailScreen />} />
+              <Route path="live" element={<TeachLiveClassScreen />} />
+              <Route path="documents" element={<TeachDocumentsScreen />} />
+              <Route path="communications" element={<TeachCommunicationsScreen />} />
+              <Route path="messages" element={<TeachMessagesScreen />} />
+              <Route path="notices" element={<TeachNoticesScreen />} />
+              <Route path="exams" element={<TeachExamsScreen />} />
+              <Route path="support" element={<SupportCentreScreen />} />
+              <Route path="help" element={<TeachHelpScreen />} />
+              <Route path="career" element={<CareerGuidanceScreen />} />
+              <Route path="account" element={<TeachAccountScreen />} />
+              {(profile.role === 'admin' || (profile.role as string) === 'head') && (
+                <>
+                  <Route path="summary" element={<TeachSummaryScreen />} />
+                  <Route path="insights" element={<TeachInsightsScreen />} />
+                  <Route path="wallet" element={<TeachWalletScreen />} />
+                  <Route path="teachers" element={<TeachTeachersScreen />} />
+                  <Route path="activity" element={<TeachActivityLogScreen />} />
+                  <Route path="settings" element={<TeachSettingsScreen />} />
+                  <Route path="data" element={<TeachDataScreen />} />
+                  <Route path="audit" element={<TeachSystemAuditScreen />} />
+                  <Route path="user-analytics" element={<TeachUserAnalyticsScreen />} />
+                </>
+              )}
+              <Route
+                path="*"
+                element={<NotFoundScreen homePath="/teach" ctaLabel="Back to home" embedded />}
+              />
+            </Route>
+          )}
+
+          {/* Student Workspace */}
+          {profile.role === 'student' && (
+            <Route path="/learn" element={<AppShell />}>
+              <Route index element={<LearnOverviewScreen />} />
+              <Route path="results" element={<LearnResultsScreen />} />
+              <Route path="assignments" element={<LearnAssignmentsScreen />} />
+              <Route path="library" element={<LearnLibraryScreen />} />
+              <Route path="more" element={<LearnMoreScreen />} />
+              <Route path="live" element={<LearnLiveClassScreen />} />
+              <Route path="messages" element={<LearnMessagesScreen />} />
+              <Route path="support" element={<SupportCentreScreen />} />
+              <Route path="guide" element={<TeachHelpScreen />} />
+              <Route path="career" element={<CareerGuidanceScreen />} />
+              <Route path="account" element={<LearnAccountScreen />} />
+              <Route
+                path="*"
+                element={<NotFoundScreen homePath="/learn" ctaLabel="Back to home" embedded />}
+              />
+            </Route>
+          )}
+
+          <Route
+            path="*"
+            element={<NotFoundScreen homePath={homePath} ctaLabel="Back to home" />}
+          />
+        </Routes>
+      </Suspense>
+    </>
+  );
+}

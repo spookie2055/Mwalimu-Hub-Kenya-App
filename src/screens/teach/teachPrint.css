@@ -1,0 +1,145 @@
+.print-only {
+  display: none;
+}
+
+.print-footer {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 12mm 16mm 12mm;
+  }
+
+  body {
+    position: relative;
+    background: #ffffff !important;
+    color: #0d1b5e !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Fixed B&W product watermark: centred, 55% of shorter page side, 5% opacity, behind content */
+  body::before {
+    content: "";
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 55vmin;
+    height: 55vmin;
+    transform: translate(-50%, -50%);
+    background-image: url('/brand/watermark-bw.jpg');
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    opacity: 0.05;
+    pointer-events: none;
+    z-index: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Never show watermark on cover pages */
+  body:has(.print-cover-only)::before {
+    display: none !important;
+  }
+
+  .print-cover {
+    position: relative;
+    z-index: 20;
+    background: #ffffff !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  aside,
+  header:not(.print-letterhead),
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    max-width: 100% !important;
+    background: transparent !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-page-body {
+    position: relative;
+    z-index: 1;
+    padding-bottom: 14mm;
+    background: transparent !important;
+  }
+
+  .print-page-body .bg-white,
+  .print-page-body .dark\:bg-slate-900 {
+    background-color: transparent !important;
+  }
+
+  .print-footer {
+    display: grid !important;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    border-top: 0.75pt solid #cbd5e1;
+    padding-top: 4px;
+    font-size: 7.5pt;
+    line-height: 1.2;
+    color: #64748b;
+    background: #ffffff !important;
+    z-index: 10;
+  }
+
+  .print-page-counter::after {
+    content: "Page " counter(page) " of " counter(pages);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: transparent !important;
+  }
+
+  .print-merit-scroll {
+    overflow: visible !important;
+  }
+
+  .print-merit-sticky {
+    position: static !important;
+    left: auto !important;
+    box-shadow: none !important;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-id-cards-sheet {
+    position: relative;
+    z-index: 5;
+    padding: 4mm 0;
+  }
+
+  .mh-id-card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

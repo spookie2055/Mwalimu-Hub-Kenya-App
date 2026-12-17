@@ -1,0 +1,6 @@
+{
+  "name": "Mwalimu Hub",
+  "description": "Mobile-first Competency-Based Curriculum (CBC) workspace for Kenyan schools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

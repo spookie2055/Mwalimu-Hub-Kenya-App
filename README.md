@@ -1,11 +1,67 @@
-<div align="center">
+# Mwalimu Hub
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Mobile-first web workspace for Kenyan Competency-Based Curriculum (CBC) schools, built with React, TypeScript, Vite, Tailwind CSS, and Supabase.
 
-  <h1>Built with AI Studio</h2>
+## Features
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Learners (`/learn`)**: Daily timetable overview, published CBC results (EE1–BE2 levels and 1–8 points), timed assignments & quizzes, filtered resource library, teacher messaging, and account password management.
+- **Teachers (`/teach`)**: Assigned grade/subject overview, learner rosters, debounced autosave marks entry, merit lists & CBC analysis with print views, assignments & quizzes, term calendar, timetable, resource lab, and schemes of work generator/editor.
+- **Head Teachers (Admin)**: Exam lifecycle management, staff accounts & password reset requests, school profile & report settings, and full school-wide oversight.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Prerequisites
 
-</div>
+- Node.js 20+ and npm
+- Access to the configured Supabase project (`https://ljibrxmcxmnlpxvcwoxv.supabase.co`) and its public **anon** key
+
+## Environment Variables
+
+Copy `.env.example` to `.env` in the project root and provide the two client variables:
+
+```env
+VITE_SUPABASE_URL="https://ljibrxmcxmnlpxvcwoxv.supabase.co"
+VITE_SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
+```
+
+- `VITE_SUPABASE_URL`: Existing Supabase project URL.
+- `VITE_SUPABASE_ANON_KEY`: Public Supabase anonymous/publishable key.
+
+> Never place a Supabase `service_role` key or any private secret in `.env` or client code.
+
+## Setup & Local Development
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Create `.env` from `.env.example` and set `VITE_SUPABASE_ANON_KEY`:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Start the development server on port 3000:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Run TypeScript checks and build for production:
+
+   ```bash
+   npm run lint
+   npm run build
+   ```
+
+## Deployment
+
+Build the static bundle with `npm run build` (output directory: `dist/`).
+
+Because Mwalimu Hub uses client-side routing (`react-router`), `public/_redirects` is included with:
+
+```text
+/* /index.html 200
+```
+
+This ensures deep links such as `/teach/marks` or `/learn/results` serve `index.html` cleanly on static hosts (Cloudflare Pages, Netlify, Render, etc.).

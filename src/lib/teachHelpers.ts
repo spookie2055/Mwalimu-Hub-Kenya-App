@@ -1,0 +1,172 @@
+import { parseGradeNumber } from './cbc';
+import type { UserProfile } from '../types/app';
+
+export function normalizeGradeKey(grade: string | number | null | undefined): string {
+  if (grade === null || grade === undefined) return '';
+  const text = String(grade).trim();
+  if (!text) return '';
+  const num = parseGradeNumber(text);
+  return num !== null ? `grade:${num}` : text.toLowerCase();
+}
+
+export function gradesMatch(
+  a: string | number | null | undefined,
+  b: string | number | null | undefined
+): boolean {
+  const na = normalizeGradeKey(a);
+  const nb = normalizeGradeKey(b);
+  return Boolean(na && nb && na === nb);
+}
+
+export function formatGradeLabel(grade: unknown): string {
+  if (grade === null || grade === undefined) return '';
+  const trimmed = String(grade).trim();
+  if (!trimmed) return '';
+  if (/^\d+$/.test(trimmed)) {
+    return `Grade ${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function sortGrades(grades: ReadonlyArray<unknown>): string[] {
+  return [...grades]
+    .map((g) => (g === null || g === undefined ? '' : String(g).trim()))
+    .filter(Boolean)
+    .sort((a, b) => {
+      const na = parseGradeNumber(a);
+      const nb = parseGradeNumber(b);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      if (na !== null && nb === null) return -1;
+      if (na === null && nb !== null) return 1;
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+}
+
+export function isHeadTeacher(profile: UserProfile | null): boolean {
+  if (!profile) return false;
+  const role = String(profile.role ?? '').trim().toLowerCase();
+  return role === 'admin' || role === 'head';
+}
+
+export function hasAssignedDos(
+  schoolSettingsBody?: Record<string, unknown> | null
+): boolean {
+  if (!schoolSettingsBody || typeof schoolSettingsBody !== 'object') return false;
+  if (typeof schoolSettingsBody.dos === 'string' && schoolSettingsBody.dos.trim()) {
+    return true;
+  }
+  if (
+    Array.isArray(schoolSettingsBody.dosIds) &&
+    schoolSettingsBody.dosIds.some((val) => Boolean(String(val ?? '').trim()))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isDosOfficer(
+  profile: UserProfile | null,
+  schoolSettingsBody?: Record<string, unknown> | null
+): boolean {
+  if (!profile) return false;
+  const troleRaw = String(profile.trole ?? '').trim().toLowerCase();
+  if (troleRaw === 'dos') return true;
+  const raw = profile as unknown as Record<string, unknown>;
+  if (raw.dos === true || raw.is_dos === true) return true;
+  if (schoolSettingsBody && typeof schoolSettingsBody === 'object') {
+    const ids = [profile.id, profile.username].filter(Boolean).map(String);
+    if (typeof schoolSettingsBody.dos === 'string' && ids.includes(schoolSettingsBody.dos)) {
+      return true;
+    }
+    if (
+      Array.isArray(schoolSettingsBody.dosIds) &&
+      schoolSettingsBody.dosIds.some((val) => ids.includes(String(val)))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * DOS controls academic approvals, exam publishing, schemes, and learner content access.
+ * Falls back to Head Teacher (admin) only when no DOS has been appointed yet.
+ */
+export function canControlAcademic(
+  profile: UserProfile | null,
+  schoolSettingsBody?: Record<string, unknown> | null
+): boolean {
+  if (!profile) return false;
+  if (isDosOfficer(profile, schoolSettingsBody)) return true;
+  if (profile.role === 'admin' && !hasAssignedDos(schoolSettingsBody)) return true;
+  return false;
+}
+
+export function isDosOrHeadTeacher(
+  profile: UserProfile | null,
+  schoolSettingsBody?: Record<string, unknown> | null
+): boolean {
+  if (!profile) return false;
+  if (profile.role === 'admin') return true;
+  return isDosOfficer(profile, schoolSettingsBody);
+}
+
+export function isLearnerArchived(
+  body: Record<string, unknown> | null | undefined
+): boolean {
+  if (!body) return false;
+  const raw = body.arch ?? body.archived;
+  return raw === true || String(raw).toLowerCase() === 'true';
+}
+
+export function getLearnerIdFromPath(
+  path: string,
+  body?: Record<string, unknown> | null
+): string {
+  if (path.startsWith('learners/')) {
+    return path.replace('learners/', '');
+  }
+  return String(body?.id ?? body?.learner_id ?? getDocIdFromPath(path));
+}
+
+export function isClassTeacherForGrade(
+  profile: UserProfile | null,
+  grade: string | number | null | undefined
+): boolean {
+  if (!profile || profile.role !== 'teacher' || profile.trole !== 'class') {
+    return false;
+  }
+  return gradesMatch(profile.cgrade, grade);
+}
+
+export function getAssignEntries(
+  profile: Pick<UserProfile, 'assign'> | null | undefined
+): Array<{ grade: string; subjects: string[] }> {
+  let rawAssign: unknown = profile?.assign;
+  if (typeof rawAssign === 'string') {
+    try {
+      rawAssign = JSON.parse(rawAssign);
+    } catch {
+      return [];
+    }
+  }
+  if (!rawAssign || typeof rawAssign !== 'object' || Array.isArray(rawAssign)) return [];
+
+  const entries = Object.entries(rawAssign as Record<string, unknown>).map(([grade, subjects]) => ({
+    grade: String(grade).trim(),
+    subjects: Array.isArray(subjects)
+      ? subjects.map(String)
+      : typeof subjects === 'string' && subjects.trim()
+      ? subjects.split(',').map((s) => s.trim()).filter(Boolean)
+      : [],
+  }));
+  const sortedGrades = sortGrades(entries.map((e) => e.grade));
+  return sortedGrades
+    .map((g) => entries.find((e) => e.grade === g)!)
+    .filter(Boolean);
+}
+
+export function getDocIdFromPath(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  return parts.length > 1 ? parts.slice(1).join('/') : path;
+}
