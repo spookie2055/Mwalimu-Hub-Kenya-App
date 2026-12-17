@@ -282,6 +282,16 @@ export function mapWalletTopupError(
           'An M-Pesa prompt is already waiting on your phone. Complete it or wait briefly before trying again.',
       };
     case 'daraja_auth':
+      if (options?.isAdmin) {
+        const cleanDetail =
+          safeServerMsg && safeServerMsg.toLowerCase() !== 'daraja_auth' ? safeServerMsg : '';
+        return {
+          code: 'daraja_auth',
+          message: cleanDetail
+            ? `${cleanDetail} Confirm MPESA_ENV=production (not sandbox) and verify your live Consumer Key & Consumer Secret match your Safaricom Daraja app.`
+            : 'Safaricom Daraja OAuth rejected the credentials (daraja_auth). Confirm DARAJA_ENV / MPESA_ENV is set to "production" (not sandbox) and re-copy your live Consumer Key & Consumer Secret without extra spaces.',
+        };
+      }
       return {
         code: 'daraja_auth',
         message:
@@ -802,7 +812,8 @@ export async function invokeWalletTopup(payload: {
   const endpoint = `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/wallet-topup`;
 
   const tryServerMpesaFallback = async (
-    supabaseErrCode: string
+    supabaseErrCode: string,
+    supabaseErrMsg?: string
   ): Promise<WalletTopupResponse> => {
     if (payload.isAdmin && !resolvedSchoolId) {
       return {
@@ -812,22 +823,14 @@ export async function invokeWalletTopup(payload: {
       };
     }
     if (typeof window !== 'undefined' && window.location?.hostname === 'app.mwalimuhub.hub') {
-      if (supabaseErrCode === 'not_configured') {
-        const mapped = mapWalletTopupError('not_configured', undefined, {
-          isAdmin: Boolean(payload.isAdmin),
-          hasSchoolId: Boolean(resolvedSchoolId),
-        });
-        return {
-          ok: false,
-          error: mapped.code,
-          message: mapped.message,
-        };
-      }
+      const mapped = mapWalletTopupError(supabaseErrCode || 'not_configured', supabaseErrMsg, {
+        isAdmin: Boolean(payload.isAdmin),
+        hasSchoolId: Boolean(resolvedSchoolId),
+      });
       return {
         ok: false,
-        error: 'head_only',
-        message:
-          'Only a Head Teacher or Platform Admin authorized on the payment backend can initiate a wallet top-up.',
+        error: mapped.code,
+        message: mapped.message,
       };
     }
 
@@ -860,6 +863,23 @@ export async function invokeWalletTopup(payload: {
     if (!srvRes.ok || srvBody.error || srvBody.ok === false) {
       const srvErrCode = String(srvBody.error ?? '').trim().toLowerCase();
       if (srvErrCode === 'not_configured' || srvRes.status === 503) {
+        if (supabaseErrCode === 'daraja_auth') {
+          if (!payload.isAdmin) {
+            return {
+              ok: false,
+              error: 'daraja_auth',
+              message: mapWalletTopupError('daraja_auth', undefined, { isAdmin: false }).message,
+            };
+          }
+          const detail = supabaseErrMsg?.trim();
+          return {
+            ok: false,
+            error: 'daraja_auth',
+            message: detail
+              ? `Safaricom OAuth failed on the payment gateway (${detail}). Make sure DARAJA_ENV=production and live Consumer Key & Secret are saved in Supabase Secrets — or if you saved them in App Settings > Secrets, click Publish so the live server loads them.`
+              : 'Safaricom OAuth failed (daraja_auth). Check that DARAJA_ENV=production and your live Consumer Key & Secret match in Supabase Secrets — or if you uploaded secrets in App Settings > Secrets, click Publish so the live server loads them.',
+          };
+        }
         if (!payload.isAdmin) {
           const safeMapped = mapWalletTopupError('not_configured', undefined, {
             isAdmin: false,
@@ -883,10 +903,10 @@ export async function invokeWalletTopup(payload: {
           error: 'not_configured',
           message:
             missingFields.length > 0
-              ? `${prefix} (${missingFields.join(', ')}) are not set yet. Add them in App Settings > Secrets or Supabase Edge Function Secrets.`
+              ? `${prefix} (${missingFields.join(', ')}) are not set on the running server yet. Add them in App Settings > Secrets and click Publish, or set them in Supabase Edge Function Secrets.`
               : typeof srvBody.message === 'string' && srvBody.message.trim()
                 ? srvBody.message.trim()
-                : 'M-Pesa Daraja secrets are not set yet. Add them in App Settings > Secrets or Supabase Edge Function Secrets.',
+                : 'M-Pesa Daraja secrets are not set on the running server yet. Add them in App Settings > Secrets and click Publish.',
         };
       }
       const mapped = mapWalletTopupError(srvBody.error, srvBody.message, {
@@ -962,16 +982,22 @@ export async function invokeWalletTopup(payload: {
     }
 
     const rawErrCode = String(body.error ?? '').trim().toLowerCase();
-    const rawMsg = String(body.message ?? '').toLowerCase();
+    const rawBodyMsg = typeof body.message === 'string' ? body.message.trim() : '';
+    const rawMsg = rawBodyMsg.toLowerCase();
     if (
       rawErrCode === 'not_configured' ||
+      rawErrCode === 'daraja_auth' ||
       res.status === 503 ||
+      (res.status >= 500 && !rawErrCode) ||
       (payload.isAdmin &&
         (rawErrCode === 'head_only' ||
           ((res.status === 401 || res.status === 403) && rawMsg.includes('head'))))
     ) {
       try {
-        return await tryServerMpesaFallback(rawErrCode || (res.status === 503 ? 'not_configured' : 'head_only'));
+        return await tryServerMpesaFallback(
+          rawErrCode || (res.status === 503 ? 'not_configured' : 'daraja_auth'),
+          rawBodyMsg || undefined
+        );
       } catch {
         // Fall through to structured error mapping below
       }
@@ -1019,7 +1045,7 @@ export async function invokeWalletTopup(payload: {
           : WAITING_FOR_PIN_MESSAGE,
     };
   } catch {
-    if (payload.isAdmin && resolvedSchoolId) {
+    if (resolvedSchoolId) {
       try {
         return await tryServerMpesaFallback('network_error');
       } catch {

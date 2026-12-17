@@ -162,6 +162,7 @@ export function MpesaTopUpSheet({
       return;
     }
 
+    const verifiedServerBalanceRef = { value: null as number | null };
     const pollFetchTxn = async (txnId: string): Promise<WalletTxnRecord | null> => {
       try {
         const sbRow = await fetchWalletTxnById(txnId, txn.checkoutRequestId);
@@ -177,6 +178,7 @@ export function MpesaTopUpSheet({
           try {
             const verified = await verifyMpesaTopUp(txn.checkoutRequestId, effectiveSchoolId);
             if (verified.status === 'completed') {
+              verifiedServerBalanceRef.value = verified.balanceKes;
               setFreshBalanceKes(verified.balanceKes);
               return { ...txn, status: 'success', rawStatus: 'completed' };
             }
@@ -228,23 +230,27 @@ export function MpesaTopUpSheet({
     setActiveTxn(finalTxn);
 
     if (finalTxn.status === 'success') {
-      // Never assume success without reading fresh balance directly from `wallet_balances` view (or server fallback for Admin)
-      try {
-        const balance = await fetchWalletBalance(effectiveSchoolId);
-        if (balance.hasRow) {
-          setFreshBalanceKes(balance.balanceKes);
-        } else if (isAdmin && effectiveSchoolId) {
-          const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-          setFreshBalanceKes(srv ? srv.balance.balanceKes : balance.balanceKes);
-        } else {
-          setFreshBalanceKes(balance.balanceKes);
-        }
-      } catch {
-        if (isAdmin && effectiveSchoolId) {
-          const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-          setFreshBalanceKes(srv ? srv.balance.balanceKes : null);
-        } else {
-          setFreshBalanceKes(null);
+      if (verifiedServerBalanceRef.value !== null) {
+        setFreshBalanceKes(verifiedServerBalanceRef.value);
+      } else {
+        // Read fresh balance directly from `wallet_balances` view (or server fallback)
+        try {
+          const balance = await fetchWalletBalance(effectiveSchoolId);
+          if (balance.hasRow) {
+            setFreshBalanceKes(balance.balanceKes);
+          } else if (effectiveSchoolId) {
+            const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
+            setFreshBalanceKes(srv ? srv.balance.balanceKes : balance.balanceKes);
+          } else {
+            setFreshBalanceKes(balance.balanceKes);
+          }
+        } catch {
+          if (effectiveSchoolId) {
+            const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
+            setFreshBalanceKes(srv ? srv.balance.balanceKes : null);
+          } else {
+            setFreshBalanceKes(null);
+          }
         }
       }
       setPhase('success');

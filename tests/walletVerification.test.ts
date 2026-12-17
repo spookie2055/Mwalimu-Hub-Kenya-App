@@ -443,6 +443,34 @@ test('Safaricom Daraja production URLs and credential resolution match Go-Live e
   assert.equal(cfg.environment, 'production');
   assert.equal(cfg.endpoints.stkPushUrl, 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest');
   assert.deepEqual(cfg.missing, []);
+
+  // Wrapping quotes and common Safaricom portal alias names are stripped cleanly
+  const quotedAliasCfg = getDarajaConfig({
+    MPESA_KEY: ' "quoted-key" ',
+    MPESA_SECRET: "'quoted-secret'",
+    MPESA_PAYBILL: '400200',
+    LIPA_NA_MPESA_PASSKEY: '"quoted-passkey"',
+  });
+  assert.equal(quotedAliasCfg.isConfigured, true);
+  assert.equal(quotedAliasCfg.consumerKey, 'quoted-key');
+  assert.equal(quotedAliasCfg.consumerSecret, 'quoted-secret');
+  assert.equal(quotedAliasCfg.shortcode, '400200');
+  assert.equal(quotedAliasCfg.passkey, 'quoted-passkey');
+
+  // Admin sees exact OAuth diagnostic on daraja_auth while non-admin sees safe generic copy
+  const adminDarajaAuth = mapWalletTopupError(
+    'daraja_auth',
+    'Safaricom Daraja OAuth failed (production, HTTP 400 · 400.008.01): Invalid Authentication passed',
+    { isAdmin: true }
+  );
+  assert.ok(adminDarajaAuth.message.includes('400.008.01'));
+  assert.ok(adminDarajaAuth.message.includes('MPESA_ENV=production'));
+  const userDarajaAuth = mapWalletTopupError(
+    'daraja_auth',
+    'Safaricom Daraja OAuth failed (production, HTTP 400 · 400.008.01): Invalid Authentication passed',
+    { isAdmin: false }
+  );
+  assert.equal(userDarajaAuth.message.includes('400.008.01'), false);
 });
 
 test('Free hosting domains work without paid custom domain and Install App buttons are removed from app screens', () => {

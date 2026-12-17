@@ -56,12 +56,25 @@ export interface DarajaConfig {
   endpoints: DarajaEndpoints;
 }
 
+function stripWrappingQuotes(raw: string): string {
+  let v = raw.trim();
+  if (
+    (v.startsWith('"') && v.endsWith('"') && v.length >= 2) ||
+    (v.startsWith("'") && v.endsWith("'") && v.length >= 2)
+  ) {
+    v = v.slice(1, -1).trim();
+  }
+  return v;
+}
+
 function readFirstEnv(
   env: Record<string, string | undefined>,
   keys: string[]
 ): string {
   for (const key of keys) {
-    const val = env[key]?.trim();
+    const raw = env[key];
+    if (!raw) continue;
+    const val = stripWrappingQuotes(raw);
     if (val) return val;
   }
   return '';
@@ -78,7 +91,7 @@ function normalizeUrlOverride(raw: string): string {
 export function resolveDarajaEnvironment(
   env: Record<string, string | undefined> = process.env
 ): DarajaEnvironment {
-  const rawEnv = readFirstEnv(env, ['MPESA_ENV', 'DARAJA_ENV']).toLowerCase();
+  const rawEnv = readFirstEnv(env, ['MPESA_ENV', 'DARAJA_ENV', 'SAFARICOM_ENV']).toLowerCase();
   if (rawEnv === 'sandbox' || rawEnv === 'test' || rawEnv === 'dev') {
     return 'sandbox';
   }
@@ -96,7 +109,14 @@ export function resolveDarajaEnvironment(
     return 'production';
   }
 
-  const shortcode = readFirstEnv(env, ['MPESA_SHORTCODE', 'DARAJA_SHORTCODE']);
+  const shortcode = readFirstEnv(env, [
+    'MPESA_SHORTCODE',
+    'DARAJA_SHORTCODE',
+    'MPESA_BUSINESS_SHORTCODE',
+    'MPESA_PAYBILL',
+    'MPESA_TILL',
+    'SAFARICOM_SHORTCODE',
+  ]);
   if (shortcode === '174379') {
     return 'sandbox';
   }
@@ -158,14 +178,45 @@ export function getDarajaEndpoints(
 export function getDarajaConfig(
   env: Record<string, string | undefined> = process.env
 ): DarajaConfig {
-  const consumerKey = readFirstEnv(env, ['MPESA_CONSUMER_KEY', 'DARAJA_CONSUMER_KEY']);
-  const consumerSecret = readFirstEnv(env, ['MPESA_CONSUMER_SECRET', 'DARAJA_CONSUMER_SECRET']);
-  const shortcode = readFirstEnv(env, ['MPESA_SHORTCODE', 'DARAJA_SHORTCODE']);
-  const passkey = readFirstEnv(env, ['MPESA_PASSKEY', 'DARAJA_PASSKEY']);
-  const partyB = readFirstEnv(env, ['MPESA_PARTY_B', 'DARAJA_PARTY_B']) || shortcode;
+  const consumerKey = readFirstEnv(env, [
+    'MPESA_CONSUMER_KEY',
+    'DARAJA_CONSUMER_KEY',
+    'MPESA_KEY',
+    'DARAJA_KEY',
+    'SAFARICOM_CONSUMER_KEY',
+  ]);
+  const consumerSecret = readFirstEnv(env, [
+    'MPESA_CONSUMER_SECRET',
+    'DARAJA_CONSUMER_SECRET',
+    'MPESA_SECRET',
+    'DARAJA_SECRET',
+    'SAFARICOM_CONSUMER_SECRET',
+  ]);
+  const shortcode = readFirstEnv(env, [
+    'MPESA_SHORTCODE',
+    'DARAJA_SHORTCODE',
+    'MPESA_BUSINESS_SHORTCODE',
+    'MPESA_PAYBILL',
+    'MPESA_TILL',
+    'SAFARICOM_SHORTCODE',
+  ]);
+  const passkey = readFirstEnv(env, [
+    'MPESA_PASSKEY',
+    'DARAJA_PASSKEY',
+    'MPESA_LIPA_NA_MPESA_PASSKEY',
+    'LIPA_NA_MPESA_PASSKEY',
+    'SAFARICOM_PASSKEY',
+  ]);
+  const partyB =
+    readFirstEnv(env, [
+      'MPESA_PARTY_B',
+      'DARAJA_PARTY_B',
+      'MPESA_TILL_NUMBER',
+      'DARAJA_TILL_NUMBER',
+    ]) || shortcode;
   const rawTxnType = readFirstEnv(env, ['MPESA_TRANSACTION_TYPE', 'DARAJA_TRANSACTION_TYPE']);
   const transactionType =
-    rawTxnType === 'CustomerBuyGoodsOnline'
+    rawTxnType === 'CustomerBuyGoodsOnline' || rawTxnType.toLowerCase() === 'buygoods'
       ? 'CustomerBuyGoodsOnline'
       : 'CustomerPayBillOnline';
   const callbackUrl = normalizeUrlOverride(

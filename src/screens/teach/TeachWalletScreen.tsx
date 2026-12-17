@@ -76,33 +76,39 @@ export function TeachWalletScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [balRes, txRes, ledRes] = await Promise.all([
+      const [balRes, txRes, ledRes, srvFallback] = await Promise.all([
         fetchWalletBalance(effectiveSchoolId),
         fetchWalletTransactions(effectiveSchoolId, 50),
         fetchWalletLedger(effectiveSchoolId, 100),
+        effectiveSchoolId ? fetchServerWalletFallback(effectiveSchoolId).catch(() => null) : Promise.resolve(null),
       ]);
 
-      if (
-        isPlatformAdmin &&
-        effectiveSchoolId &&
-        !balRes.hasRow &&
-        txRes.length === 0 &&
-        ledRes.length === 0
-      ) {
-        const fallback = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-        if (fallback) {
-          setBalance(fallback.balance);
-          setTxns(fallback.txns);
-          setLedger(fallback.ledger);
-          return;
+      if (srvFallback) {
+        const mergedTxMap = new Map<string, WalletTxnRecord>();
+        for (const t of txRes) mergedTxMap.set(t.checkoutRequestId || t.id, t);
+        for (const t of srvFallback.txns) {
+          const k = t.checkoutRequestId || t.id;
+          if (!mergedTxMap.has(k)) mergedTxMap.set(k, t);
         }
+        const mergedLedMap = new Map<string, WalletLedgerRecord>();
+        for (const l of ledRes) mergedLedMap.set(l.id, l);
+        for (const l of srvFallback.ledger) {
+          if (!mergedLedMap.has(l.id)) mergedLedMap.set(l.id, l);
+        }
+        const useServerBal =
+          (!balRes.hasRow || srvFallback.txns.length > 0) &&
+          srvFallback.balance.balanceKes > balRes.balanceKes;
+        setBalance(useServerBal ? srvFallback.balance : balRes);
+        setTxns(Array.from(mergedTxMap.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
+        setLedger(Array.from(mergedLedMap.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
+        return;
       }
 
       setBalance(balRes);
       setTxns(txRes);
       setLedger(ledRes);
     } catch (err) {
-      if (isPlatformAdmin && effectiveSchoolId) {
+      if (effectiveSchoolId) {
         const fallback = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
         if (fallback) {
           setBalance(fallback.balance);

@@ -568,14 +568,54 @@ async function fetchDarajaAccessToken(): Promise<string> {
   }
   const auth = Buffer.from(`${cfg.consumerKey}:${cfg.consumerSecret}`).toString('base64');
   const res = await fetch(cfg.endpoints.oauthTokenUrl, {
-    headers: { Authorization: `Basic ${auth}` },
+    headers: {
+      Authorization: `Basic ${auth}`,
+      Accept: 'application/json',
+      'User-Agent': 'MwalimuHub-Mpesa/1.0',
+    },
   });
   const { data, errorText } = await parseDarajaJson(res);
   const accessToken = typeof data.access_token === 'string' ? data.access_token.trim() : '';
   if (!res.ok || !accessToken) {
-    throw new Error(errorText || 'Could not authenticate with Safaricom M-Pesa.');
+    const errCode = typeof data.errorCode === 'string' ? data.errorCode.trim() : '';
+    const detail = errorText || 'Could not authenticate with Safaricom M-Pesa.';
+    throw new Error(
+      `Safaricom Daraja OAuth failed (${cfg.environment}, HTTP ${res.status}${errCode ? ` · ${errCode}` : ''}): ${detail}`
+    );
   }
   return accessToken;
+}
+
+function resolveDarajaCallbackUrl(req: Request, configuredCallbackUrl: string): string {
+  if (configuredCallbackUrl) return configuredCallbackUrl;
+  let origin = resolveAppOrigin(req);
+  if (!origin.startsWith('https://')) {
+    const fallbackHttps = [
+      process.env.APP_CANONICAL_URL,
+      process.env.PUBLIC_APP_URL,
+      process.env.APP_URL,
+    ].find((u) => typeof u === 'string' && u.trim().startsWith('https://'));
+    if (fallbackHttps) {
+      origin = fallbackHttps.trim().replace(/\/+$/, '');
+    }
+  }
+  return `${origin}/api/wallet/mpesa/callback`;
+}
+
+async function persistWalletTxDocResilient(
+  schoolId: string,
+  txPath: string,
+  body: Record<string, unknown>,
+  token: string,
+  anonKey: string
+): Promise<void> {
+  try {
+    await upsertSchoolDoc(schoolId, txPath, 'sms_tx', body, token, anonKey);
+  } catch (err) {
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!serviceKey) throw err;
+    await upsertSchoolDoc(schoolId, txPath, 'sms_tx', body, serviceKey, anonKey, true);
+  }
 }
 
 function newTxId(): string {
@@ -1152,7 +1192,7 @@ async function startServer() {
       const password = Buffer.from(
         `${daraja.shortcode}${daraja.passkey}${timestamp}`
       ).toString('base64');
-      const callbackUrl = daraja.callbackUrl || `${resolveAppOrigin(req)}/api/wallet/mpesa/callback`;
+      const callbackUrl = resolveDarajaCallbackUrl(req, daraja.callbackUrl);
       const txId = newTxId();
 
       const safeAccRef =
@@ -1162,7 +1202,9 @@ async function startServer() {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
           'Content-Type': 'application/json',
+          'User-Agent': 'MwalimuHub-Mpesa/1.0',
         },
         body: JSON.stringify({
           BusinessShortCode: daraja.shortcode,
@@ -1201,28 +1243,31 @@ async function startServer() {
 
       const txPath = `sms_tx/tx_${txId}`;
       const createdAtIso = new Date().toISOString();
-      await upsertSchoolDoc(
-        s.schoolId,
-        txPath,
-        'sms_tx',
-        {
-          id: txId,
-          schoolId: s.schoolId,
-          type: 'topup',
-          channel: 'mpesa',
-          status: 'pending',
-          amountKes,
-          checkoutRequestId,
-          merchantRequestId,
-          reference: `+${mpesaPhone}`,
-          description: `M-Pesa STK Push (+${mpesaPhone})`,
-          byId: s.userId,
-          byName: s.name,
-          ts: Date.now(),
-        },
-        s.token,
-        s.anonKey
-      );
+      try {
+        await persistWalletTxDocResilient(
+          s.schoolId,
+          txPath,
+          {
+            id: txId,
+            schoolId: s.schoolId,
+            type: 'topup',
+            channel: 'mpesa',
+            status: 'pending',
+            amountKes,
+            checkoutRequestId,
+            merchantRequestId,
+            reference: `+${mpesaPhone}`,
+            description: `M-Pesa STK Push (+${mpesaPhone})`,
+            byId: s.userId,
+            byName: s.name,
+            ts: Date.now(),
+          },
+          s.token,
+          s.anonKey
+        );
+      } catch (persistErr) {
+        console.error('Could not persist pending M-Pesa doc after STK push:', persistErr);
+      }
 
       const localDigits = `0${mpesaPhone.slice(3)}`;
       const maskedPhone = `${localDigits.slice(0, 4)} XXX ${localDigits.slice(7)}`;
@@ -1317,7 +1362,7 @@ async function startServer() {
       const password = Buffer.from(
         `${daraja.shortcode}${daraja.passkey}${timestamp}`
       ).toString('base64');
-      const callbackUrl = daraja.callbackUrl || `${resolveAppOrigin(req)}/api/wallet/mpesa/callback`;
+      const callbackUrl = resolveDarajaCallbackUrl(req, daraja.callbackUrl);
       const txId = newTxId();
 
       const safeAccRef =
@@ -1327,7 +1372,9 @@ async function startServer() {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
           'Content-Type': 'application/json',
+          'User-Agent': 'MwalimuHub-Mpesa/1.0',
         },
         body: JSON.stringify({
           BusinessShortCode: daraja.shortcode,
@@ -1366,28 +1413,31 @@ async function startServer() {
 
       const txPath = `sms_tx/tx_${txId}`;
       const createdAtIso = new Date().toISOString();
-      await upsertSchoolDoc(
-        s.schoolId,
-        txPath,
-        'sms_tx',
-        {
-          id: txId,
-          schoolId: s.schoolId,
-          type: 'topup',
-          channel: 'mpesa',
-          status: 'pending',
-          amountKes: amount,
-          checkoutRequestId,
-          merchantRequestId,
-          reference: `+${mpesaPhone}`,
-          description: `Admin M-Pesa STK Push (+${mpesaPhone})`,
-          byId: s.userId,
-          byName: s.name,
-          ts: Date.now(),
-        },
-        s.token,
-        s.anonKey
-      );
+      try {
+        await persistWalletTxDocResilient(
+          s.schoolId,
+          txPath,
+          {
+            id: txId,
+            schoolId: s.schoolId,
+            type: 'topup',
+            channel: 'mpesa',
+            status: 'pending',
+            amountKes: amount,
+            checkoutRequestId,
+            merchantRequestId,
+            reference: `+${mpesaPhone}`,
+            description: `Admin M-Pesa STK Push (+${mpesaPhone})`,
+            byId: s.userId,
+            byName: s.name,
+            ts: Date.now(),
+          },
+          s.token,
+          s.anonKey
+        );
+      } catch (persistErr) {
+        console.error('Could not persist admin M-Pesa doc after STK push:', persistErr);
+      }
 
       const localDigits = `0${mpesaPhone.slice(3)}`;
       const maskedPhone = `${localDigits.slice(0, 4)} XXX ${localDigits.slice(7)}`;
@@ -1468,7 +1518,9 @@ async function startServer() {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
           'Content-Type': 'application/json',
+          'User-Agent': 'MwalimuHub-Mpesa/1.0',
         },
         body: JSON.stringify({
           BusinessShortCode: daraja.shortcode,
