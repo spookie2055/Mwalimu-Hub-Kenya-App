@@ -26,6 +26,7 @@ import { sendPasswordResetOtp, verifyOtpAndResetPassword } from '../lib/otpAuth'
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
 import { AppUpdateButton } from './PWAInstallButton';
 import { BrandCustomizerSection } from './BrandCustomizerSection';
+import { FirebaseCloudSyncSection } from './FirebaseCloudSyncSection';
 import { SignatoryPadSection } from './teach/SignatoryPadSection';
 import { Chip, GlassCard, Pill, SaveButton } from './ui';
 
@@ -837,6 +838,9 @@ export function AccountSettingsView() {
 
       {/* Personal Theme Colors & Main App Icon */}
       <BrandCustomizerSection mode="personal" />
+
+      {/* Firebase Cloud Sync & Notes */}
+      <FirebaseCloudSyncSection />
 
       {/* Appearance, Install, Always-Visible Update Now & Sign Out */}
       <GlassCard as="section" padding="md" className="space-y-4">

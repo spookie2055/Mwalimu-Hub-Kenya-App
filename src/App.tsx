@@ -4,6 +4,7 @@ import { RoleRouter } from './components/RoleRouter';
 import { ToastContainer } from './components/ToastContainer';
 import { AppUpdateProvider } from './context/AppUpdateContext';
 import { AuthProvider } from './context/AuthContext';
+import { FirebaseProvider } from './context/FirebaseContext';
 import { LowDataProvider } from './context/LowDataContext';
 import { SaveStatusProvider } from './context/SaveStatusContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -18,12 +19,14 @@ export default function App() {
           <LowDataProvider>
             <ToastProvider>
               <SaveStatusProvider>
-                <AuthProvider>
-                  <AppUpdateProvider>
-                    <RoleRouter />
-                    <ToastContainer />
-                  </AppUpdateProvider>
-                </AuthProvider>
+                <FirebaseProvider>
+                  <AuthProvider>
+                    <AppUpdateProvider>
+                      <RoleRouter />
+                      <ToastContainer />
+                    </AppUpdateProvider>
+                  </AuthProvider>
+                </FirebaseProvider>
               </SaveStatusProvider>
             </ToastProvider>
           </LowDataProvider>
