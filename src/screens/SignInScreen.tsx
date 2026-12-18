@@ -211,31 +211,31 @@ export function SignInScreen() {
   };
 
   return (
-    <div className="min-h-dvh text-[var(--mh-text)] flex flex-col min-[600px]:justify-between min-[600px]:p-4 min-[600px]:pt-[calc(1rem+env(safe-area-inset-top,0px))] min-[600px]:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
-      {/* Blue Hero Top Section (phones) / Compact Logo Header (tablets & desktop) */}
-      <div className="hero !rounded-none !px-4 !pt-[max(14px,env(safe-area-inset-top))] !pb-14 min-[600px]:!bg-none min-[600px]:!shadow-none min-[600px]:!p-0">
-        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-1 min-[600px]:hidden" />
-        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-2 min-[600px]:hidden" />
-        <div className="mh-hero-content">
-          <header className="flex items-center justify-end max-w-md w-full mx-auto">
-            <ThemeToggle />
+    <div className="min-h-dvh text-[var(--mh-text)] flex flex-col pb-[env(safe-area-inset-bottom,0px)]">
+      {/* Blue Hero Top Section across phones, tablets & desktop */}
+      <div className="hero !rounded-none min-[600px]:!rounded-b-[38px] !px-4 sm:!px-6 !pt-[max(14px,env(safe-area-inset-top))] min-[600px]:!pt-5 !pb-14 min-[600px]:!pb-20">
+        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-1" />
+        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-2" />
+        <div className="mh-hero-content max-w-4xl mx-auto">
+          <header className="flex items-center justify-end w-full">
+            <ThemeToggle className="!bg-white/95 dark:!bg-[#141c2f]/95 !border-white/50 dark:!border-white/20 !shadow-[0_6px_20px_-4px_rgba(6,12,36,0.45)]" />
           </header>
 
-          <div className="max-w-md mx-auto pt-2 flex flex-col items-center">
+          <div className="max-w-md mx-auto pt-1 min-[600px]:pt-2 flex flex-col items-center">
             <ProductLogo
               variant="stacked"
               imgClassName="h-24 min-[600px]:h-28 w-auto object-contain select-none"
-              className="px-5 py-3 shadow-[0_12px_32px_-8px_rgba(var(--mh-primary-rgb),0.45),0_0_24px_-6px_rgba(var(--mh-primary-rgb),0.32)]"
+              className="px-5 py-3 border-[1.5px] border-white/65 shadow-[0_16px_38px_-10px_rgba(6,12,36,0.55),0_0_24px_-6px_rgba(255,255,255,0.28)]"
             />
           </div>
         </div>
       </div>
 
-      {/* Rising Bottom Sheet (phones) / Centred Glass Card (tablets & desktop) */}
-      <main className="-mt-8 flex-1 min-[600px]:mt-0 min-[600px]:flex-initial w-full max-w-md mx-auto min-[600px]:my-auto flex flex-col rise">
+      {/* Rising Bottom Sheet (phones) / Centred Overlapping Card (tablets & desktop) */}
+      <main className="-mt-8 min-[600px]:-mt-12 flex-1 min-[600px]:flex-initial w-full max-w-md mx-auto min-[600px]:px-4 min-[600px]:pb-10 flex flex-col rise relative z-10">
         <GlassCard
           padding="lg"
-          className="flex-1 min-[600px]:flex-initial !rounded-t-[28px] !rounded-b-none min-[600px]:!rounded-[22px] p-5 sm:p-7 pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col justify-between space-y-5"
+          className="flex-1 min-[600px]:flex-initial !rounded-t-[28px] !rounded-b-none min-[600px]:!rounded-[24px] p-5 sm:p-7 pb-[max(24px,env(safe-area-inset-bottom))] border-[1.5px] border-[rgba(13,27,94,0.16)] dark:border-white/15 shadow-[0_20px_48px_-14px_rgba(13,27,94,0.26),0_4px_14px_-2px_rgba(13,27,94,0.12)] flex flex-col justify-between space-y-5"
         >
           <div className="space-y-4">
             <div
@@ -310,7 +310,7 @@ export function SignInScreen() {
                         Forgot password?
                       </button>
                     </div>
-                    <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line)] bg-white/70 dark:bg-[#0e1730]/72 pl-3.5 pr-1 flex items-center gap-1 focus-within:border-[var(--mh-primary)] focus-within:shadow-[0_0_0_4px_rgba(0,41,183,.14)]">
+                    <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line-strong)] bg-[#f5f8fd] dark:bg-[#0e1730]/78 pl-3.5 pr-1 flex items-center gap-1 shadow-[inset_0_1px_2px_rgba(13,27,94,0.06)] focus-within:bg-white dark:focus-within:bg-[#121d3a]/92 focus-within:border-[var(--mh-primary)] focus-within:shadow-[0_0_0_4px_rgba(var(--mh-primary-rgb),.18)]">
                       <input
                         id="signin-password"
                         type={showPassword ? 'text' : 'password'}
@@ -528,7 +528,7 @@ export function SignInScreen() {
                       <label htmlFor="signin-otp-pw" className="mh-label block">
                         New password
                       </label>
-                      <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line)] bg-white/70 dark:bg-[#0e1730]/72 pl-3.5 pr-1 flex items-center gap-1 focus-within:border-[var(--mh-primary)]">
+                      <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line-strong)] bg-[#f5f8fd] dark:bg-[#0e1730]/78 pl-3.5 pr-1 flex items-center gap-1 shadow-[inset_0_1px_2px_rgba(13,27,94,0.06)] focus-within:bg-white dark:focus-within:bg-[#121d3a]/92 focus-within:border-[var(--mh-primary)] focus-within:shadow-[0_0_0_4px_rgba(var(--mh-primary-rgb),.18)]">
                         <input
                           id="signin-otp-pw"
                           type={showOtpPassword ? 'text' : 'password'}
@@ -611,8 +611,6 @@ export function SignInScreen() {
           </div>
         </GlassCard>
       </main>
-
-      <div aria-hidden="true" className="hidden min-[600px]:block h-2" />
     </div>
   );
 }

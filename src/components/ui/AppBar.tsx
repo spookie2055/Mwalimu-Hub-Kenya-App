@@ -24,7 +24,7 @@ export function AppBar({
   const pending = useNetworkPending();
 
   return (
-    <header className="sticky top-0 z-20 pt-safe bg-[var(--mh-bg)]/90 backdrop-blur-md print:hidden">
+    <header className="sticky top-0 z-20 pt-safe bg-[var(--mh-bg)]/92 backdrop-blur-md border-b border-[var(--mh-line)] print:hidden">
       <div className="h-[60px] px-4 flex items-center justify-between gap-2 max-w-6xl w-full mx-auto min-w-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {showBack && onBack && (
@@ -32,7 +32,7 @@ export function AppBar({
               type="button"
               onClick={onBack}
               aria-label="Back"
-              className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#18223a] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] text-[var(--mh-navy)] dark:text-[var(--mh-text)] active:scale-95 transition-transform shrink-0"
+              className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#18223a] border-[1.5px] border-[var(--mh-line-strong)] shadow-[var(--mh-shadow-sm)] text-[var(--mh-navy)] dark:text-[var(--mh-text)] active:scale-95 transition-transform shrink-0"
             >
               <MaterialSymbol name="arrow_back" size={22} />
             </button>
@@ -50,7 +50,7 @@ export function AppBar({
               type="button"
               onClick={onMenuClick}
               aria-label="More options"
-              className="min-h-[44px] min-w-[44px] h-10 w-10 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#18223a] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] text-[var(--mh-navy)] dark:text-[var(--mh-text)] active:scale-95 transition-transform shrink-0"
+              className="min-h-[44px] min-w-[44px] h-10 w-10 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#18223a] border-[1.5px] border-[var(--mh-line-strong)] shadow-[var(--mh-shadow-sm)] text-[var(--mh-navy)] dark:text-[var(--mh-text)] active:scale-95 transition-transform shrink-0"
             >
               <MaterialSymbol name="more_horiz" size={22} />
             </button>

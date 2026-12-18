@@ -177,8 +177,8 @@ export function computeThemeCssVars(config: BrandThemeConfig, isDark: boolean) {
   const primary2 = basePrimary2;
   const primaryRgb = hexToRgbTriplet(primary);
   const goldRgb = hexToRgbTriplet(baseGold);
-  const lightBg = mixHex('#f2f6fd', basePrimary, 0.045);
-  const lightBg2 = mixHex('#e7eefb', basePrimary, 0.065);
+  const lightBg = mixHex('#e1e8f5', basePrimary, 0.06);
+  const lightBg2 = mixHex('#d3dff1', basePrimary, 0.09);
   const metaThemeColor = isDark ? '#0a1020' : basePrimary;
 
   return {

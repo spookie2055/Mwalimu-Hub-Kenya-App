@@ -20,11 +20,11 @@ const VARIANT_SRC: Record<ProductLogoVariant, string> = {
 
 const DEFAULT_WRAPPER: Record<ProductLogoVariant, string> = {
   stacked:
-    'rounded-[22px] bg-white p-3.5 border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] inline-flex items-center justify-center',
+    'rounded-[22px] bg-white p-3.5 border-[1.5px] border-[var(--mh-line)] shadow-[var(--mh-shadow)] inline-flex items-center justify-center',
   wide:
-    'rounded-[16px] bg-white px-3.5 py-2 border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] inline-flex items-center justify-center',
+    'rounded-[16px] bg-white px-3.5 py-2 border-[1.5px] border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] inline-flex items-center justify-center',
   icon:
-    'rounded-[14px] bg-white p-1 border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] inline-flex items-center justify-center',
+    'rounded-[14px] bg-white p-1 border-[1.5px] border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] inline-flex items-center justify-center',
 };
 
 const DEFAULT_IMG: Record<ProductLogoVariant, string> = {

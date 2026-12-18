@@ -20,7 +20,7 @@ export function BottomNav({ items, isItemActive }: BottomNavProps) {
   return (
     <nav
       aria-label="Bottom navigation"
-      className="min-[600px]:hidden fixed left-[14px] right-[14px] bottom-[max(12px,env(safe-area-inset-bottom))] h-[68px] bg-white/95 dark:bg-[#141c2f]/95 backdrop-blur-md border border-[rgba(13,27,94,0.06)] dark:border-white/10 shadow-[0_10px_28px_-8px_rgba(13,27,94,0.18)] rounded-[26px] z-30 print:hidden"
+      className="min-[600px]:hidden fixed left-[14px] right-[14px] bottom-[max(12px,env(safe-area-inset-bottom))] h-[68px] bg-white/95 dark:bg-[#141c2f]/95 backdrop-blur-md border-[1.5px] border-[rgba(13,27,94,0.15)] dark:border-white/14 shadow-[0_12px_32px_-8px_rgba(13,27,94,0.26)] rounded-[26px] z-30 print:hidden"
     >
       <div className="grid grid-cols-5 h-full px-1.5 items-center">
         {items.map((item) => {
