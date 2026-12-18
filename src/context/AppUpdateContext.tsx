@@ -12,6 +12,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { useDocs } from '../hooks/useDocs';
 import { saveDoc } from '../lib/docs';
 import {
+  APP_BUILD_ID,
   APP_VERSION,
   buildApkDownloadHref,
   compareSemver,
@@ -29,7 +30,7 @@ import {
   type VersionJsonManifest,
 } from '../lib/appVersion';
 import { saveLiveServerOrigin } from '../lib/authHelpers';
-import { supabase } from '../lib/supabase';
+import { SUPABASE_ANON_KEY, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
@@ -179,8 +180,12 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const loadPlatformApproval = useCallback(async () => {
     if (isNativeBundledHost) return;
     try {
-      const res = await fetch('/api/app/release-approval');
-      if (!res.ok) return;
+      const res = await fetch('/api/app/release-approval', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !contentType.includes('application/json')) return;
       const body = (await res.json()) as AppReleaseGovernanceDoc;
       setPlatformApproval({
         githubRepo: typeof body.githubRepo === 'string' ? body.githubRepo : '',
@@ -363,8 +368,16 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
             (manVer && compareSemver(manVer, APP_VERSION) > 0)
         );
         const freshBuildId = (manifest?.buildId || info?.buildId || '').trim();
+        const hasBundleBuildMismatch = Boolean(
+          import.meta.env.PROD &&
+            APP_BUILD_ID &&
+            APP_BUILD_ID !== 'dev' &&
+            freshBuildId &&
+            freshBuildId !== APP_BUILD_ID
+        );
         const hasServerBuildChange = Boolean(
-          freshBuildId && acknowledgedBuildId && freshBuildId !== acknowledgedBuildId
+          hasBundleBuildMismatch ||
+            (freshBuildId && acknowledgedBuildId && freshBuildId !== acknowledgedBuildId)
         );
         const freshSha = info?.latestCommit?.sha?.trim() || '';
         const hasCommitChange = Boolean(
@@ -493,8 +506,16 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const hasNewManifestVersion = Boolean(
     versionManifest?.version && compareSemver(versionManifest.version, APP_VERSION) > 0
   );
+  const hasBundleBuildMismatch = Boolean(
+    import.meta.env.PROD &&
+      APP_BUILD_ID &&
+      APP_BUILD_ID !== 'dev' &&
+      liveBuildId &&
+      liveBuildId !== APP_BUILD_ID
+  );
   const hasNewBuildId = Boolean(
-    liveBuildId && acknowledgedBuildId && liveBuildId !== acknowledgedBuildId
+    hasBundleBuildMismatch ||
+      (liveBuildId && acknowledgedBuildId && liveBuildId !== acknowledgedBuildId)
   );
   const hasNewGithubCommit = Boolean(
     liveCommitSha && acknowledgedCommitSha && liveCommitSha !== acknowledgedCommitSha
@@ -614,7 +635,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
     if (!token) throw new Error('Sign in required.');
-    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+    const anonKey = SUPABASE_ANON_KEY;
     const res = await fetch('/api/app/release-approval', {
       method: 'POST',
       headers: {
@@ -624,6 +645,10 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       },
       body: JSON.stringify(payload),
     });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+      throw new Error('Release settings endpoint is unavailable on static hosting.');
+    }
     const json = (await res.json().catch(() => ({}))) as AppReleaseGovernanceDoc & { error?: string };
     if (!res.ok) {
       throw new Error(json.error || 'Could not update release approval.');

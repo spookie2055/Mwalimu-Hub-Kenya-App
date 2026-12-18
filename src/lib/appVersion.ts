@@ -1,7 +1,11 @@
 declare const __APP_VERSION__: string | undefined;
+declare const __APP_BUILD_ID__: string | undefined;
 
 export const APP_VERSION: string =
   typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '1.0.0';
+
+export const APP_BUILD_ID: string =
+  typeof __APP_BUILD_ID__ !== 'undefined' && __APP_BUILD_ID__ ? __APP_BUILD_ID__.trim() : '';
 
 export const APP_DISPLAY_NAME = 'Mwalimu Hub';
 
@@ -197,6 +201,7 @@ export function isSafeApkUrl(raw: unknown): string | null {
       host.endsWith('.run.app') ||
       host.endsWith('.onrender.com') ||
       host.endsWith('.pages.dev') ||
+      host.endsWith('.workers.dev') ||
       host.endsWith('.vercel.app') ||
       host.endsWith('.netlify.app') ||
       host.endsWith('.fly.dev') ||
@@ -225,6 +230,21 @@ export async function fetchAppReleaseInfo(repo?: string): Promise<AppReleaseStat
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    return {
+      currentVersion: APP_VERSION,
+      buildId: APP_BUILD_ID || undefined,
+      appUrl: getAppDisplayOrigin(),
+      repoConfigured: false,
+      repo: repo && isValidGithubRepo(repo) ? repo : null,
+      latestRelease: null,
+      latestCommit: null,
+      fallbackApkUrl: '/mwalimu-hub.apk',
+      localApkAvailable: true,
+      isNewerAvailable: false,
+    };
+  }
   const data = (await res.json()) as AppReleaseStatusResponse & { error?: string };
   if (!res.ok) {
     throw new Error(data.error || `Could not check releases (${res.status}).`);

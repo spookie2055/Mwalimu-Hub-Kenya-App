@@ -131,6 +131,11 @@ const TeachWalletScreen = lazy(() =>
     default: m.TeachWalletScreen,
   }))
 );
+const TeachEmailAdminScreen = lazy(() =>
+  import('../screens/teach/TeachEmailAdminScreen').then((m) => ({
+    default: m.TeachEmailAdminScreen,
+  }))
+);
 
 function RouteFallback() {
   return (
@@ -224,7 +229,8 @@ function isReturnPathAllowed(
       path.startsWith('/teach/activity') ||
       path.startsWith('/teach/settings') ||
       path.startsWith('/teach/data') ||
-      path.startsWith('/teach/audit')
+      path.startsWith('/teach/audit') ||
+      path.startsWith('/teach/email-admin')
     ) {
       return false;
     }
@@ -239,6 +245,7 @@ export function RoleRouter() {
     profile,
     loading,
     profileError,
+    isPlatformAdmin,
     sessionExpired,
     returnToPath,
     clearReturnToPath,
@@ -462,6 +469,9 @@ export function RoleRouter() {
                   <Route path="audit" element={<TeachSystemAuditScreen />} />
                   <Route path="user-analytics" element={<TeachUserAnalyticsScreen />} />
                 </>
+              )}
+              {isPlatformAdmin && (
+                <Route path="email-admin" element={<TeachEmailAdminScreen />} />
               )}
               <Route
                 path="*"

@@ -13,10 +13,13 @@ export const SUPABASE_URL =
   (typeof process !== 'undefined' ? process.env.VITE_SUPABASE_URL : undefined) ||
   'https://ljibrxmcxmnlpxvcwoxv.supabase.co';
 
+const DEFAULT_PUBLIC_SUPABASE_ANON_KEY =
+  'sb_publishable_wPNzyPsy41gHX7gWYylYjQ_KmPXef2I';
+
 export const SUPABASE_ANON_KEY =
   metaEnv.VITE_SUPABASE_ANON_KEY ||
   (typeof process !== 'undefined' ? process.env.VITE_SUPABASE_ANON_KEY : undefined) ||
-  '';
+  DEFAULT_PUBLIC_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -109,6 +112,9 @@ export async function resilientSupabaseFetch(
     const proxyPath = `/api/sb${relativePath.startsWith('/') ? relativePath : `/${relativePath}`}`;
     const proxyUrl = !onApk ? proxyPath : liveOrigin ? `${liveOrigin}${proxyPath}` : '';
 
+    const isHtmlFallback = (res: Response) =>
+      (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
+
     try {
       const directRes = await fetch(input, init);
       if (!shouldRetryViaProxyStatus(directRes.status)) {
@@ -119,7 +125,7 @@ export async function resilientSupabaseFetch(
       if (proxyUrl) {
         try {
           const proxyRes = await fetch(proxyUrl, fallbackInit);
-          if (proxyRes.status < 500) {
+          if (proxyRes.status < 500 && !isHtmlFallback(proxyRes)) {
             trackResponseBytes(proxyRes, fallbackInit);
             return proxyRes;
           }
@@ -139,8 +145,10 @@ export async function resilientSupabaseFetch(
       if (proxyUrl) {
         try {
           const proxyRes = await fetch(proxyUrl, fallbackInit);
-          trackResponseBytes(proxyRes, fallbackInit);
-          return proxyRes;
+          if (!isHtmlFallback(proxyRes) && proxyRes.status !== 404) {
+            trackResponseBytes(proxyRes, fallbackInit);
+            return proxyRes;
+          }
         } catch {
           // Fall through to one direct retry
         }

@@ -102,8 +102,11 @@ export function ParentResultsPortalScreen() {
       if (querySchoolId) metaParams.set('school', querySchoolId);
       if (routeSlug) metaParams.set('slug', routeSlug);
       const qs = metaParams.toString() ? `?${metaParams.toString()}` : '';
-      const res = await fetch(`/api/portal/school-meta${qs}`);
-      if (!res.ok) {
+      const res = await fetch(`/api/portal/school-meta${qs}`, {
+        headers: { Accept: 'application/json' },
+      });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !contentType.includes('application/json')) {
         throw new Error('Could not load published exam portal details.');
       }
       const json = (await res.json()) as {
@@ -196,6 +199,10 @@ export function ParentResultsPortalScreen() {
           adm,
         }),
       });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        throw new Error('Published exam lookup service is unavailable on this host.');
+      }
       const data = (await res.json().catch(() => ({}))) as Partial<PortalLookupResponse> & {
         error?: string;
       };

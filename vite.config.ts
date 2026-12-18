@@ -13,10 +13,27 @@ const pkgJson = JSON.parse(
 ) as { version?: string };
 const appVersion = pkgJson.version || '1.0.0';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  const commitRef = (
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.WORKERS_CI_BUILD_UUID ||
+    process.env.GITHUB_SHA ||
+    ''
+  )
+    .trim()
+    .slice(0, 8);
+  const buildTimestamp = Date.now().toString(36);
+  const appBuildId =
+    command === 'build'
+      ? commitRef
+        ? `${commitRef}-${buildTimestamp}`
+        : buildTimestamp
+      : 'dev';
+
   return {
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD_ID__: JSON.stringify(appBuildId),
     },
     plugins: [
       react(),
@@ -57,12 +74,12 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          // [3] Low data use: cache-first app shell & static assets; never precache version.json or APKs
+          // [3] Low data use: cache-first app shell & static assets; never precache version.json, APKs, or dev screenshots
           skipWaiting: true,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,webp,svg,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/*.apk'],
+          globIgnores: ['**/version.json', '**/*.apk', '**/assets/aistudio/**', '**/_headers'],
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /\/version\.json$/, /\.apk$/i],
@@ -103,9 +120,7 @@ export default defineConfig(() => {
           enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and stamps buildId into dist/version.json on every production build.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -118,6 +133,30 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const distVersionFile = path.resolve(distDir, 'version.json');
+          const publicVersionFile = path.resolve(rootDir, 'public/version.json');
+          if (fs.existsSync(distDir)) {
+            let baseManifest: Record<string, unknown> = {};
+            const sourceFile = fs.existsSync(distVersionFile)
+              ? distVersionFile
+              : fs.existsSync(publicVersionFile)
+                ? publicVersionFile
+                : '';
+            if (sourceFile) {
+              try {
+                baseManifest = JSON.parse(fs.readFileSync(sourceFile, 'utf8')) as Record<string, unknown>;
+              } catch {
+                baseManifest = {};
+              }
+            }
+            const stampedManifest = {
+              ...baseManifest,
+              version: appVersion,
+              buildId: appBuildId,
+              releasedAt: new Date().toISOString(),
+            };
+            fs.writeFileSync(distVersionFile, `${JSON.stringify(stampedManifest, null, 2)}\n`, 'utf8');
           }
         },
       },

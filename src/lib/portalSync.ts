@@ -12,7 +12,7 @@ import {
   getSafeBadgeUrl,
   resolveGradeSubjects,
 } from './resultsHelpers';
-import { supabase } from './supabase';
+import { SUPABASE_ANON_KEY, supabase } from './supabase';
 import {
   formatGradeLabel,
   getDocIdFromPath,
@@ -247,7 +247,7 @@ export async function syncExamToParentPortal({
       ? levelsOnlyOverride
       : Boolean(examOpts.levelsOnly);
 
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const anonKey = SUPABASE_ANON_KEY;
   const res = await fetch('/api/portal/sync-exam', {
     method: 'POST',
     headers: {
@@ -279,7 +279,8 @@ export async function syncExamToParentPortal({
     }),
   });
 
-  if (!res.ok) return { ok: false, count: 0 };
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.ok || !contentType.includes('application/json')) return { ok: false, count: 0 };
   const json = (await res.json().catch(() => ({}))) as { count?: number; slug?: string };
   return {
     ok: true,

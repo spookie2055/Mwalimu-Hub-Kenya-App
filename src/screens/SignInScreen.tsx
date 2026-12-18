@@ -1,14 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { ProductLogo } from '../components/brand/ProductLogo';
 import { GlassCard, SaveButton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
+import {
+  sendSupabaseEmailRecoveryOtp,
+  verifySupabaseRecoveryOtpAndUpdatePassword,
+} from '../lib/emailService';
 import { detectAndSendForgotPasswordOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
 import { initScrollMotion } from '../lib/scrollMotion';
 import { isSupabaseConfigured } from '../lib/supabase';
+
+function isRealEmailAddress(val: string): boolean {
+  const trimmed = val.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) && !trimmed.endsWith('@mwalimuhub.app');
+}
 
 export function SignInScreen() {
   const { signIn, returnToPath } = useAuth();
@@ -23,17 +32,29 @@ export function SignInScreen() {
   const [contactHeadNotice, setContactHeadNotice] = useState<string | null>(null);
   const [otpResetNotice, setOtpResetNotice] = useState<string | null>(null);
 
-  // Admin / Head Teacher Email OTP state
+  // Email / Username OTP state
+  const [otpFlow, setOtpFlow] = useState<'username' | 'supabase_email'>('username');
+  const [otpEmail, setOtpEmail] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpNewPassword, setOtpNewPassword] = useState('');
   const [otpConfirmPassword, setOtpConfirmPassword] = useState('');
   const [showOtpPassword, setShowOtpPassword] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => {
     return initScrollMotion();
   }, []);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,30 +83,52 @@ export function SignInScreen() {
     setFormError(null);
     setContactHeadNotice(null);
 
-    const ident = username.trim();
+    const ident = otpFlow === 'supabase_email' ? (otpEmail || username).trim() : username.trim();
     if (!ident) {
-      setFormError('Enter your username first.');
+      setFormError(
+        otpFlow === 'supabase_email'
+          ? 'Enter your registered email address first.'
+          : 'Enter your username or recovery email first.'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
+      // Direct Supabase Auth email OTP when email input or supabase_email mode is chosen
+      if (otpFlow === 'supabase_email' || isRealEmailAddress(ident)) {
+        const cleanEmail = ident.toLowerCase();
+        await sendSupabaseEmailRecoveryOtp(cleanEmail);
+        setOtpFlow('supabase_email');
+        setOtpEmail(cleanEmail);
+        setOtpChallengeId(null);
+        setOtpMaskedEmail(cleanEmail);
+        setOtpSent(true);
+        setResendCooldown(60);
+        showSuccess('If an account matches that email, a 6-digit OTP code has been sent.');
+        return;
+      }
+
       const res = await detectAndSendForgotPasswordOtp(ident);
       if (res.username) {
         setUsername(res.username);
       }
       if (res.flow === 'otp') {
+        setOtpFlow('username');
         setOtpChallengeId(res.challengeId);
         setOtpMaskedEmail(res.maskedEmail);
+        setOtpSent(true);
+        setResendCooldown(60);
         showSuccess(`6-digit OTP sent to ${res.maskedEmail}`);
       } else {
         setOtpChallengeId(null);
+        setOtpSent(false);
         setContactHeadNotice(
           res.message || 'Check with your Head Teacher to get your reset password.'
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not verify username.';
+      const msg = err instanceof Error ? err.message : 'Could not send OTP verification code.';
       setFormError(msg);
       showError(err);
     } finally {
@@ -97,7 +140,7 @@ export function SignInScreen() {
     e.preventDefault();
     setFormError(null);
 
-    if (!otpChallengeId) {
+    if (!otpSent && !otpChallengeId) {
       setFormError('Request an OTP code first.');
       return;
     }
@@ -116,18 +159,33 @@ export function SignInScreen() {
 
     setSubmitting(true);
     try {
-      const res = await verifyOtpAndResetPassword({
-        challengeId: otpChallengeId,
-        otp: otpCode.trim(),
-        newPassword: otpNewPassword,
-      });
-      if (res.username) setUsername(res.username);
+      if (otpFlow === 'supabase_email') {
+        await verifySupabaseRecoveryOtpAndUpdatePassword({
+          email: otpEmail,
+          otp: otpCode.trim(),
+          newPassword: otpNewPassword,
+        });
+      } else {
+        if (!otpChallengeId) {
+          setFormError('Request an OTP code first.');
+          return;
+        }
+        const res = await verifyOtpAndResetPassword({
+          challengeId: otpChallengeId,
+          otp: otpCode.trim(),
+          newPassword: otpNewPassword,
+        });
+        if (res.username) setUsername(res.username);
+      }
+
       setPassword('');
       setOtpChallengeId(null);
+      setOtpSent(false);
       setOtpCode('');
       setOtpNewPassword('');
       setOtpConfirmPassword('');
       setContactHeadNotice(null);
+      setResendCooldown(0);
       setMode('signin');
       setOtpResetNotice('Password updated via email OTP. Sign in with your new password.');
       showSuccess('Password reset complete.');
@@ -146,7 +204,9 @@ export function SignInScreen() {
     setContactHeadNotice(null);
     if (next === 'signin') {
       setOtpChallengeId(null);
+      setOtpSent(false);
       setOtpCode('');
+      setResendCooldown(0);
     }
   };
 
@@ -307,9 +367,9 @@ export function SignInScreen() {
                     Reset password
                   </h1>
                   <p className="text-sm font-semibold text-[var(--mh-muted)]">
-                    {otpChallengeId
-                      ? 'Verify with the 6-digit OTP code sent to your registered email.'
-                      : 'Enter your username to continue.'}
+                    {otpSent || otpChallengeId
+                      ? 'Enter the 6-digit OTP code sent from noreply@mwalimuhubkenya.co.ke.'
+                      : 'Enter your registered email address for a 6-digit OTP, or your school username.'}
                   </p>
                 </div>
 
@@ -327,7 +387,7 @@ export function SignInScreen() {
                         onClick={() => setContactHeadNotice(null)}
                         className="btn-tonal !min-h-[46px] !px-4 text-xs"
                       >
-                        Try another username
+                        Try another account
                       </button>
                       <button
                         type="button"
@@ -338,25 +398,81 @@ export function SignInScreen() {
                       </button>
                     </div>
                   </div>
-                ) : !otpChallengeId ? (
+                ) : !otpSent && !otpChallengeId ? (
                   <form onSubmit={handleUnifiedForgotDetect} className="space-y-4" noValidate>
-                    <div className="space-y-1.5">
-                      <label htmlFor="reset-username" className="mh-label block">
-                        Username or Admin recovery email
-                      </label>
-                      <input
-                        id="reset-username"
-                        type="text"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="e.g. wanjiku.m or headteacher"
-                        className="w-full"
-                      />
+                    <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[var(--mh-bg)] p-1 border border-[var(--mh-line)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpFlow('supabase_email');
+                          setFormError(null);
+                        }}
+                        className={`min-h-[40px] rounded-[10px] px-2.5 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                          otpFlow === 'supabase_email'
+                            ? 'bg-[var(--mh-surface-solid)] text-[var(--mh-primary)] shadow-sm'
+                            : 'text-[var(--mh-muted)]'
+                        }`}
+                      >
+                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Email OTP</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpFlow('username');
+                          setFormError(null);
+                        }}
+                        className={`min-h-[40px] rounded-[10px] px-2.5 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                          otpFlow === 'username'
+                            ? 'bg-[var(--mh-surface-solid)] text-[var(--mh-primary)] shadow-sm'
+                            : 'text-[var(--mh-muted)]'
+                        }`}
+                      >
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>School username</span>
+                      </button>
                     </div>
+
+                    {otpFlow === 'supabase_email' ? (
+                      <div className="space-y-1.5">
+                        <label htmlFor="reset-email" className="mh-label block">
+                          Account email address
+                        </label>
+                        <input
+                          id="reset-email"
+                          type="email"
+                          autoComplete="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          value={otpEmail}
+                          onChange={(e) => setOtpEmail(e.target.value)}
+                          placeholder="e.g. name@school.ac.ke"
+                          className="w-full"
+                        />
+                        <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                          Verification codes are sent from noreply@mwalimuhubkenya.co.ke via Supabase Auth.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <label htmlFor="reset-username" className="mh-label block">
+                          Username or recovery email
+                        </label>
+                        <input
+                          id="reset-username"
+                          type="text"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          placeholder="e.g. wanjiku.m or headteacher"
+                          className="w-full"
+                        />
+                      </div>
+                    )}
 
                     {formError && (
                       <p role="alert" className="text-sm text-[var(--mh-be)] font-bold">
@@ -367,8 +483,8 @@ export function SignInScreen() {
                     <SaveButton
                       type="submit"
                       saving={submitting}
-                      idleLabel="Continue"
-                      savingLabel="Checking account..."
+                      idleLabel={otpFlow === 'supabase_email' ? 'Send 6-digit OTP' : 'Continue'}
+                      savingLabel={otpFlow === 'supabase_email' ? 'Sending OTP...' : 'Checking account...'}
                       icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
                       className="w-full"
                     />
@@ -376,14 +492,18 @@ export function SignInScreen() {
                 ) : (
                   <form onSubmit={handleVerifyOtpReset} className="space-y-3.5" noValidate>
                     <div className="rounded-[14px] bg-[var(--mh-me-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--mh-me)] flex items-center justify-between gap-2">
-                      <span>Code sent to {otpMaskedEmail}</span>
+                      <div className="min-w-0">
+                        <p className="truncate">Code requested for {otpMaskedEmail}</p>
+                        <p className="text-[10px] opacity-80">Sender: noreply@mwalimuhubkenya.co.ke</p>
+                      </div>
                       <button
                         type="button"
-                        disabled={submitting}
+                        disabled={submitting || resendCooldown > 0}
                         onClick={() => void handleUnifiedForgotDetect()}
-                        className="underline font-extrabold shrink-0"
+                        className="underline font-extrabold shrink-0 inline-flex items-center gap-1 disabled:opacity-60"
                       >
-                        Resend
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>{resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'}</span>
                       </button>
                     </div>
 
@@ -395,6 +515,7 @@ export function SignInScreen() {
                         id="signin-otp-code"
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
                         maxLength={6}
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -459,12 +580,14 @@ export function SignInScreen() {
                         disabled={submitting}
                         onClick={() => {
                           setOtpChallengeId(null);
+                          setOtpSent(false);
                           setOtpCode('');
                           setFormError(null);
+                          setResendCooldown(0);
                         }}
                         className="btn-tonal !min-h-[48px] !px-4 text-xs"
                       >
-                        Change username
+                        Change account
                       </button>
                       <SaveButton
                         type="submit"

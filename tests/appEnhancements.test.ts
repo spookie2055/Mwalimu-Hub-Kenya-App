@@ -136,3 +136,25 @@ test('School theme presets, custom hex colors, and main app icon resolver produc
     'https://example.com/my-icon.png'
   );
 });
+
+test('Cloudflare static build has public Supabase key, no-cache entry headers, and .workers.dev support', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { isSafeApkUrl } = await import('../src/lib/appVersion');
+  const { SUPABASE_ANON_KEY, isSupabaseConfigured } = await import('../src/lib/supabase');
+
+  assert.equal(isSupabaseConfigured, true);
+  assert.ok(SUPABASE_ANON_KEY.startsWith('sb_publishable_') || SUPABASE_ANON_KEY.startsWith('eyJ'));
+  assert.equal(SUPABASE_ANON_KEY.includes('sb_secret_'), false);
+
+  assert.equal(
+    isSafeApkUrl('https://mwalimu-hub-kenya-app.hart.workers.dev/mwalimu-hub.apk'),
+    'https://mwalimu-hub-kenya-app.hart.workers.dev/mwalimu-hub.apk'
+  );
+
+  const headersText = fs.readFileSync(path.resolve(process.cwd(), 'public/_headers'), 'utf8');
+  assert.match(headersText, /\/index\.html[\s\S]*no-cache, no-store, must-revalidate/);
+  assert.match(headersText, /\/sw\.js[\s\S]*no-cache, no-store, must-revalidate/);
+  assert.match(headersText, /\/version\.json[\s\S]*no-cache, no-store, must-revalidate/);
+  assert.match(headersText, /\/assets\/\*[\s\S]*immutable/);
+});

@@ -161,7 +161,7 @@ export function LearnMoreScreen() {
                   Support Centre
                 </p>
                 <p className="text-[11px] font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
-                  Message Platform Admin
+                  Help, Customer Service &amp; Complaints
                 </p>
               </div>
             </GlassCard>

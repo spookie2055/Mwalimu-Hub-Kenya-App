@@ -74,6 +74,81 @@
       "feature": "",
       "label": "",
       "ts": 1797593749700
+    },
+    {
+      "id": "ua_mxt2miax_qfv0",
+      "sessionId": "ses_mxsqxriv_oeigru",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797603355689
+    },
+    {
+      "id": "ua_mxt2nsmj_55we",
+      "sessionId": "ses_mxsqxriv_oeigru",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797603415723
+    },
+    {
+      "id": "ua_mxt39hp4_c4l6",
+      "sessionId": "ses_mxsqxriv_oeigru",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797604427992
+    },
+    {
+      "id": "ua_mxt3as0p_o5gc",
+      "sessionId": "ses_mxsqxriv_oeigru",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797604488025
+    },
+    {
+      "id": "ua_mxt3c2a8_sv6c",
+      "sessionId": "ses_mxsqxriv_oeigru",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797604547984
     }
   ],
   "users": {
@@ -86,10 +161,10 @@
       "schoolId": "platform",
       "loginCount": 0,
       "lastLoginAt": 0,
-      "lastSeenAt": 1797593749700,
-      "totalEvents": 5,
+      "lastSeenAt": 1797604547984,
+      "totalEvents": 10,
       "dailyVisits": {
-        "2026-12-18": 5
+        "2026-12-18": 10
       },
       "screenCounts": {
         "/": 1,

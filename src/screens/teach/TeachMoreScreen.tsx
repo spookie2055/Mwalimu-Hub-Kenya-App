@@ -16,6 +16,7 @@ import {
   HelpCircle,
   LifeBuoy,
   LogOut,
+  Mail,
   Megaphone,
   MessageCircle,
   Settings,
@@ -202,6 +203,13 @@ export function TeachMoreScreen() {
             icon: Users,
             tone: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-300',
           },
+          {
+            to: '/teach/email-admin',
+            label: 'Email management',
+            subtitle: 'Aliases, SMTP & delivery queue',
+            icon: Mail,
+            tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300',
+          },
         ]
       : []),
     ...(academicControl
@@ -246,7 +254,7 @@ export function TeachMoreScreen() {
     {
       to: '/teach/support',
       label: 'Support Centre',
-      subtitle: 'Message Platform Admin',
+      subtitle: 'Help, Customer Service & Complaints',
       icon: LifeBuoy,
       tone: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-300',
     },

@@ -21,6 +21,10 @@ import { useTheme, type ThemePreference } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { useDocs } from '../hooks/useDocs';
 import { callEdgeFunction } from '../lib/api';
+import {
+  getMyNotificationPreferences,
+  saveMyNotificationPreferences,
+} from '../lib/emailService';
 import { resizeImageUnderLimit } from '../lib/imageResize';
 import { sendPasswordResetOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
@@ -47,11 +51,21 @@ function getInitials(name: string): string {
 }
 
 export function AccountSettingsView() {
-  const { profile, updatePassword, refreshProfile, signOut } = useAuth();
+  const { profile, activeSchoolId, updatePassword, refreshProfile, signOut } = useAuth();
   const { theme, preference, setPreference } = useTheme();
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
   const { showError, showSuccess } = useToast();
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
+
+  // Email notification preferences (`notification_preferences` RLS table)
+  const [notifPrefs, setNotifPrefs] = useState({
+    email_results: true,
+    email_announcements: true,
+    email_support: true,
+    email_surveys: true,
+  });
+  const [loadingNotifPrefs, setLoadingNotifPrefs] = useState(false);
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
 
   // Profile fields
   const [name, setName] = useState('');
@@ -114,7 +128,45 @@ export function AccountSettingsView() {
       const secondQ = (raw.recovery_questions[1] as Record<string, unknown>)?.q;
       if (typeof secondQ === 'string' && secondQ.trim()) setQuestion2(secondQ);
     }
+
+    let cancelled = false;
+    setLoadingNotifPrefs(true);
+    void getMyNotificationPreferences()
+      .then((prefs) => {
+        if (!cancelled && prefs) {
+          setNotifPrefs({
+            email_results: prefs.email_results,
+            email_announcements: prefs.email_announcements,
+            email_support: prefs.email_support,
+            email_surveys: prefs.email_surveys,
+          });
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback to defaults when row does not exist yet
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingNotifPrefs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [profile]);
+
+  const handleSaveNotifPrefs = async () => {
+    setSavingNotifPrefs(true);
+    try {
+      await saveMyNotificationPreferences({
+        school_id: activeSchoolId || profile?.school_id || null,
+        ...notifPrefs,
+      });
+      showSuccess('Email notification preferences saved.');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSavingNotifPrefs(false);
+    }
+  };
 
   if (!profile) return null;
 
@@ -838,6 +890,79 @@ export function AccountSettingsView() {
 
       {/* Personal Theme Colors & Main App Icon */}
       <BrandCustomizerSection mode="personal" />
+
+      {/* Email Notification Preferences (notification_preferences RLS) */}
+      <GlassCard as="section" padding="md" className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+            <h3 className="text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              Email notification preferences
+            </h3>
+          </div>
+          {loadingNotifPrefs && (
+            <span className="text-xs font-semibold text-[var(--mh-muted)]">Syncing...</span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {[
+            {
+              key: 'email_results' as const,
+              title: 'Results & report cards',
+              desc: 'Notifications from schools@mwalimuhubkenya.co.ke',
+            },
+            {
+              key: 'email_announcements' as const,
+              title: 'School announcements',
+              desc: 'Term updates and important school notices',
+            },
+            {
+              key: 'email_support' as const,
+              title: 'Support & ticket updates',
+              desc: 'Replies and status alerts from supportdesk@mwalimuhubkenya.co.ke',
+            },
+            {
+              key: 'email_surveys' as const,
+              title: 'Feedback surveys',
+              desc: 'Optional satisfaction requests from feedback@mwalimuhubkenya.co.ke',
+            },
+          ].map((item) => (
+            <label
+              key={item.key}
+              className="min-h-[52px] rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-3 flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                  {item.title}
+                </p>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)] leading-snug">
+                  {item.desc}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifPrefs[item.key]}
+                onChange={(e) =>
+                  setNotifPrefs((prev) => ({ ...prev, [item.key]: e.target.checked }))
+                }
+                className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="flex justify-end">
+          <SaveButton
+            type="button"
+            saving={savingNotifPrefs}
+            onClick={() => void handleSaveNotifPrefs()}
+            idleLabel="Save email preferences"
+            savingLabel="Saving..."
+            className="!min-h-[44px] !px-4 text-xs"
+          />
+        </div>
+      </GlassCard>
 
       {/* Firebase Cloud Sync & Notes */}
       <FirebaseCloudSyncSection />
