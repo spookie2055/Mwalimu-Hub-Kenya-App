@@ -450,11 +450,11 @@ export function RoleRouter() {
               <Route path="help" element={<TeachHelpScreen />} />
               <Route path="career" element={<CareerGuidanceScreen />} />
               <Route path="account" element={<TeachAccountScreen />} />
+              <Route path="wallet" element={<TeachWalletScreen />} />
               {(profile.role === 'admin' || (profile.role as string) === 'head') && (
                 <>
                   <Route path="summary" element={<TeachSummaryScreen />} />
                   <Route path="insights" element={<TeachInsightsScreen />} />
-                  <Route path="wallet" element={<TeachWalletScreen />} />
                   <Route path="teachers" element={<TeachTeachersScreen />} />
                   <Route path="activity" element={<TeachActivityLogScreen />} />
                   <Route path="settings" element={<TeachSettingsScreen />} />

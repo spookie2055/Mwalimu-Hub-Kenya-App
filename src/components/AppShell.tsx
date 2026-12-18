@@ -99,7 +99,10 @@ function getInitials(name: string): string {
   return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 
-function getPageTitle(pathname: string): string {
+function getPageTitle(pathname: string, isHead = true): string {
+  if (pathname === '/teach/wallet') {
+    return isHead ? 'School Wallet' : 'My Wallet';
+  }
   if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
   if (pathname.startsWith('/teach/schemes/')) return 'Scheme details';
   return 'Mwalimu Hub';
@@ -171,7 +174,7 @@ export function AppShell() {
     return location.pathname.startsWith(item.to);
   };
 
-  const pageTitle = getPageTitle(location.pathname);
+  const pageTitle = getPageTitle(location.pathname, isHeadTeacher(profile));
   const roleMeta =
     profile.role === 'teacher'
       ? resolveStaffCategoryAndLabel(profile, staffRolesMap).label

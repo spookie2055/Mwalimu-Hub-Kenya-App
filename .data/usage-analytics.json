@@ -1,0 +1,101 @@
+{
+  "events": [
+    {
+      "id": "ua_mxswu2g2_2dx5",
+      "sessionId": "ses_mxswu2g2_tov0x5",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "app_open",
+      "path": "/",
+      "feature": "",
+      "label": "",
+      "ts": 1797593630690
+    },
+    {
+      "id": "ua_mxswu2gj_x8ug",
+      "sessionId": "ses_mxswu2g2_tov0x5",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "page_visit",
+      "path": "/",
+      "feature": "",
+      "label": "",
+      "ts": 1797593630707
+    },
+    {
+      "id": "ua_mxswu2te_bn8e",
+      "sessionId": "ses_mxswu2g2_tov0x5",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "page_visit",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797593631170
+    },
+    {
+      "id": "ua_mxswvc12_xpr0",
+      "sessionId": "ses_mxswu2g2_tov0x5",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797593689766
+    },
+    {
+      "id": "ua_mxswwm9w_odrk",
+      "sessionId": "ses_mxswu2g2_tov0x5",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797593749700
+    }
+  ],
+  "users": {
+    "10f1b496-00a5-4cb7-bfef-29fd53a2050a": {
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "loginCount": 0,
+      "lastLoginAt": 0,
+      "lastSeenAt": 1797593749700,
+      "totalEvents": 5,
+      "dailyVisits": {
+        "2026-12-18": 5
+      },
+      "screenCounts": {
+        "/": 1,
+        "/teach": 1
+      },
+      "featureCounts": {}
+    }
+  }
+}

@@ -45,15 +45,12 @@ import { markNoticesAsRead, useReadReceiptsVersion } from '../../lib/readStateSt
 import { notifySessionExpired } from '../../lib/sessionEvents';
 import {
   estimateSmsSegments,
-  fetchSmsWalletStatus,
   normalizeKenyanPhone,
   sendBulkSms,
   type SmsAudienceGroup,
-  type SmsWalletStatus,
 } from '../../lib/smsWallet';
 import {
-  fetchWalletBalance,
-  fetchWalletTransactions,
+  fetchWalletStatusEdge,
   formatKes as formatSupabaseKes,
   type WalletTxnRecord,
 } from '../../lib/walletBackend';
@@ -262,7 +259,6 @@ export function TeachCommunicationsScreen({
   }, [loadTeachers]);
 
   // Head Teacher Supabase Wallet & Bulk SMS State
-  const [wallet, setWallet] = useState<SmsWalletStatus | null>(null);
   const [sbWalletBalanceKes, setSbWalletBalanceKes] = useState<number | null>(null);
   const [sbWalletTxns, setSbWalletTxns] = useState<WalletTxnRecord[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
@@ -270,27 +266,17 @@ export function TeachCommunicationsScreen({
 
   const loadWallet = useCallback(async () => {
     if (!activeSchoolId || !headTeacher) {
-      setWallet(null);
       setSbWalletBalanceKes(null);
       setSbWalletTxns([]);
       return;
     }
     setWalletLoading(true);
     try {
-      const [balRes, txnsRes, smsRes] = await Promise.all([
-        fetchWalletBalance(activeSchoolId).catch(() => null),
-        fetchWalletTransactions(activeSchoolId, 25).catch(() => []),
-        fetchSmsWalletStatus(activeSchoolId).catch(() => null),
-      ]);
-      if (balRes && (balRes.hasRow || !isPlatformAdmin || !smsRes)) {
-        setSbWalletBalanceKes(balRes.balanceKes);
-      } else if (smsRes) {
-        setSbWalletBalanceKes(smsRes.balanceKes);
-      } else {
-        setSbWalletBalanceKes(0);
-      }
-      setSbWalletTxns(txnsRes);
-      if (smsRes) setWallet(smsRes);
+      const status = await fetchWalletStatusEdge(
+        isPlatformAdmin && activeSchoolId ? { school: activeSchoolId } : undefined
+      );
+      setSbWalletBalanceKes(status.balance);
+      setSbWalletTxns(status.recentTopups.length > 0 ? status.recentTopups : status.transactions);
       setWalletError(null);
     } catch (err) {
       setWalletError(formatServerError(err));
@@ -450,7 +436,7 @@ export function TeachCommunicationsScreen({
       ? teacherPool.missingCount
       : allPool.missingCount;
 
-  const unitCostKes = wallet?.unitCostKes ?? 1;
+  const unitCostKes = 1;
   const walletBalanceKes = sbWalletBalanceKes ?? 0;
   const smsSegments = useMemo(() => estimateSmsSegments(smsMessage), [smsMessage]);
   const estimatedSmsCostKes =

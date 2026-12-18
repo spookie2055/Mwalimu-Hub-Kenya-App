@@ -5,15 +5,16 @@ import {
   Clock,
   LifeBuoy,
   Loader2,
+  LogIn,
   Receipt,
+  RefreshCw,
   Smartphone,
   XCircle,
 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { getActiveSchoolId } from '../../lib/docs';
-import { verifyMpesaTopUp } from '../../lib/smsWallet';
+import { isHeadTeacher } from '../../lib/teachHelpers';
 import {
   MISMATCH_SUPPORT_MESSAGE,
   POLL_TIMEOUT_PENDING_MESSAGE,
@@ -21,9 +22,7 @@ import {
   WALLET_MAX_AMOUNT_KES,
   WALLET_MIN_AMOUNT_KES,
   WALLET_POLL_TIMEOUT_MS,
-  fetchServerWalletFallback,
-  fetchWalletBalance,
-  fetchWalletTxnById,
+  fetchWalletStatusWithResult,
   formatKes,
   formatWalletFailureReason,
   invokeWalletTopup,
@@ -31,6 +30,7 @@ import {
   normalizeWalletPhone,
   pollWalletTxnUntilSettled,
   validateTopUpAmount,
+  type FormattedWalletError,
   type WalletTxnRecord,
   type WalletTxnStatus,
 } from '../../lib/walletBackend';
@@ -59,7 +59,7 @@ export function getWalletStatusUi(status: WalletTxnStatus): {
     case 'cancelled':
       return { label: 'Cancelled', tone: 'ae' };
     case 'timed_out':
-      return { label: 'Timed out', tone: 'ae' };
+      return { label: 'Timeout', tone: 'ae' };
     case 'mismatch':
       return { label: 'Mismatch', tone: 'be' };
     case 'failed':
@@ -86,28 +86,37 @@ export function MpesaTopUpSheet({
   onWalletUpdated,
   onPendingStarted,
 }: MpesaTopUpSheetProps) {
-  const { activeSchoolId, activeSchool, schools, isPlatformAdmin, profile } = useAuth();
+  const {
+    activeSchoolId,
+    activeSchool,
+    schools,
+    isPlatformAdmin,
+    profile,
+    setSelectedSchoolId,
+    signOut,
+  } = useAuth();
   const effectiveSchoolId =
     schoolId ||
     activeSchoolId ||
     activeSchool?.id ||
     profile?.school_id ||
-    getActiveSchoolId() ||
     (schools.length === 1 ? schools[0].id : null) ||
     null;
-  const isAdmin = isPlatformAdmin || profile?.role === 'admin';
+  const isHead = isHeadTeacher(profile) || isPlatformAdmin;
+  const platformSchoolArg = isPlatformAdmin ? effectiveSchoolId : null;
   const { showError, showSuccess } = useToast();
   const navigate = useNavigate();
 
   const [amountInput, setAmountInput] = useState('500');
   const [phoneInput, setPhoneInput] = useState('');
-  const [refInput, setRefInput] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<FormattedWalletError | null>(null);
+  const [statusError, setStatusError] = useState<FormattedWalletError | null>(null);
 
   const [phase, setPhase] = useState<ModalPhase>('form');
   const [activeTxn, setActiveTxn] = useState<WalletTxnRecord | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [freshBalanceKes, setFreshBalanceKes] = useState<number | null>(null);
+  const [manualChecking, setManualChecking] = useState(false);
 
   const pollAbortRef = useRef<AbortController | null>(null);
 
@@ -124,10 +133,12 @@ export function MpesaTopUpSheet({
         setAmountInput(String(Math.min(WALLET_MAX_AMOUNT_KES, Math.round(initialAmountKes))));
       }
       setFormError(null);
+      setStatusError(null);
       setPhase('form');
       setActiveTxn(null);
       setElapsedMs(0);
       setFreshBalanceKes(null);
+      setManualChecking(false);
     } else {
       stopPolling();
     }
@@ -140,7 +151,9 @@ export function MpesaTopUpSheet({
     const trimmed = phoneInput.trim();
     if (!trimmed) return null;
     const check = normalizeWalletPhone(trimmed);
-    return check.ok ? { valid: true as const, masked: maskKenyanPhone(check.phone) } : { valid: false as const, message: check.message };
+    return check.ok
+      ? { valid: true as const, masked: maskKenyanPhone(check.phone) }
+      : { valid: false as const, message: check.message };
   }, [phoneInput]);
 
   const remainingSeconds = Math.max(
@@ -148,116 +161,32 @@ export function MpesaTopUpSheet({
     Math.ceil((WALLET_POLL_TIMEOUT_MS - elapsedMs) / 1000)
   );
 
-  const beginPolling = async (txn: WalletTxnRecord) => {
+  const handleSignInRedirect = async () => {
     stopPolling();
-    const controller = new AbortController();
-    pollAbortRef.current = controller;
-    setPhase('waiting');
-    setActiveTxn(txn);
-    setElapsedMs(0);
+    await signOut().catch(() => {});
+    onClose();
+    navigate('/login');
+  };
 
-    const pollKey = txn.id || txn.checkoutRequestId || '';
-    if (!pollKey) {
-      setPhase('poll_timeout_pending');
-      return;
-    }
-
-    const verifiedServerBalanceRef = { value: null as number | null };
-    const pollFetchTxn = async (txnId: string): Promise<WalletTxnRecord | null> => {
-      try {
-        const sbRow = await fetchWalletTxnById(txnId, txn.checkoutRequestId);
-        if (sbRow) return sbRow;
-      } catch {
-        // Fall through for Platform Admin cross-school verification
-      }
-      if (
-        effectiveSchoolId &&
-        !(typeof window !== 'undefined' && window.location?.hostname === 'app.mwalimuhub.hub')
-      ) {
-        if (txn.checkoutRequestId) {
-          try {
-            const verified = await verifyMpesaTopUp(txn.checkoutRequestId, effectiveSchoolId);
-            if (verified.status === 'completed') {
-              verifiedServerBalanceRef.value = verified.balanceKes;
-              setFreshBalanceKes(verified.balanceKes);
-              return { ...txn, status: 'success', rawStatus: 'completed' };
-            }
-            if (verified.status === 'failed') {
-              return {
-                ...txn,
-                status: 'failed',
-                rawStatus: 'failed',
-                failureReason: verified.message,
-              };
-            }
-          } catch {
-            // Continue polling
-          }
-        }
-        if (isAdmin) {
-          const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-          const match = srv?.txns.find((item) => item.id === txnId);
-          if (match) return match;
-        }
-      }
-      return null;
-    };
-
-    const result = await pollWalletTxnUntilSettled({
-      txnId: pollKey,
-      signal: controller.signal,
-      fetchTxn: pollFetchTxn,
-      onTick: (latestTxn, elapsed) => {
-        setElapsedMs(elapsed);
-        if (latestTxn) {
-          setActiveTxn(latestTxn);
-        }
-      },
-    });
-
-    if (controller.signal.aborted || result.outcome === 'aborted') {
-      return;
-    }
-
-    if (result.outcome === 'timed_out_pending') {
-      if (result.txn) setActiveTxn(result.txn);
-      setPhase('poll_timeout_pending');
-      await onWalletUpdated?.();
-      return;
-    }
-
-    const finalTxn = result.txn;
+  const applyTerminalTxn = async (finalTxn: WalletTxnRecord, balanceFromSnapshot?: number | null) => {
     setActiveTxn(finalTxn);
 
     if (finalTxn.status === 'success') {
-      if (verifiedServerBalanceRef.value !== null) {
-        setFreshBalanceKes(verifiedServerBalanceRef.value);
+      if (typeof balanceFromSnapshot === 'number' && Number.isFinite(balanceFromSnapshot)) {
+        setFreshBalanceKes(balanceFromSnapshot);
       } else {
-        // Read fresh balance directly from `wallet_balances` view (or server fallback)
-        try {
-          const balance = await fetchWalletBalance(effectiveSchoolId);
-          if (balance.hasRow) {
-            setFreshBalanceKes(balance.balanceKes);
-          } else if (effectiveSchoolId) {
-            const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-            setFreshBalanceKes(srv ? srv.balance.balanceKes : balance.balanceKes);
-          } else {
-            setFreshBalanceKes(balance.balanceKes);
-          }
-        } catch {
-          if (effectiveSchoolId) {
-            const srv = await fetchServerWalletFallback(effectiveSchoolId).catch(() => null);
-            setFreshBalanceKes(srv ? srv.balance.balanceKes : null);
-          } else {
-            setFreshBalanceKes(null);
-          }
+        const statusRes = await fetchWalletStatusWithResult({
+          ...(platformSchoolArg ? { school: platformSchoolArg } : {}),
+          isPlatformAdmin,
+        });
+        if (statusRes.ok) {
+          setFreshBalanceKes(statusRes.statusData.balance);
         }
       }
       setPhase('success');
+      const addedText = `${formatKes(finalTxn.amountKes)} added`;
       showSuccess(
-        finalTxn.receipt
-          ? `Wallet topped up (${formatKes(finalTxn.amountKes)}) · Receipt ${finalTxn.receipt}`
-          : `Wallet topped up (${formatKes(finalTxn.amountKes)})`
+        finalTxn.receipt ? `${addedText} · Receipt ${finalTxn.receipt}` : addedText
       );
       await onWalletUpdated?.();
       return;
@@ -275,55 +204,168 @@ export function MpesaTopUpSheet({
     await onWalletUpdated?.();
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const beginPolling = async (txn: WalletTxnRecord, schoolOverride?: string | null) => {
+    stopPolling();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+    setPhase('waiting');
+    setActiveTxn(txn);
+    setElapsedMs(0);
+    setStatusError(null);
+
+    const txnId = txn.id;
+    if (!txnId) {
+      setPhase('poll_timeout_pending');
+      return;
+    }
+
+    const result = await pollWalletTxnUntilSettled({
+      txnId,
+      school: schoolOverride !== undefined ? schoolOverride : platformSchoolArg,
+      isPlatformAdmin,
+      signal: controller.signal,
+      onTick: (latestTxn, elapsed) => {
+        setElapsedMs(elapsed);
+        if (latestTxn) {
+          setActiveTxn(latestTxn);
+        }
+      },
+    });
+
+    if (controller.signal.aborted || result.outcome === 'aborted') {
+      return;
+    }
+
+    if (result.outcome === 'auth_error') {
+      setPhase('form');
+      setFormError(result.formatted);
+      return;
+    }
+
+    if (result.outcome === 'timed_out_pending') {
+      if (result.txn) setActiveTxn(result.txn);
+      setPhase('poll_timeout_pending');
+      await onWalletUpdated?.();
+      return;
+    }
+
+    await applyTerminalTxn(result.txn, result.snapshot?.balance ?? null);
+  };
+
+  const handleManualCheckStatus = async () => {
+    const txnId = activeTxn?.id;
+    if (!txnId || manualChecking) return;
+    setManualChecking(true);
+    setStatusError(null);
+    try {
+      const result = await fetchWalletStatusWithResult({
+        txn: txnId,
+        ...(platformSchoolArg ? { school: platformSchoolArg } : {}),
+        isPlatformAdmin,
+      });
+
+      if (!result.ok) {
+        setStatusError(result.formatted);
+        showError(result.formatted.message);
+        return;
+      }
+
+      const statusRes = result.statusData;
+      setFreshBalanceKes(statusRes.balance);
+      const matched =
+        statusRes.transactions.find((t) => t.id === txnId) ||
+        statusRes.recentTopups.find((t) => t.id === txnId) ||
+        null;
+
+      if (matched && matched.status !== 'pending') {
+        await applyTerminalTxn(matched, statusRes.balance);
+        return;
+      }
+
+      if (statusRes.checked === 'success') {
+        const synthesized: WalletTxnRecord = {
+          ...(matched ?? activeTxn),
+          status: 'success',
+          rawStatus: 'success',
+        };
+        await applyTerminalTxn(synthesized, statusRes.balance);
+        return;
+      }
+
+      if (statusRes.checked === 'failed') {
+        const synthesized: WalletTxnRecord = {
+          ...(matched ?? activeTxn),
+          status: 'failed',
+          rawStatus: 'failed',
+        };
+        await applyTerminalTxn(synthesized, statusRes.balance);
+        return;
+      }
+
+      if (matched) {
+        setActiveTxn(matched);
+      }
+      await onWalletUpdated?.();
+    } finally {
+      setManualChecking(false);
+    }
+  };
+
+  const submitTopup = async (schoolOverride?: string | null) => {
     setFormError(null);
 
     const amountCheck = validateTopUpAmount(amountInput);
     if (!amountCheck.ok) {
-      setFormError(amountCheck.message);
+      setFormError({
+        message: amountCheck.message,
+        requiresSignIn: false,
+        requiresSchoolPicker: false,
+        isNetworkError: false,
+        status: 400,
+        code: 'bad_amount',
+      });
       return;
     }
 
     const phoneCheck = normalizeWalletPhone(phoneInput);
     if (!phoneCheck.ok) {
-      setFormError(phoneCheck.message);
+      setFormError({
+        message: phoneCheck.message,
+        requiresSignIn: false,
+        requiresSchoolPicker: false,
+        isNetworkError: false,
+        status: 400,
+        code: 'bad_phone',
+      });
       return;
     }
 
-    if (isAdmin && !effectiveSchoolId) {
-      setFormError('Select a school first before topping up its wallet.');
-      return;
-    }
+    const chosenSchool =
+      schoolOverride !== undefined ? schoolOverride : platformSchoolArg;
 
     setPhase('submitting');
     const res = await invokeWalletTopup({
       amount: amountCheck.amount,
       phone: phoneCheck.phone,
-      ref: refInput.trim() || undefined,
-      schoolId: effectiveSchoolId,
-      isAdmin,
+      ...(isPlatformAdmin && chosenSchool ? { school: chosenSchool } : {}),
+      isPlatformAdmin,
     });
 
     if (!res.ok) {
       setPhase('form');
-      setFormError(res.message);
+      setFormError(res.formatted);
       showError(res.message);
       return;
     }
 
     onPendingStarted?.(res.txn);
     await onWalletUpdated?.();
-    if (res.txn.status !== 'pending') {
-      setActiveTxn(res.txn);
-      if (res.txn.status === 'cancelled') setPhase('cancelled');
-      else if (res.txn.status === 'timed_out') setPhase('timed_out');
-      else if (res.txn.status === 'mismatch') setPhase('mismatch');
-      else if (res.txn.status === 'failed') setPhase('failed');
-      else await beginPolling(res.txn);
-      return;
-    }
-    await beginPolling(res.txn);
+    await beginPolling(res.txn, chosenSchool);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitTopup();
   };
 
   const handleSafeClose = () => {
@@ -335,14 +377,18 @@ export function MpesaTopUpSheet({
     stopPolling();
     setPhase('form');
     setFormError(null);
+    setStatusError(null);
     setActiveTxn(null);
     setElapsedMs(0);
     setFreshBalanceKes(null);
+    setManualChecking(false);
   };
 
-  const sheetSubtitle = activeSchool?.name
-    ? `Safaricom STK Push · ${activeSchool.name} · KSh 1 to KSh 250,000`
-    : 'Safaricom STK Push · KSh 1 to KSh 250,000';
+  const sheetSubtitle = isHead
+    ? activeSchool?.name
+      ? `M-Pesa STK Push · ${activeSchool.name} · KES 1 to KES 250,000`
+      : 'School Wallet · M-Pesa STK Push · KES 1 to KES 250,000'
+    : 'My Wallet · M-Pesa STK Push · KES 1 to KES 250,000';
 
   return (
     <Sheet
@@ -356,17 +402,63 @@ export function MpesaTopUpSheet({
           {formError && (
             <div
               role="alert"
-              className="rounded-[16px] bg-[var(--mh-be-bg)] border border-[var(--mh-be)]/25 px-3.5 py-3 text-xs font-bold text-[var(--mh-be)] flex items-start gap-2"
+              className="rounded-[16px] bg-[var(--mh-be-bg)] border border-[var(--mh-be)]/25 px-3.5 py-3 space-y-2.5"
             >
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{formError}</span>
+              <div className="flex items-start gap-2 text-xs font-bold text-[var(--mh-be)]">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p>{formError.message}</p>
+                  {formError.supportCodeLine && (
+                    <p className="text-[11px] font-semibold text-[var(--mh-muted)] num">
+                      {formError.supportCodeLine}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {formError.requiresSignIn && (
+                <button
+                  type="button"
+                  onClick={() => void handleSignInRedirect()}
+                  className="btn-primary !min-h-[40px] !px-4 text-xs inline-flex items-center gap-1.5"
+                >
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign in</span>
+                </button>
+              )}
+
+              {formError.requiresSchoolPicker && isPlatformAdmin && (
+                <div className="space-y-1.5">
+                  <label htmlFor="topup-school-picker" className="mh-label block">
+                    Choose school
+                  </label>
+                  <select
+                    id="topup-school-picker"
+                    value={effectiveSchoolId ?? ''}
+                    onChange={(e) => {
+                      const uuid = e.target.value;
+                      if (!uuid) return;
+                      setSelectedSchoolId(uuid);
+                      void submitTopup(uuid);
+                    }}
+                    className="w-full !min-h-[42px] !text-xs"
+                  >
+                    <option value="">Select a school...</option>
+                    {schools.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name || s.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
           {/* Amount Presets & Input */}
           <div className="space-y-2">
             <label htmlFor="wallet-topup-amount" className="mh-label block">
-              Amount (Whole KSh · 1 to 250,000)
+              Amount (Whole KES · 1 to 250,000)
             </label>
             <div className="grid grid-cols-5 gap-1.5">
               {QUICK_AMOUNTS.map((preset) => {
@@ -426,7 +518,7 @@ export function MpesaTopUpSheet({
                 setPhoneInput(e.target.value);
                 if (formError) setFormError(null);
               }}
-              placeholder="0712 345 678, 0112 345 678, or +254712345678"
+              placeholder="0712345678 or 254712345678"
               className="w-full num"
             />
             {phonePreview && (
@@ -436,27 +528,10 @@ export function MpesaTopUpSheet({
                 }`}
               >
                 {phonePreview.valid
-                  ? `Valid Kenyan number · Displayed as ${phonePreview.masked}`
+                  ? `Valid Kenyan number · Shown in lists as ${phonePreview.masked}`
                   : phonePreview.message}
               </p>
             )}
-          </div>
-
-          {/* Optional Short Reference */}
-          <div className="space-y-1.5">
-            <label htmlFor="wallet-topup-ref" className="mh-label block">
-              Reference (optional)
-            </label>
-            <input
-              id="wallet-topup-ref"
-              type="text"
-              maxLength={32}
-              disabled={phase === 'submitting'}
-              value={refInput}
-              onChange={(e) => setRefInput(e.target.value)}
-              placeholder="e.g. Term3-SMS"
-              className="w-full"
-            />
           </div>
 
           <div className="grid grid-cols-[auto_1fr] gap-2.5 pt-2">
@@ -472,7 +547,7 @@ export function MpesaTopUpSheet({
               type="submit"
               saving={phase === 'submitting'}
               idleLabel="Send M-Pesa prompt"
-              savingLabel="Sending STK push..."
+              savingLabel="Sending prompt..."
               className="w-full"
             />
           </div>
@@ -533,7 +608,7 @@ export function MpesaTopUpSheet({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                      Still pending confirmation
+                      Waiting for M-Pesa confirmation
                     </h3>
                     <Pill tone="ae">Pending</Pill>
                   </div>
@@ -544,9 +619,41 @@ export function MpesaTopUpSheet({
               </div>
               {activeTxn && (
                 <p className="text-[11px] font-bold text-[var(--mh-muted)] num">
-                  {formatKes(activeTxn.amountKes)} · {activeTxn.phoneMasked} · Kept in pending list
+                  {formatKes(activeTxn.amountKes)} · {activeTxn.phoneMasked}
                 </p>
               )}
+              {statusError && (
+                <div className="rounded-[12px] bg-[var(--mh-be-bg)] px-3 py-2 text-xs font-bold text-[var(--mh-be)] space-y-1.5">
+                  <p>{statusError.message}</p>
+                  {statusError.supportCodeLine && (
+                    <p className="text-[11px] font-semibold text-[var(--mh-muted)] num">
+                      {statusError.supportCodeLine}
+                    </p>
+                  )}
+                  {statusError.requiresSignIn && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignInRedirect()}
+                      className="btn-primary !min-h-[36px] !px-3 text-xs inline-flex items-center gap-1"
+                    >
+                      <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sign in</span>
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={manualChecking || !activeTxn?.id}
+                onClick={() => void handleManualCheckStatus()}
+                className="btn-tonal w-full !min-h-[44px] !text-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${manualChecking ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{manualChecking ? 'Checking status...' : 'Check status'}</span>
+              </button>
             </div>
           )}
 
@@ -559,12 +666,12 @@ export function MpesaTopUpSheet({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-ee)]">
-                      Top-up confirmed
+                      {formatKes(activeTxn.amountKes)} added
                     </h3>
                     <Pill tone="ee">Success</Pill>
                   </div>
                   <p className="text-xs sm:text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                    {formatKes(activeTxn.amountKes)} credited to your school wallet.
+                    Confirmed in your {isHead ? 'school wallet' : 'personal wallet'}.
                   </p>
                 </div>
               </div>
@@ -580,7 +687,7 @@ export function MpesaTopUpSheet({
                 </div>
                 <div>
                   <span className="text-[10.5px] font-bold uppercase text-[var(--mh-muted)] block">
-                    New Balance
+                    Wallet Balance
                   </span>
                   <span className="font-extrabold num text-[var(--mh-ee)]">
                     {freshBalanceKes !== null ? formatKes(freshBalanceKes) : 'Updated'}
@@ -601,7 +708,8 @@ export function MpesaTopUpSheet({
                     Payment cancelled
                   </h3>
                   <p className="text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
-                    The M-Pesa prompt was cancelled on the phone. No money was added to the wallet.
+                    {activeTxn?.resultDesc ||
+                      'The M-Pesa prompt was cancelled on the phone. No money was added.'}
                   </p>
                 </div>
               </div>
@@ -619,7 +727,8 @@ export function MpesaTopUpSheet({
                     M-Pesa prompt timed out
                   </h3>
                   <p className="text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
-                    Your PIN was not entered before Safaricom closed the prompt. You can send a new prompt below.
+                    {activeTxn?.resultDesc ||
+                      'Your PIN was not entered before the prompt timed out. You can try again below.'}
                   </p>
                 </div>
               </div>
@@ -637,7 +746,7 @@ export function MpesaTopUpSheet({
                     Payment failed
                   </h3>
                   <p className="text-xs font-semibold text-[var(--mh-text)] leading-relaxed">
-                    {formatWalletFailureReason(activeTxn?.failureReason)}
+                    {formatWalletFailureReason(activeTxn?.resultDesc ?? activeTxn?.failureReason)}
                   </p>
                 </div>
               </div>
@@ -658,7 +767,7 @@ export function MpesaTopUpSheet({
                     <Pill tone="be">Action needed</Pill>
                   </div>
                   <p className="text-xs font-semibold text-[var(--mh-text)] leading-relaxed">
-                    {MISMATCH_SUPPORT_MESSAGE}
+                    {activeTxn?.resultDesc || MISMATCH_SUPPORT_MESSAGE}
                   </p>
                   {activeTxn?.receipt && (
                     <p className="text-xs font-extrabold num text-[var(--mh-navy)] dark:text-[var(--mh-text)] pt-1">

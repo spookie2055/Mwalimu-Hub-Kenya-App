@@ -29,9 +29,8 @@ import { saveDoc } from '../../lib/docs';
 import { formatServerError } from '../../lib/errors';
 import { isHeadTeacher } from '../../lib/teachHelpers';
 import {
-  fetchServerWalletFallback,
-  fetchWalletBalance,
   fetchWalletLedger,
+  fetchWalletStatusEdge,
   type WalletBalanceSummary,
   type WalletLedgerRecord,
 } from '../../lib/walletBackend';
@@ -134,30 +133,21 @@ export function TeachInsightsScreen() {
     setLoadingWallet(true);
     setWalletError(null);
     try {
-      const [balRes, ledgerRes] = await Promise.all([
-        fetchWalletBalance(activeSchoolId),
-        fetchWalletLedger(activeSchoolId, 250),
+      const [statusRes, ledgerRes] = await Promise.all([
+        fetchWalletStatusEdge(
+          isPlatformAdmin && activeSchoolId ? { school: activeSchoolId } : undefined
+        ),
+        fetchWalletLedger(activeSchoolId, 250).catch(() => []),
       ]);
-      if (isPlatformAdmin && activeSchoolId && !balRes.hasRow && ledgerRes.length === 0) {
-        const srv = await fetchServerWalletFallback(activeSchoolId).catch(() => null);
-        if (srv) {
-          setWalletBalance(srv.balance);
-          setWalletLedger(srv.ledger);
-          return;
-        }
-      }
-      setWalletBalance(balRes);
+      setWalletBalance({
+        schoolId: activeSchoolId ?? null,
+        balanceKes: statusRes.balance,
+        currency: statusRes.currency,
+        updatedAt: null,
+        hasRow: true,
+      });
       setWalletLedger(ledgerRes);
     } catch (err) {
-      if (isPlatformAdmin && activeSchoolId) {
-        const srv = await fetchServerWalletFallback(activeSchoolId).catch(() => null);
-        if (srv) {
-          setWalletBalance(srv.balance);
-          setWalletLedger(srv.ledger);
-          setWalletError(null);
-          return;
-        }
-      }
       setWalletError(formatServerError(err));
     } finally {
       setLoadingWallet(false);

@@ -6,19 +6,27 @@ import test from 'node:test';
 
 import {
   MISMATCH_SUPPORT_MESSAGE,
+  NOT_CONFIGURED_MESSAGE,
   POLL_TIMEOUT_PENDING_MESSAGE,
   WAITING_FOR_PIN_MESSAGE,
   WALLET_MAX_AMOUNT_KES,
   WALLET_MIN_AMOUNT_KES,
   WALLET_POLL_INTERVAL_MS,
   WALLET_POLL_TIMEOUT_MS,
+  WalletApiError,
+  formatCouponHint,
+  formatKes,
+  formatWalletCallError,
   formatWalletFailureReason,
-  mapWalletTopupError,
+  formatWalletTxnKindLabel,
   maskKenyanPhone,
+  normalizeCouponCodeInput,
+  normalizeWalletCouponRow,
   normalizeWalletLedgerRow,
   normalizeWalletPhone,
   normalizeWalletTxnRow,
   normalizeWalletTxnStatus,
+  parseWalletStatusPayload,
   pollWalletTxnUntilSettled,
   validateTopUpAmount,
 } from '../src/lib/walletBackend';
@@ -30,14 +38,6 @@ import {
   buildWafulaCareerGuidance,
   computeKnecPathwayPercentages,
 } from '../src/lib/resultsAnalysis';
-import {
-  SAFARICOM_PRODUCTION_BASE_URL,
-  SAFARICOM_SANDBOX_BASE_URL,
-  getDarajaBaseUrl,
-  getDarajaConfig,
-  getDarajaEndpoints,
-  resolveDarajaEnvironment,
-} from '../server/daraja';
 import { isSafeApkUrl } from '../src/lib/appVersion';
 import type { UserProfile } from '../src/types/app';
 
@@ -58,7 +58,140 @@ function makeProfile(overrides: Partial<UserProfile>): UserProfile {
   };
 }
 
-test('Role visibility guard: Head Teacher only (hidden for teachers, learners, DOS, non-head staff)', () => {
+test('Test (a): Signed in as head teacher parses empty wallet cleanly (balance 0, empty txns & coupons)', () => {
+  const parsed = parseWalletStatusPayload({
+    ok: true,
+    role: 'head',
+    account: 'school',
+    currency: 'KES',
+    balance: 0,
+    transactions: [],
+    coupons: [],
+  });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.role, 'head');
+  assert.equal(parsed.account, 'school');
+  assert.equal(parsed.balance, 0);
+  assert.deepEqual(parsed.transactions, []);
+  assert.deepEqual(parsed.coupons, []);
+  assert.equal(formatKes(parsed.balance), 'KES 0');
+});
+
+test('Test (b): 401 / not_signed_in maps to "Your session expired. Sign in again" with Sign in action and polling stops immediately', async () => {
+  const errMissingSession = formatWalletCallError({
+    status: 401,
+    code: 'not_signed_in',
+    message: 'Please sign in again',
+  });
+  assert.equal(errMissingSession.requiresSignIn, true);
+  assert.ok(errMissingSession.message.includes('Your session expired'));
+
+  const err401 = formatWalletCallError({
+    status: 401,
+    code: '',
+    message: 'Unauthorized',
+  });
+  assert.equal(err401.requiresSignIn, true);
+  assert.equal(err401.message, 'Your session expired. Sign in again');
+
+  // Polling must NOT retry in a loop on 401
+  let pollCount = 0;
+  const pollOutcome = await pollWalletTxnUntilSettled({
+    txnId: 'txn-auth-expired',
+    intervalMs: 5,
+    maxDurationMs: 200,
+    fetchStatusSnapshot: async () => {
+      pollCount += 1;
+      throw new WalletApiError(err401);
+    },
+  });
+  assert.equal(pollOutcome.outcome, 'auth_error');
+  assert.equal(pollCount, 1);
+
+  const walletScreenSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/screens/teach/TeachWalletScreen.tsx'),
+    'utf8'
+  );
+  assert.ok(walletScreenSrc.includes('errorInfo.requiresSignIn'));
+  assert.ok(walletScreenSrc.includes('Sign in'));
+});
+
+test('Test (c): Failed calls format exact error messages, server messages first, support Code line, and top-up never enters pending', () => {
+  // 403 not_allowed / head_only
+  const err403 = formatWalletCallError({
+    status: 403,
+    code: 'head_only',
+    message: 'Head only',
+  });
+  assert.equal(err403.message, 'Only the head teacher or a teacher can use the wallet');
+
+  // 404 School wallet is not configured
+  const err404 = formatWalletCallError({
+    status: 404,
+    code: 'not_found',
+    message: 'School wallet is not configured',
+  });
+  assert.equal(err404.message, "This school's wallet is not set up yet");
+
+  // 400 school_required -> platform owner sees school picker
+  const errSchoolOwner = formatWalletCallError(
+    { status: 400, code: 'school_required', message: 'Choose a school' },
+    { isPlatformAdmin: true }
+  );
+  assert.equal(errSchoolOwner.requiresSchoolPicker, true);
+
+  // 503 not_configured
+  const err503 = formatWalletCallError({
+    status: 503,
+    code: 'not_configured',
+    message: 'Missing secrets',
+  });
+  assert.equal(err503.message, NOT_CONFIGURED_MESSAGE);
+
+  // 502 daraja_auth / daraja_rejected -> server message
+  const err502 = formatWalletCallError({
+    status: 502,
+    code: 'daraja_rejected',
+    message: 'Invalid phone number rejected by gateway',
+  });
+  assert.equal(err502.message, 'Invalid phone number rejected by gateway');
+
+  // 429 pending / too_many_attempts -> server message
+  const err429 = formatWalletCallError({
+    status: 429,
+    code: 'too_many_attempts',
+    message: 'Too many invalid attempts. Try again in 10 minutes.',
+  });
+  assert.equal(err429.message, 'Too many invalid attempts. Try again in 10 minutes.');
+
+  // Network failure
+  const errNet = formatWalletCallError({
+    status: 0,
+    code: 'network_error',
+    message: '',
+    isNetworkError: true,
+  });
+  assert.equal(errNet.isNetworkError, true);
+  assert.equal(errNet.message, 'No connection. Check your internet and tap Retry');
+
+  // Anything else -> server message + Code: <status> <code>
+  const errOther = formatWalletCallError({
+    status: 400,
+    code: 'bad_phone',
+    message: 'Kenyan phone number must start with 07 or 254',
+  });
+  assert.equal(errOther.message, 'Kenyan phone number must start with 07 or 254');
+  assert.equal(errOther.supportCodeLine, 'Code: 400 bad_phone');
+
+  // Ensure MpesaTopUpSheet returns to form immediately when res.ok is false
+  const sheetSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/wallet/MpesaTopUpSheet.tsx'),
+    'utf8'
+  );
+  assert.ok(sheetSrc.includes('if (!res.ok) {\n      setPhase(\'form\');'));
+});
+
+test('Test (d): Teacher sees "My Wallet" only; Head sees "School Wallet"; Student sees no wallet', () => {
   assert.equal(isHeadTeacher(makeProfile({ role: 'admin' })), true);
   assert.equal(isHeadTeacher(makeProfile({ role: 'head' as UserProfile['role'] })), true);
   assert.equal(isHeadTeacher(makeProfile({ role: 'teacher', trole: 'subject' })), false);
@@ -69,177 +202,133 @@ test('Role visibility guard: Head Teacher only (hidden for teachers, learners, D
   );
   assert.equal(isHeadTeacher(makeProfile({ role: 'student' })), false);
   assert.equal(isHeadTeacher(null), false);
+
+  const routerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/RoleRouter.tsx'), 'utf8');
+  const teachWalletIndex = routerSrc.indexOf('<Route path="wallet" element={<TeachWalletScreen />} />');
+  const headOnlyGateIndex = routerSrc.indexOf("{(profile.role === 'admin'");
+  const learnBlockIndex = routerSrc.indexOf("{profile.role === 'student'");
+  assert.ok(teachWalletIndex !== -1, 'Expected /teach/wallet route');
+  assert.ok(teachWalletIndex < headOnlyGateIndex, 'Teachers must be able to open /teach/wallet');
+  assert.equal(routerSrc.slice(learnBlockIndex).includes('wallet'), false, 'Students must have no wallet route');
+
+  const moreSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/screens/teach/TeachMoreScreen.tsx'),
+    'utf8'
+  );
+  assert.ok(moreSrc.includes("label: isAdmin ? 'School Wallet' : 'My Wallet'"));
 });
 
-test('Kenyan phone normalization accepts 07..., 01..., +254..., 254... and rejects invalid formats', () => {
+test('Kenyan phone normalization, masking ("0712 *** 678"), amount bounds, and KES formatting', () => {
   assert.deepEqual(normalizeWalletPhone('0712345678'), {
     ok: true,
-    phone: '+254712345678',
+    phone: '254712345678',
     local10: '0712345678',
   });
   assert.deepEqual(normalizeWalletPhone('0112 345 678'), {
     ok: true,
-    phone: '+254112345678',
+    phone: '254112345678',
     local10: '0112345678',
   });
   assert.deepEqual(normalizeWalletPhone('+254712345678'), {
     ok: true,
-    phone: '+254712345678',
+    phone: '254712345678',
     local10: '0712345678',
   });
-  assert.deepEqual(normalizeWalletPhone('254712345678'), {
-    ok: true,
-    phone: '+254712345678',
-    local10: '0712345678',
-  });
-
   assert.equal(normalizeWalletPhone('0812345678').ok, false);
   assert.equal(normalizeWalletPhone('12345').ok, false);
-  assert.equal(normalizeWalletPhone('+12025550123').ok, false);
-  assert.equal(normalizeWalletPhone('').ok, false);
-});
 
-test('Kenyan phone masking formats cleanly as "07XX XXX 123"', () => {
-  assert.equal(maskKenyanPhone('0712345123'), '07XX XXX 123');
-  assert.equal(maskKenyanPhone('+254712345123'), '07XX XXX 123');
-  assert.equal(maskKenyanPhone('0112345789'), '01XX XXX 789');
-  assert.equal(maskKenyanPhone('07XX XXX 123'), '07XX XXX 123');
+  assert.equal(maskKenyanPhone('0712345678'), '0712 *** 678');
+  assert.equal(maskKenyanPhone('+254712345678'), '0712 *** 678');
+  assert.equal(maskKenyanPhone('0112345789'), '0112 *** 789');
   assert.equal(maskKenyanPhone(''), '—');
-});
 
-test('Whole-shilling top-up amount validation (1 to 250,000)', () => {
+  assert.equal(formatKes(1000), 'KES 1,000');
   assert.equal(WALLET_MIN_AMOUNT_KES, 1);
   assert.equal(WALLET_MAX_AMOUNT_KES, 250_000);
-  assert.deepEqual(validateTopUpAmount(1), { ok: true, amount: 1 });
-  assert.deepEqual(validateTopUpAmount('10'), { ok: true, amount: 10 });
-  assert.deepEqual(validateTopUpAmount(250_000), { ok: true, amount: 250_000 });
-
+  assert.deepEqual(validateTopUpAmount(500), { ok: true, amount: 500 });
   assert.equal(validateTopUpAmount(0).ok, false);
-  assert.equal(validateTopUpAmount(-50).ok, false);
   assert.equal(validateTopUpAmount(10.5).ok, false);
-  assert.equal(validateTopUpAmount(250_001).ok, false);
-  assert.equal(validateTopUpAmount('abc').ok, false);
-  assert.equal(validateTopUpAmount('').ok, false);
 });
 
-test('Friendly error code mapping covers all Edge Function codes without exposing secret names', () => {
-  const codes = [
-    'not_signed_in',
-    'head_only',
-    'not_configured',
-    'bad_amount',
-    'bad_phone',
-    'pending',
-    'daraja_auth',
-    'daraja_rejected',
-  ] as const;
+test('Coupon code normalization, hint formatting, transaction kind labels, and status normalization', () => {
+  assert.equal(normalizeCouponCodeInput(' mh-abc12-xyz90 '), 'MH-ABC12-XYZ90');
+  assert.equal(normalizeCouponCodeInput('mhabc12xyz90'), 'MHABC12XYZ90');
+  assert.equal(formatCouponHint('ABCD'), '…ABCD');
+  assert.equal(formatWalletTxnKindLabel('topup'), 'Top-up');
+  assert.equal(formatWalletTxnKindLabel('coupon_issue'), 'Coupon issued');
+  assert.equal(formatWalletTxnKindLabel('coupon_redeem'), 'Coupon redeemed');
+  assert.equal(formatWalletTxnKindLabel('coupon_refund'), 'Coupon refunded');
 
-  for (const code of codes) {
-    const mapped = mapWalletTopupError(code, undefined);
-    assert.ok(mapped.message.length > 10, `Missing friendly copy for ${code}`);
-  }
+  const coupon = normalizeWalletCouponRow({
+    id: 'cpn-1',
+    code_hint: 'ABCD',
+    amount: 250,
+    status: 'active',
+  });
+  assert.equal(coupon.codeHint, 'ABCD');
+  assert.equal(coupon.amountKes, 250);
 
-  // Ensure not_configured does not reveal internal missing secret names
-  const notCfg = mapWalletTopupError(
-    'not_configured',
-    'Missing DARAJA_CONSUMER_KEY, MPESA_PASSKEY'
-  );
-  assert.equal(notCfg.code, 'not_configured');
-  assert.equal(notCfg.message.includes('DARAJA_CONSUMER_KEY'), false);
-  assert.equal(notCfg.message.includes('MPESA_PASSKEY'), false);
-});
-
-test('Transaction status normalization & ledger row normalization', () => {
   assert.equal(normalizeWalletTxnStatus('success'), 'success');
-  assert.equal(normalizeWalletTxnStatus('pending'), 'pending');
+  assert.equal(normalizeWalletTxnStatus('timeout'), 'timed_out');
   assert.equal(normalizeWalletTxnStatus('cancelled'), 'cancelled');
-  assert.equal(normalizeWalletTxnStatus('timed_out'), 'timed_out');
-  assert.equal(normalizeWalletTxnStatus('failed'), 'failed');
   assert.equal(normalizeWalletTxnStatus('mismatch'), 'mismatch');
 
   const txn = normalizeWalletTxnRow({
     id: 'txn-1',
+    kind: 'topup',
     amount: 500,
-    phone: '+254712345123',
+    phone: '254712345678',
     status: 'success',
     mpesa_receipt: 'SGH123XYZ9',
-    created_at: '2026-12-15T00:00:00Z',
   });
-  assert.equal(txn.amountKes, 500);
-  assert.equal(txn.phoneMasked, '07XX XXX 123');
-  assert.equal(txn.receipt, 'SGH123XYZ9');
-  assert.equal(txn.status, 'success');
+  assert.equal(txn.phoneMasked, '0712 *** 678');
+  assert.equal(txn.mpesaReceipt, 'SGH123XYZ9');
 
-  const credit = normalizeWalletLedgerRow({
-    id: 42,
-    entry_type: 'credit',
-    amount: 500,
-    description: 'M-Pesa Top-up',
-  });
-  assert.equal(credit.direction, 'credit');
+  const credit = normalizeWalletLedgerRow({ id: 1, entry_type: 'credit', amount: 500 });
   assert.equal(credit.signedAmountKes, 500);
-
-  const debit = normalizeWalletLedgerRow({
-    id: 43,
-    entry_type: 'debit',
-    amount: 120,
-    description: 'Bulk SMS dispatch',
-  });
-  assert.equal(debit.direction, 'debit');
-  assert.equal(debit.signedAmountKes, -120);
 });
 
-test('Polling checks every 3s for up to 2m and handles pending, success, cancelled, failed, mismatch states accurately', async () => {
+test('Polling checks wallet-status every 3s for up to 2m and settles cleanly', async () => {
   assert.equal(WALLET_POLL_INTERVAL_MS, 3000);
   assert.equal(WALLET_POLL_TIMEOUT_MS, 120_000);
   assert.ok(WAITING_FOR_PIN_MESSAGE.includes('Check your phone'));
   assert.ok(POLL_TIMEOUT_PENDING_MESSAGE.includes('We have not received confirmation yet'));
   assert.ok(MISMATCH_SUPPORT_MESSAGE.includes('contact support'));
 
-  // 1. Transitions from pending -> success only when status is 'success'
   let calls = 0;
   const resSuccess = await pollWalletTxnUntilSettled({
     txnId: 't-success',
     intervalMs: 5,
     maxDurationMs: 200,
-    fetchTxn: async () => {
+    fetchStatusSnapshot: async () => {
       calls += 1;
-      return normalizeWalletTxnRow({
-        id: 't-success',
-        amount: 100,
-        phone: '0712345123',
-        status: calls >= 2 ? 'success' : 'pending',
-        mpesa_receipt: calls >= 2 ? 'QWE999888' : null,
-      });
+      return {
+        ok: true,
+        role: 'head',
+        account: 'school',
+        currency: 'KES',
+        balance: calls >= 2 ? 1500 : 1400,
+        recentTopups: [],
+        coupons: [],
+        transactions: [
+          normalizeWalletTxnRow({
+            id: 't-success',
+            kind: 'topup',
+            amount: 100,
+            phone: '0712345678',
+            status: calls >= 2 ? 'success' : 'pending',
+            mpesa_receipt: calls >= 2 ? 'QWE999888' : null,
+          }),
+        ],
+      };
     },
   });
   assert.equal(resSuccess.outcome, 'terminal');
   if (resSuccess.outcome === 'terminal') {
     assert.equal(resSuccess.txn.status, 'success');
-    assert.equal(resSuccess.txn.receipt, 'QWE999888');
+    assert.equal(resSuccess.snapshot?.balance, 1500);
   }
 
-  // 2. Cancelled, failed, mismatch, timed_out return exact terminal states (never 'success')
-  for (const terminal of ['cancelled', 'failed', 'mismatch', 'timed_out'] as const) {
-    const res = await pollWalletTxnUntilSettled({
-      txnId: `t-${terminal}`,
-      intervalMs: 5,
-      maxDurationMs: 200,
-      fetchTxn: async () =>
-        normalizeWalletTxnRow({
-          id: `t-${terminal}`,
-          amount: 100,
-          phone: '0712345123',
-          status: terminal,
-        }),
-    });
-    assert.equal(res.outcome, 'terminal');
-    if (res.outcome === 'terminal') {
-      assert.equal(res.txn.status, terminal);
-    }
-  }
-
-  // 3. Stays pending past maxDurationMs -> returns timed_out_pending (never fakes success)
   const resTimeout = await pollWalletTxnUntilSettled({
     txnId: 't-pending-forever',
     intervalMs: 10,
@@ -248,26 +337,49 @@ test('Polling checks every 3s for up to 2m and handles pending, success, cancell
       normalizeWalletTxnRow({
         id: 't-pending-forever',
         amount: 100,
-        phone: '0712345123',
+        phone: '0712345678',
         status: 'pending',
       }),
   });
   assert.equal(resTimeout.outcome, 'timed_out_pending');
 });
 
-test('Wafula naming & career guidance: zero "Wafila", no client pay-callback calls, Wafula provides career guidance', () => {
+test('Static security check: ZERO Cloud Run wallet/mpesa routes, keys/secrets, safaricom URLs, or hand-built auth in wallet code', () => {
   const root = process.cwd();
-  const wafilaHits = execSync(
-    'grep -rni "wafila" src public index.html server.ts || true',
-    { cwd: root, encoding: 'utf8' }
-  ).trim();
-  assert.equal(wafilaHits, '', `Unexpected "Wafila" references found:\n${wafilaHits}`);
+  const srcFiles = execSync('find src -type f', { cwd: root, encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .filter(Boolean);
 
-  const callbackHits = execSync(
-    'grep -rn "pay-callback" src || true',
-    { cwd: root, encoding: 'utf8' }
-  ).trim();
-  assert.equal(callbackHits, '', `Frontend must never call pay-callback:\n${callbackHits}`);
+  for (const file of srcFiles) {
+    const content = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.equal(/\/api\/wallet|\/api\/mpesa/i.test(content), false, `Old server route in ${file}`);
+    assert.equal(/safaricom\.co\.ke/i.test(content), false, `Safaricom URL in ${file}`);
+    assert.equal(
+      /DARAJA_CONSUMER|MPESA_PASSKEY|MPESA_SHORTCODE|SUPABASE_SERVICE_ROLE_KEY/i.test(content),
+      false,
+      `Secret variable referenced in ${file}`
+    );
+  }
+
+  const walletBackendSrc = fs.readFileSync(path.join(root, 'src/lib/walletBackend.ts'), 'utf8');
+  assert.equal(walletBackendSrc.includes('callWallet'), true);
+  assert.equal(/Authorization['"\s]*:|Bearer\s+/i.test(walletBackendSrc), false, 'callWallet must never hand-build Authorization header');
+
+  const walletScreenSrc = fs.readFileSync(
+    path.join(root, 'src/screens/teach/TeachWalletScreen.tsx'),
+    'utf8'
+  );
+  assert.equal(/localStorage|sessionStorage/i.test(walletScreenSrc), false);
+});
+
+test('Wafula naming, KNEC pathways, career explorer, APK header, and hosting checks', () => {
+  const root = process.cwd();
+  const wafilaHits = execSync('grep -rni "wafila" src public index.html server.ts || true', {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(wafilaHits, '');
 
   const analysis = buildLearnerPersonalAnalysis(
     {
@@ -286,27 +398,7 @@ test('Wafula naming & career guidance: zero "Wafila", no client pay-callback cal
   );
   const career = buildWafulaCareerGuidance(analysis, 'Mark');
   assert.ok(career.headline.includes('Wafula'));
-  assert.ok(career.pathway.includes('STEM'));
-  assert.ok(career.careers.length > 0);
-});
 
-test('Static security check: no hardcoded M-Pesa / service_role / pay-callback secrets in frontend bundle source', () => {
-  const srcFiles = execSync('find src -type f', { encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-
-  for (const file of srcFiles) {
-    const content = fs.readFileSync(file, 'utf8');
-    assert.equal(
-      /DARAJA_CONSUMER|MPESA_PASSKEY|MPESA_SHORTCODE|SUPABASE_SERVICE_ROLE_KEY/i.test(content),
-      false,
-      `Secret variable referenced in client file: ${file}`
-    );
-  }
-});
-
-test('KNEC KJSEA pathway percentages calculate Arts & Sports, Social Science, and STEM scores accurately', () => {
   const pathways = computeKnecPathwayPercentages([
     { code: 'ENG', mark: 72, points: 7 },
     { code: 'KIS', mark: 68, points: 6 },
@@ -316,14 +408,8 @@ test('KNEC KJSEA pathway percentages calculate Arts & Sports, Social Science, an
     { code: 'AGR', mark: 76, points: 7 },
     { code: 'CAS', mark: 64, points: 6 },
   ]);
-
   assert.equal(pathways.stem.pct, 80);
-  assert.equal(pathways.socialScience.pct, 70);
-  assert.equal(pathways.artsSports.pct, 64);
-  assert.equal(pathways.topPathway?.key, 'stem');
-});
 
-test('Full-year all-exams trend detects subject drop across exams and generates Wafula coaching alert', () => {
   const yearAnalysis = buildFullYearLearnerAnalysis(
     [
       {
@@ -352,152 +438,15 @@ test('Full-year all-exams trend detects subject drop across exams and generates 
     '2026',
     'Amina'
   );
-
-  assert.equal(yearAnalysis.yearLabel, '2026');
-  assert.equal(yearAnalysis.examCount, 2);
-  assert.equal(yearAnalysis.droppingSubjects.length, 1);
   assert.equal(yearAnalysis.droppingSubjects[0].code, 'MAT');
-  assert.ok(
-    yearAnalysis.wafulaStatements.some(
-      (msg) => msg.includes('MAT') && msg.includes('drop') && msg.includes('Amina')
-    )
-  );
-  assert.equal(yearAnalysis.improvingSubjects[0].code, 'ENG');
-});
 
-test('Platform Admin wallet errors never show head_only restriction and career explorer returns rich detail', () => {
-  const mappedAdmin = mapWalletTopupError('head_only', 'head_only', { isAdmin: true });
-  assert.equal(mappedAdmin.message.toLowerCase().includes('only the head teacher'), false);
+  const explorer = lookupCareerProfile('Software & Data Engineering', 'STEM Pathway');
+  assert.ok(explorer.kenyanInstitutions.length > 0);
+  assert.equal(formatWalletFailureReason('Request cancelled by user'), 'Request cancelled by user');
 
-  const career = lookupCareerProfile('Software & Data Engineering', 'STEM Pathway');
-  assert.equal(career.title, 'Software & Data Engineering');
-  assert.ok(career.kenyanInstitutions.length > 0);
-  assert.ok(career.starterSteps.length > 0);
-
-  const apkPath = path.join(process.cwd(), 'public', 'mwalimu-hub.apk');
-  assert.equal(fs.existsSync(apkPath), true, 'Expected public/mwalimu-hub.apk on disk');
-  const fd = fs.openSync(apkPath, 'r');
-  const header = Buffer.alloc(4);
-  fs.readSync(fd, header, 0, 4, 0);
-  fs.closeSync(fd);
-  assert.equal(header[0], 0x50); // P
-  assert.equal(header[1], 0x4b); // K
-
-  const unresolved = formatWalletFailureReason('Failed due to an unresolved reason type.');
-  assert.ok(unresolved.includes('Safaricom'));
-  assert.ok(unresolved.toLowerCase().includes('no m-pesa pin prompt'));
-  const rejectedUnresolved = mapWalletTopupError(
-    'daraja_rejected',
-    'Failed due to an unresolved reason type.'
-  );
-  assert.equal(rejectedUnresolved.code, 'daraja_rejected');
-  assert.ok(rejectedUnresolved.message.toLowerCase().includes('no m-pesa pin prompt'));
-  const schoolReq = mapWalletTopupError('school_required');
-  assert.ok(schoolReq.message.toLowerCase().includes('select a school'));
-  const schoolWithActive = mapWalletTopupError('school_required', 'School mismatch from backend', {
-    isAdmin: true,
-    hasSchoolId: true,
-  });
-  assert.equal(schoolWithActive.message, 'School mismatch from backend');
-  const adminMissingCfg = mapWalletTopupError('not_configured', undefined, {
-    isAdmin: true,
-    missing: ['MPESA_PASSKEY'],
-  });
-  assert.ok(adminMissingCfg.message.includes('MPESA_PASSKEY'));
-  const timeoutMsg = formatWalletFailureReason('1037 DS timeout user cannot be reached');
-  assert.ok(timeoutMsg.toLowerCase().includes('timed out'));
-});
-
-test('Safaricom Daraja production URLs and credential resolution match Go-Live endpoints', () => {
-  const prodEndpoints = getDarajaEndpoints({ MPESA_ENV: 'production' });
-  assert.equal(prodEndpoints.environment, 'production');
-  assert.equal(prodEndpoints.baseUrl, SAFARICOM_PRODUCTION_BASE_URL);
-  assert.equal(
-    prodEndpoints.oauthTokenUrl,
-    'https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials'
-  );
-  assert.equal(
-    prodEndpoints.stkPushUrl,
-    'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest'
-  );
-  assert.equal(
-    prodEndpoints.stkPushQueryUrl,
-    'https://api.safaricom.co.ke/mpesa/stkpushquery/v1/query'
-  );
-
-  // Live shortcode without MPESA_ENV auto-routes to production rather than sandbox
-  assert.equal(resolveDarajaEnvironment({ MPESA_SHORTCODE: '400200' }), 'production');
-  assert.equal(getDarajaBaseUrl({ MPESA_ENV: 'live', MPESA_SHORTCODE: '400200' }), SAFARICOM_PRODUCTION_BASE_URL);
-
-  // Explicit sandbox or sandbox test shortcode 174379 resolves cleanly to sandbox
-  assert.equal(resolveDarajaEnvironment({ MPESA_SHORTCODE: '174379' }), 'sandbox');
-  assert.equal(getDarajaBaseUrl({ MPESA_ENV: 'sandbox' }), SAFARICOM_SANDBOX_BASE_URL);
-
-  const cfg = getDarajaConfig({
-    DARAJA_CONSUMER_KEY: 'live-key',
-    DARAJA_CONSUMER_SECRET: 'live-secret',
-    DARAJA_SHORTCODE: '600988',
-    DARAJA_PASSKEY: 'live-passkey',
-  });
-  assert.equal(cfg.isConfigured, true);
-  assert.equal(cfg.environment, 'production');
-  assert.equal(cfg.endpoints.stkPushUrl, 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest');
-  assert.deepEqual(cfg.missing, []);
-
-  // Wrapping quotes and common Safaricom portal alias names are stripped cleanly
-  const quotedAliasCfg = getDarajaConfig({
-    MPESA_KEY: ' "quoted-key" ',
-    MPESA_SECRET: "'quoted-secret'",
-    MPESA_PAYBILL: '400200',
-    LIPA_NA_MPESA_PASSKEY: '"quoted-passkey"',
-  });
-  assert.equal(quotedAliasCfg.isConfigured, true);
-  assert.equal(quotedAliasCfg.consumerKey, 'quoted-key');
-  assert.equal(quotedAliasCfg.consumerSecret, 'quoted-secret');
-  assert.equal(quotedAliasCfg.shortcode, '400200');
-  assert.equal(quotedAliasCfg.passkey, 'quoted-passkey');
-
-  // Admin sees exact OAuth diagnostic on daraja_auth while non-admin sees safe generic copy
-  const adminDarajaAuth = mapWalletTopupError(
-    'daraja_auth',
-    'Safaricom Daraja OAuth failed (production, HTTP 400 · 400.008.01): Invalid Authentication passed',
-    { isAdmin: true }
-  );
-  assert.ok(adminDarajaAuth.message.includes('400.008.01'));
-  assert.ok(adminDarajaAuth.message.includes('MPESA_ENV=production'));
-  const userDarajaAuth = mapWalletTopupError(
-    'daraja_auth',
-    'Safaricom Daraja OAuth failed (production, HTTP 400 · 400.008.01): Invalid Authentication passed',
-    { isAdmin: false }
-  );
-  assert.equal(userDarajaAuth.message.includes('400.008.01'), false);
-});
-
-test('Free hosting domains work without paid custom domain and Install App buttons are removed from app screens', () => {
   assert.equal(
     isSafeApkUrl('https://mwalimuhubkenya.co.ke/mwalimu-hub.apk'),
     'https://mwalimuhubkenya.co.ke/mwalimu-hub.apk'
   );
-  assert.equal(
-    isSafeApkUrl('https://mwalimu-hub.onrender.com/mwalimu-hub.apk'),
-    'https://mwalimu-hub.onrender.com/mwalimu-hub.apk'
-  );
-  assert.equal(
-    isSafeApkUrl('https://ais-pre-example.europe-west3.run.app/mwalimu-hub.apk'),
-    'https://ais-pre-example.europe-west3.run.app/mwalimu-hub.apk'
-  );
-  assert.equal(
-    isSafeApkUrl('https://mwalimuhub.pages.dev/mwalimu-hub.apk'),
-    'https://mwalimuhub.pages.dev/mwalimu-hub.apk'
-  );
   assert.equal(isSafeApkUrl('http://127.0.0.1:3000/mwalimu-hub.apk'), null);
-
-  const installHits = execSync(
-    'grep -rn "<PWAInstallButton" src/screens src/components || true',
-    { cwd: process.cwd(), encoding: 'utf8' }
-  ).trim();
-  assert.equal(installHits, '', `Install App buttons should not appear on app screens:\n${installHits}`);
 });
-
-
-

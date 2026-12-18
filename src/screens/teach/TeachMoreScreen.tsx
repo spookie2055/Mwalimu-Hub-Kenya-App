@@ -140,15 +140,15 @@ export function TeachMoreScreen() {
   const academicControl = canControlAcademic(profile, settingsDoc?.body);
 
   const manageTiles: MoreTile[] = [
+    {
+      to: '/teach/wallet',
+      label: isAdmin ? 'School Wallet' : 'My Wallet',
+      subtitle: 'Balance, M-Pesa & coupons',
+      icon: Wallet,
+      tone: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300',
+    },
     ...(isAdmin
       ? [
-          {
-            to: '/teach/wallet',
-            label: 'School Wallet',
-            subtitle: 'Balance, M-Pesa & ledger',
-            icon: Wallet,
-            tone: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300',
-          },
           {
             to: '/teach/teachers',
             label: 'Teachers',

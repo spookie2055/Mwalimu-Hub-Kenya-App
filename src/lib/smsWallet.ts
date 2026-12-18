@@ -1,34 +1,6 @@
 import { SUPABASE_ANON_KEY, supabase } from './supabase';
 
 export type SmsAudienceGroup = 'parents' | 'teachers' | 'all';
-export type TopUpChannel = 'mpesa' | 'paystack';
-
-export interface SmsWalletStatus {
-  balanceKes: number;
-  unitCostKes: number;
-  currency: 'KES';
-  providerName: string;
-  africasTalkingConfigured: boolean;
-  mpesaConfigured: boolean;
-  paystackConfigured: boolean;
-  userEmail?: string;
-  transactions: Array<{
-    id: string;
-    type: 'topup' | 'sms';
-    channel?: string;
-    status: string;
-    amountKes: number;
-    description: string;
-    recipientCount?: number;
-    segments?: number;
-    audience?: SmsAudienceGroup;
-    reference?: string;
-    checkoutRequestId?: string;
-    paystackReference?: string;
-    byName?: string;
-    ts: number;
-  }>;
-}
 
 export function normalizeKenyanPhone(raw: unknown): string | null {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null;
@@ -100,13 +72,6 @@ async function apiJson<T>(
   return data as T;
 }
 
-export async function fetchSmsWalletStatus(
-  schoolId?: string | null
-): Promise<SmsWalletStatus> {
-  const qs = schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : '';
-  return apiJson<SmsWalletStatus>(`/api/wallet/status${qs}`, { schoolId });
-}
-
 export async function sendBulkSms(payload: {
   audience: SmsAudienceGroup;
   gradeLabel?: string;
@@ -125,68 +90,5 @@ export async function sendBulkSms(payload: {
     method: 'POST',
     schoolId: payload.schoolId,
     body: JSON.stringify(payload),
-  });
-}
-
-export async function initiateMpesaTopUp(payload: {
-  phone: string;
-  amountKes: number;
-  schoolId?: string | null;
-}): Promise<{
-  txId: string;
-  checkoutRequestId: string;
-  customerMessage: string;
-}> {
-  return apiJson('/api/wallet/topup/mpesa', {
-    method: 'POST',
-    schoolId: payload.schoolId,
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function verifyMpesaTopUp(
-  checkoutRequestId: string,
-  schoolId?: string | null
-): Promise<{
-  status: 'completed' | 'pending' | 'failed';
-  balanceKes: number;
-  message: string;
-}> {
-  return apiJson('/api/wallet/topup/mpesa/verify', {
-    method: 'POST',
-    schoolId,
-    body: JSON.stringify({ checkoutRequestId, schoolId }),
-  });
-}
-
-export async function createPaystackTopUp(payload: {
-  amountKes: number;
-  email?: string;
-  schoolId?: string | null;
-}): Promise<{
-  txId: string;
-  reference: string;
-  authorizationUrl: string;
-}> {
-  return apiJson('/api/wallet/topup/paystack', {
-    method: 'POST',
-    schoolId: payload.schoolId,
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function verifyPaystackTopUp(
-  reference: string,
-  schoolId?: string | null
-): Promise<{
-  status: 'completed' | 'pending' | 'failed';
-  balanceKes: number;
-  amountKes: number;
-  message?: string;
-}> {
-  return apiJson('/api/wallet/topup/paystack/verify', {
-    method: 'POST',
-    schoolId,
-    body: JSON.stringify({ reference, schoolId }),
   });
 }
