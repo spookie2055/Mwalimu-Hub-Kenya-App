@@ -58,10 +58,6 @@ VITE_SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 
 Build the static bundle with `npm run build` (output directory: `dist/`).
 
-Because Mwalimu Hub uses client-side routing (`react-router`), `public/_redirects` is included with:
+Because Mwalimu Hub uses client-side routing (`react-router`), `wrangler.jsonc` configures Cloudflare Workers Static Assets with `"not_found_handling": "single-page-application"`.
 
-```text
-/* /index.html 200
-```
-
-This ensures deep links such as `/teach/marks` or `/learn/results` serve `index.html` cleanly on static hosts (Cloudflare Pages, Netlify, Render, etc.).
+This ensures deep links such as `/teach/marks` or `/learn/results` serve `index.html` cleanly without redirect loops during `wrangler deploy`.
