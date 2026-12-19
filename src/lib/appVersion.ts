@@ -268,7 +268,8 @@ export async function fetchVersionManifest(): Promise<VersionJsonManifest | null
       headers: { Accept: 'application/json' },
       cache: 'no-store',
     });
-    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !contentType.includes('application/json')) return null;
     const data = (await res.json()) as Partial<VersionJsonManifest>;
     if (!data || typeof data.version !== 'string') return null;
     return {

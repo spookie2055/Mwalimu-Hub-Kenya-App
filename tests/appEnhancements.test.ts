@@ -157,4 +157,18 @@ test('Cloudflare static build has public Supabase key, no-cache entry headers, a
   assert.match(headersText, /\/sw\.js[\s\S]*no-cache, no-store, must-revalidate/);
   assert.match(headersText, /\/version\.json[\s\S]*no-cache, no-store, must-revalidate/);
   assert.match(headersText, /\/assets\/\*[\s\S]*immutable/);
+
+  const viteCfg = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.match(viteCfg, /navigateFallback:\s*null/);
+  assert.match(viteCfg, /handler:\s*'NetworkFirst'/);
+  assert.match(viteCfg, /\*\*\/index\.html/);
+
+  const appUpdateSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/AppUpdateContext.tsx'),
+    'utf8'
+  );
+  const unregisterIdx = appUpdateSrc.indexOf('r.unregister()');
+  const cacheDeleteIdx = appUpdateSrc.indexOf('caches.delete(');
+  assert.ok(unregisterIdx > -1, 'Service workers must be unregistered before cache deletion');
+  assert.ok(cacheDeleteIdx > unregisterIdx, 'caches.delete must run after unregister()');
 });

@@ -74,15 +74,14 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
-          // [3] Low data use: cache-first app shell & static assets; never precache version.json, APKs, or dev screenshots
+          // [3] Low data use: cache-first static assets; NetworkFirst HTML avoids Cloudflare /index.html redirects and ERR_FAILED crashes
           skipWaiting: true,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,webp,svg,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/*.apk', '**/assets/aistudio/**', '**/_headers'],
+          globPatterns: ['**/*.{js,mjs,css,ico,png,jpg,webp,svg,woff,woff2}'],
+          globIgnores: ['**/index.html', '**/version.json', '**/*.apk', '**/assets/aistudio/**', '**/_headers'],
           cleanupOutdatedCaches: true,
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /\/version\.json$/, /\.apk$/i],
+          navigateFallback: null,
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,
@@ -91,6 +90,26 @@ export default defineConfig(({ command }) => {
             {
               urlPattern: /\/version\.json$/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' &&
+                !url.pathname.startsWith('/api/') &&
+                !url.pathname.startsWith('/ws/') &&
+                !url.pathname.endsWith('/version.json') &&
+                !/\.apk$/i.test(url.pathname),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'mh-pages-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,

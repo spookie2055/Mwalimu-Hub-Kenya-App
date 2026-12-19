@@ -368,16 +368,14 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
             (manVer && compareSemver(manVer, APP_VERSION) > 0)
         );
         const freshBuildId = (manifest?.buildId || info?.buildId || '').trim();
-        const hasBundleBuildMismatch = Boolean(
-          import.meta.env.PROD &&
-            APP_BUILD_ID &&
-            APP_BUILD_ID !== 'dev' &&
-            freshBuildId &&
-            freshBuildId !== APP_BUILD_ID
+        const hasBundleBuildId = Boolean(
+          import.meta.env.PROD && APP_BUILD_ID && APP_BUILD_ID !== 'dev'
         );
         const hasServerBuildChange = Boolean(
-          hasBundleBuildMismatch ||
-            (freshBuildId && acknowledgedBuildId && freshBuildId !== acknowledgedBuildId)
+          freshBuildId &&
+            (hasBundleBuildId
+              ? freshBuildId !== APP_BUILD_ID
+              : acknowledgedBuildId && freshBuildId !== acknowledgedBuildId)
         );
         const freshSha = info?.latestCommit?.sha?.trim() || '';
         const hasCommitChange = Boolean(
@@ -433,7 +431,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!liveBuildId) return;
     const stored = readStoredBuildId();
-    if (!stored) {
+    const isAlreadyLiveBundle = Boolean(
+      import.meta.env.PROD &&
+        APP_BUILD_ID &&
+        APP_BUILD_ID !== 'dev' &&
+        liveBuildId === APP_BUILD_ID
+    );
+    if (!stored || (isAlreadyLiveBundle && stored !== liveBuildId)) {
       writeStoredBuildId(liveBuildId);
       setAcknowledgedBuildId(liveBuildId);
     }
@@ -506,16 +510,14 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const hasNewManifestVersion = Boolean(
     versionManifest?.version && compareSemver(versionManifest.version, APP_VERSION) > 0
   );
-  const hasBundleBuildMismatch = Boolean(
-    import.meta.env.PROD &&
-      APP_BUILD_ID &&
-      APP_BUILD_ID !== 'dev' &&
-      liveBuildId &&
-      liveBuildId !== APP_BUILD_ID
+  const hasBundleBuildId = Boolean(
+    import.meta.env.PROD && APP_BUILD_ID && APP_BUILD_ID !== 'dev'
   );
   const hasNewBuildId = Boolean(
-    hasBundleBuildMismatch ||
-      (liveBuildId && acknowledgedBuildId && liveBuildId !== acknowledgedBuildId)
+    liveBuildId &&
+      (hasBundleBuildId
+        ? liveBuildId !== APP_BUILD_ID
+        : acknowledgedBuildId && liveBuildId !== acknowledgedBuildId)
   );
   const hasNewGithubCommit = Boolean(
     liveCommitSha && acknowledgedCommitSha && liveCommitSha !== acknowledgedCommitSha
@@ -965,37 +967,14 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
 
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
-        await Promise.all(regs.map((r) => r.update().catch(() => {})));
-        const waitingReg = regs.find((r) => Boolean(r.waiting)) ?? swRegistrationRef.current;
-
-        if (waitingReg?.waiting) {
-          await new Promise<void>((resolve) => {
-            let settled = false;
-            const finish = () => {
-              if (!settled) {
-                settled = true;
-                navigator.serviceWorker.removeEventListener('controllerchange', finish);
-                resolve();
-              }
-            };
-            navigator.serviceWorker.addEventListener('controllerchange', finish);
-            try {
-              waitingReg.waiting?.postMessage({ type: 'SKIP_WAITING' });
-            } catch {
-              // Fall back to updateSwRef or timed reload
-            }
-            if (updateSwRef.current) {
-              void updateSwRef.current(false).catch(() => {});
-            }
-            window.setTimeout(finish, 1200);
-          });
-        } else if (updateSwRef.current && swUpdateReady) {
-          await updateSwRef.current(false).catch(() => {});
-        }
+        // Always unregister before deleting caches so an active SW never throws ERR_FAILED
+        // trying to serve a deleted precached /index.html during the reload navigation.
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+        swRegistrationRef.current = undefined;
       }
 
       if (typeof caches !== 'undefined') {
-        const names = await caches.keys();
+        const names = await caches.keys().catch(() => [] as string[]);
         await Promise.all(
           names
             .filter(
@@ -1004,9 +983,10 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                 name.includes('precache') ||
                 name.includes('vite') ||
                 name.includes('mwalimu') ||
+                name.includes('mh-pages') ||
                 name.includes('assets')
             )
-            .map((name) => caches.delete(name))
+            .map((name) => caches.delete(name).catch(() => false))
         );
       }
 
