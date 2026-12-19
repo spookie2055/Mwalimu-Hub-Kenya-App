@@ -1,5 +1,7 @@
 import 'dotenv/config';
 import { GoogleGenAI, Type } from '@google/genai';
+import { registerWafulaAssistantRoutes } from './server/wafulaAssistant.ts';
+import { registerWafulaPlatformRoutes } from './server/wafulaApi.ts';
 import compression from 'compression';
 import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
@@ -3045,6 +3047,11 @@ async function startServer() {
       uptime: Math.round(process.uptime()),
     });
   });
+
+  // Public no-login concurrent Wafula AI Research Assistant (free-tier ticketed)
+  registerWafulaAssistantRoutes(app);
+  // Authenticated role-aware Wafula AI platform endpoints & Admin Control Centre
+  registerWafulaPlatformRoutes(app);
 
   app.get('/version.json', (req: Request, res: Response) => {
     const savedApproval = readJsonStore<Partial<PlatformReleaseApprovalState>>(

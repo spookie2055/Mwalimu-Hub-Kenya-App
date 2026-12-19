@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { NavLink } from 'react-router';
-import { MASCOT_ASSETS } from '../../lib/mascotAssets';
 import { ProductLogo } from '../brand/ProductLogo';
 import { SchoolBadge } from '../brand/SchoolBadge';
 import type { NavItemConfig } from './BottomNav';
@@ -16,7 +14,8 @@ interface NavRailProps {
 }
 
 /**
- * 92px wide friendly rounded white navigation rail for tablets and wide screens (>= 600px).
+ * 88px wide friendly rounded white navigation rail for tablets and wide screens (>= 600px).
+ * Keeps the official Mwalimu Hub platform logo at the bottom; Wafula the bird lives as the AI assistant.
  */
 export function NavRail({
   items,
@@ -26,8 +25,6 @@ export function NavRail({
   schoolBadgeUrl,
   schoolInitials,
 }: NavRailProps) {
-  const [mascotFailed, setMascotFailed] = useState(false);
-
   return (
     <aside
       aria-label="Navigation rail"
@@ -80,23 +77,11 @@ export function NavRail({
       </nav>
 
       <div className="pb-4 pt-2 flex flex-col items-center gap-1.5">
-        {!mascotFailed ? (
-          <div className="h-10 w-10 rounded-[14px] overflow-hidden bg-[#eaf4ff] border border-white shadow-[0_6px_14px_-6px_rgba(30,64,145,0.20)] mh-float-slow">
-            <img
-              src={MASCOT_ASSETS.avatarWave}
-              alt="Mwalimu Hub mascot"
-              referrerPolicy="no-referrer"
-              onError={() => setMascotFailed(true)}
-              className="h-full w-full object-cover select-none"
-            />
-          </div>
-        ) : (
-          <ProductLogo
-            variant="icon"
-            className="!p-1 !rounded-[10px]"
-            imgClassName="h-5 w-5 object-contain select-none"
-          />
-        )}
+        <ProductLogo
+          variant="icon"
+          className="!p-1.5 !rounded-[12px] shadow-xs"
+          imgClassName="h-6 w-6 object-contain select-none"
+        />
         <span className="text-[10px] font-extrabold font-[var(--font-head)] text-[var(--mh-muted)] text-center leading-tight px-1">
           Mwalimu Hub
         </span>

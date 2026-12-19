@@ -32,6 +32,7 @@ import {
   isProfileOnboardingDismissed,
 } from '../lib/profileCompletion';
 import { StaffEmailPrompt } from './StaffEmailPrompt';
+import { WafulaAssistantWidget } from './WafulaAssistantWidget';
 import { WafulaTour } from './WafulaTour';
 import { WhatsNewModal } from './WhatsNewModal';
 import { ProductLogo } from './brand/ProductLogo';
@@ -51,6 +52,21 @@ const SupportCentreScreen = lazy(() =>
 const CareerGuidanceScreen = lazy(() =>
   import('../screens/CareerGuidanceScreen').then((m) => ({
     default: m.CareerGuidanceScreen,
+  }))
+);
+const WafulaLibraryScreen = lazy(() =>
+  import('../screens/WafulaLibraryScreen').then((m) => ({
+    default: m.WafulaLibraryScreen,
+  }))
+);
+const WafulaWorkspaceScreen = lazy(() =>
+  import('../screens/WafulaWorkspaceScreen').then((m) => ({
+    default: m.WafulaWorkspaceScreen,
+  }))
+);
+const WafulaAdminScreen = lazy(() =>
+  import('../screens/WafulaAdminScreen').then((m) => ({
+    default: m.WafulaAdminScreen,
   }))
 );
 
@@ -212,14 +228,14 @@ function SplashOverlay({ visible }: { visible: boolean }) {
           padding="lg"
           className="relative !rounded-[30px] !bg-white/96 px-8 py-7 flex flex-col items-center gap-3 text-center min-w-[270px] border border-white shadow-[0_20px_48px_-14px_rgba(30,64,145,0.22)]"
         >
-          <FriendlyLoader
-            label="Welcome to Mwalimu Hub"
-            subtitle="Learn · Teach · Excel"
-          />
           <ProductLogo
-            variant="icon"
-            className="!border-0 !shadow-none !p-0.5 opacity-80"
-            imgClassName="h-6 w-auto object-contain select-none"
+            variant="wide"
+            className="!border-0 !bg-transparent !shadow-none !p-0"
+            imgClassName="h-8 w-auto object-contain select-none"
+          />
+          <FriendlyLoader
+            label="Wafula is getting ready…"
+            subtitle="Your AI learning & research assistant"
           />
         </GlassCard>
       </div>
@@ -383,6 +399,8 @@ export function RoleRouter() {
             <Routes>
               <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<SignInScreen />} />
+              <Route path="/wafula" element={<WafulaLibraryScreen />} />
+              <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
               <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
               <Route path="/portal" element={<ParentResultsPortalScreen />} />
               <Route path="/results" element={<ParentResultsPortalScreen />} />
@@ -398,6 +416,7 @@ export function RoleRouter() {
             </Routes>
           </Suspense>
         )}
+        {!showSplash && <WafulaAssistantWidget />}
       </>
     );
   }
@@ -446,6 +465,8 @@ export function RoleRouter() {
         <Routes>
           <Route path="/" element={<Navigate to={homePath} replace />} />
           <Route path="/login" element={<Navigate to={homePath} replace />} />
+          <Route path="/wafula" element={<WafulaLibraryScreen />} />
+          <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
           <Route path="/change-password" element={<Navigate to={homePath} replace />} />
           <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
           <Route path="/portal" element={<ParentResultsPortalScreen />} />
@@ -477,6 +498,7 @@ export function RoleRouter() {
               <Route path="exams" element={<TeachExamsScreen />} />
               <Route path="support" element={<SupportCentreScreen />} />
               <Route path="help" element={<TeachHelpScreen />} />
+              <Route path="wafula" element={<WafulaWorkspaceScreen />} />
               <Route path="career" element={<CareerGuidanceScreen />} />
               <Route path="account" element={<TeachAccountScreen />} />
               <Route path="wallet" element={<TeachWalletScreen />} />
@@ -491,6 +513,7 @@ export function RoleRouter() {
                   <Route path="settings" element={<TeachSettingsScreen />} />
                   <Route path="data" element={<TeachDataScreen />} />
                   <Route path="audit" element={<TeachSystemAuditScreen />} />
+                  <Route path="wafula-admin" element={<WafulaAdminScreen />} />
                   <Route path="user-analytics" element={<TeachUserAnalyticsScreen />} />
                 </>
               )}
@@ -517,6 +540,7 @@ export function RoleRouter() {
               <Route path="messages" element={<LearnMessagesScreen />} />
               <Route path="support" element={<SupportCentreScreen />} />
               <Route path="guide" element={<TeachHelpScreen />} />
+              <Route path="wafula" element={<WafulaWorkspaceScreen />} />
               <Route path="career" element={<CareerGuidanceScreen />} />
               <Route path="account" element={<LearnAccountScreen />} />
               <Route
@@ -532,6 +556,7 @@ export function RoleRouter() {
           />
         </Routes>
       </Suspense>
+      <WafulaAssistantWidget />
     </>
   );
 }

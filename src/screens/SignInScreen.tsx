@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
+import { Link } from 'react-router';
+import { WafulaAvatar } from '../components/ui/WafulaAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
@@ -576,6 +578,27 @@ export function SignInScreen() {
             {PRODUCT_POWERED_BY}
           </p>
         </section>
+
+        {/* Direct no-login School Library access to Wafula AI Assistant */}
+        <Link
+          to="/wafula"
+          className="mt-4 w-full rounded-[20px] bg-white/10 hover:bg-white/16 border border-white/15 px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-all mh-bounce-tap"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <WafulaAvatar size={36} pose="wave" />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-white truncate">
+                School Library? Ask Wafula AI
+              </p>
+              <p className="text-[11px] font-semibold text-white/70 truncate">
+                Free research assistant · No login required
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full bg-white text-[#002831] px-3 py-1 text-[11px] font-extrabold">
+            Open
+          </span>
+        </Link>
       </main>
     </div>
   );

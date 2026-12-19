@@ -21,3 +21,4 @@ export { FriendlyLoader } from './FriendlyLoader';
 export { GoalRing } from './GoalRing';
 export { PaginationBar, useResponsivePageSize } from './PaginationBar';
 export { TopHero } from './TopHero';
+export { WafulaAvatar } from './WafulaAvatar';

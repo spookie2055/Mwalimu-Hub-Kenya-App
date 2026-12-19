@@ -31,7 +31,7 @@ import {
   type SchoolAnalysisResult,
   type SubjectInsightItem,
 } from '../../lib/resultsAnalysis';
-import { GlassCard, Pill, levelToPillTone } from '../ui';
+import { GlassCard, Pill, WafulaAvatar, levelToPillTone } from '../ui';
 
 function DeltaBadge({
   value,
@@ -998,10 +998,8 @@ export function LearnerPersonalAnalysisPanel({
           padding="md"
           className="space-y-2.5 border border-[var(--mh-ae)]/35 bg-[#fff9ec]/80 dark:bg-[#2a210f]/70 mh-card-smooth"
         >
-          <div className="flex items-center gap-2">
-            <span className="h-9 w-9 rounded-[12px] bg-[#0d1b5e] text-[#f6c445] inline-flex items-center justify-center shrink-0">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-            </span>
+          <div className="flex items-center gap-2.5">
+            <WafulaAvatar size={42} pose="wave" />
             <div>
               <p className="mh-label">Wafula coaching insight</p>
               <h4 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
@@ -1194,9 +1192,7 @@ export function LearnerPersonalAnalysisPanel({
       <GlassCard padding="md" className="space-y-3 border border-[var(--mh-primary)]/20">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="h-10 w-10 rounded-[14px] bg-[#0d1b5e] text-[#f6c445] inline-flex items-center justify-center shrink-0">
-              <Compass className="h-5 w-5" aria-hidden="true" />
-            </span>
+            <WafulaAvatar size={44} pose="read" />
             <div>
               <p className="mh-label">Wafula Career Guidance</p>
               <h4 className="font-[var(--font-head)] text-sm sm:text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">

@@ -32,7 +32,7 @@ export function MiniUpdateLoader() {
 
   return (
     <>
-      <div className="fixed right-3 bottom-[calc(88px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-4 min-[600px]:right-4 z-20 print:hidden pointer-events-auto">
+      <div className="fixed right-3.5 bottom-[calc(154px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[76px] min-[600px]:right-5 z-20 print:hidden pointer-events-auto">
         <button
           type="button"
           onClick={() => setSheetOpen(true)}

@@ -3,7 +3,7 @@ import { BookOpen, Compass, LifeBuoy, Play, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { triggerWafulaTourReplay } from '../../components/WafulaTour';
 import { ProductLogo } from '../../components/brand/ProductLogo';
-import { Chip, GlassCard, Pill } from '../../components/ui';
+import { Chip, GlassCard, Pill, WafulaAvatar } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { PRODUCT_POWERED_BY } from '../../lib/brand';
 import { ROLE_GUIDES, type GuideRoleId } from '../../lib/wafulaGuideData';
@@ -37,25 +37,7 @@ export function TeachHelpScreen() {
       <GlassCard as="section" padding="lg" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="h-14 w-14 rounded-full bg-gradient-to-br from-[#0029b7] to-[#e0a925] p-0.5 shrink-0 shadow-[var(--mh-shadow-sm)]">
-              <div className="h-full w-full rounded-full bg-white flex items-center justify-center overflow-hidden">
-                <svg viewBox="0 0 64 64" className="h-12 w-12" aria-hidden="true">
-                  <circle cx="32" cy="32" r="30" fill="#eef3ff" />
-                  <circle cx="32" cy="28" r="14" fill="#6b3e26" />
-                  <path d="M16 56c2-11 10-16 16-16s14 5 16 16" fill="#0029b7" />
-                  <circle cx="27" cy="27" r="2" fill="#fff" />
-                  <circle cx="37" cy="27" r="2" fill="#fff" />
-                  <path
-                    d="M27 33c2.5 2.5 7.5 2.5 10 0"
-                    stroke="#f7b733"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    fill="none"
-                  />
-                  <circle cx="48" cy="18" r="5" fill="#e0a925" />
-                </svg>
-              </div>
-            </div>
+            <WafulaAvatar size={60} pose="wave" animated />
 
             <div className="min-w-0 space-y-1">
               <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[var(--mh-primary)]">

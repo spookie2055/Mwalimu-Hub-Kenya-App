@@ -1,0 +1,1388 @@
+import {
+  Award,
+  BookOpen,
+  Bookmark,
+  Compass,
+  Copy,
+  Download,
+  FileText,
+  GraduationCap,
+  HeartHandshake,
+  Home,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Paperclip,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { useAuth } from '../../context/AuthContext';
+import { useDocs } from '../../hooks/useDocs';
+import { getSchoolBrand } from '../../lib/brand';
+import {
+  exportWafulaNotePdf,
+  loadWafulaDraft,
+  saveWafulaDraft,
+  streamWafulaChat,
+  wafulaApi,
+  type WafulaAchievement,
+  type WafulaCareerPathway,
+  type WafulaChatMessage,
+  type WafulaConversationSummary,
+  type WafulaDocumentItem,
+  type WafulaMode,
+  type WafulaOverviewResponse,
+  type WafulaSavedItem,
+} from '../../lib/wafulaApi';
+import { WAFULA_MASCOT_SPECS, type WafulaMascotState } from '../../lib/wafulaMascot';
+import { ConfirmSheet, EmptyState, GlassCard, WafulaAvatar } from '../ui';
+
+type WorkspaceTab = 'home' | 'chat' | 'tools' | 'library' | 'career';
+
+interface TeacherTemplate {
+  id: string;
+  label: string;
+  subtitle: string;
+  category: string;
+  prompt: string;
+}
+
+const TEACHER_TEMPLATES: TeacherTemplate[] = [
+  {
+    id: 'lesson_plan',
+    label: 'Lesson Plan (KICD)',
+    subtitle: '40-min CBC lesson flow',
+    category: 'lesson_plan',
+    prompt: 'Draft a 40-minute Kenyan CBC lesson plan including strand, sub-strand, specific learning outcomes, key inquiry question, learning experiences, core competencies, values, and assessment checklist. Label what I should verify against the KICD curriculum design.',
+  },
+  {
+    id: 'lesson_notes',
+    label: 'Lesson Notes',
+    subtitle: 'Clear learner-friendly notes',
+    category: 'notes',
+    prompt: 'Write concise, well-structured CBC lesson notes suitable for learners to copy, with definitions, 2 everyday Kenyan examples, and a quick recap.',
+  },
+  {
+    id: 'scheme',
+    label: 'Scheme Outline',
+    subtitle: 'Weekly CBC term outline',
+    category: 'scheme',
+    prompt: 'Prepare a 4-week Kenyan CBC scheme of work outline with Week, Strand/Sub-strand, Learning Outcomes, Key Inquiry Questions, Suggested Resources, and Assessment Methods.',
+  },
+  {
+    id: 'assessment',
+    label: 'Assessment & Exam',
+    subtitle: 'Competency questions',
+    category: 'assessment',
+    prompt: 'Create a balanced CBC competency assessment with 4 short-answer questions and 2 application questions, plus a clearly separated marking scheme.',
+  },
+  {
+    id: 'rubric',
+    label: 'Marking Rubric',
+    subtitle: 'EE / ME / AE / BE criteria',
+    category: 'rubric',
+    prompt: 'Generate a Kenyan CBC assessment rubric using Exceeding (EE), Meeting (ME), Approaching (AE), and Below Expectations (BE) descriptors.',
+  },
+  {
+    id: 'differentiation',
+    label: 'Differentiated Tasks',
+    subtitle: 'Support, core & extension',
+    category: 'general',
+    prompt: 'Suggest 3 differentiated classroom activities for the same CBC lesson: Foundational Support, Core Practice, and Extension Challenge.',
+  },
+];
+
+const LEARNER_STARTERS = [
+  { label: 'Explain step by step', prompt: 'Help me understand fractions with a Kenyan everyday example. Guide me step by step instead of giving only the answer.' },
+  { label: 'Quiz me gently', prompt: 'Give me 3 short CBC revision questions on plant photosynthesis and wait before showing full explanations.' },
+  { label: 'Research a topic', prompt: 'Help me research renewable energy in Kenya: key findings, what to verify, and follow-up questions.' },
+  { label: 'Explore careers', prompt: 'I enjoy Mathematics and helping people. Which Kenyan CBC Senior School pathways and careers fit best?' },
+];
+
+export function WafulaWorkspace() {
+  const { profile, activeSchool } = useAuth();
+  const { docs: schoolDocs } = useDocs('school');
+  const schoolBrand = useMemo(() => getSchoolBrand(schoolDocs, activeSchool), [schoolDocs, activeSchool]);
+  const isStaff = profile?.role === 'teacher' || profile?.role === 'admin';
+  const isAdmin = profile?.role === 'admin';
+  const draftScope = profile?.id ?? 'guest';
+
+  const [tab, setTab] = useState<WorkspaceTab>('home');
+  const [mascotState, setMascotState] = useState<WafulaMascotState>('greeting');
+  const [overview, setOverview] = useState<WafulaOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+  // Chat state
+  const [mode, setMode] = useState<WafulaMode>(isStaff ? 'teacher' : 'learner');
+  const [language, setLanguage] = useState<'en' | 'sw'>('en');
+  const [subject, setSubject] = useState('');
+  const [gradeLevel, setGradeLevel] = useState(profile?.cgrade ? String(profile.cgrade) : '');
+  const [composer, setComposer] = useState(() => loadWafulaDraft(draftScope));
+  const [messages, setMessages] = useState<WafulaChatMessage[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<WafulaConversationSummary[]>([]);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<WafulaConversationSummary | null>(null);
+  const [renameTarget, setRenameTarget] = useState<WafulaConversationSummary | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  // Library / Progress / Career state
+  const [savedItems, setSavedItems] = useState<WafulaSavedItem[]>([]);
+  const [documents, setDocuments] = useState<WafulaDocumentItem[]>([]);
+  const [achievements, setAchievements] = useState<WafulaAchievement[]>([]);
+  const [progressStats, setProgressStats] = useState({
+    sessionsCompleted: 0,
+    activeDays: 0,
+    researchCompleted: 0,
+    objectivesMastered: 0,
+    readingSessions: 0,
+    problemSetsSolved: 0,
+    mathSessions: 0,
+    savedTeacherResources: 0,
+  });
+  const [pathways, setPathways] = useState<WafulaCareerPathway[]>([]);
+  const [reflectionSubject, setReflectionSubject] = useState('Mathematics');
+  const [reflectionTopic, setReflectionTopic] = useState('');
+
+  const abortRef = useRef<AbortController | null>(null);
+  const submitLockRef = useRef(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 3200);
+  }, []);
+
+  // Online / offline listeners
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Persist draft locally
+  useEffect(() => {
+    saveWafulaDraft(draftScope, composer);
+  }, [draftScope, composer]);
+
+  // Initial overview fetch
+  const refreshOverview = useCallback(async () => {
+    setLoadingOverview(true);
+    try {
+      const data = await wafulaApi.getOverview();
+      setOverview(data);
+      setConversations(data.recentConversations ?? []);
+      setAchievements(data.achievements ?? []);
+    } catch {
+      // Honest offline / unreachable handling
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOverview();
+  }, [refreshOverview]);
+
+  // Load tab data lazily
+  useEffect(() => {
+    if (tab === 'chat') {
+      wafulaApi.listConversations(historyQuery).then((r) => setConversations(r.conversations)).catch(() => {});
+    } else if (tab === 'library') {
+      wafulaApi.listSaved().then((r) => setSavedItems(r.saved)).catch(() => {});
+      wafulaApi.listDocuments().then((r) => setDocuments(r.documents)).catch(() => {});
+    } else if (tab === 'tools' && !isStaff) {
+      wafulaApi.getProgress().then((r) => setProgressStats(r.summary)).catch(() => {});
+      wafulaApi.getAchievements().then((r) => setAchievements(r.achievements)).catch(() => {});
+    } else if (tab === 'career') {
+      wafulaApi.getCareerPathways().then((r) => setPathways(r.pathways)).catch(() => {});
+    }
+  }, [tab, historyQuery, isStaff]);
+
+  useEffect(() => {
+    if (tab === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages, tab]);
+
+  const stopGeneration = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSending(false);
+    submitLockRef.current = false;
+    setMascotState('idle');
+  }, []);
+
+  const handleSend = useCallback(
+    async (promptOverride?: string, modeOverride?: WafulaMode) => {
+      const text = (promptOverride ?? composer).trim();
+      if (!text || submitLockRef.current) return;
+      if (isOffline) {
+        setErrorMsg('You are offline. Your draft is saved on this device—send again once connected.');
+        setMascotState('error');
+        return;
+      }
+
+      const activeMode = modeOverride ?? mode;
+      setTab('chat');
+      setErrorMsg('');
+      setSending(true);
+      submitLockRef.current = true;
+      setMascotState(activeMode === 'research' ? 'researching' : activeMode === 'teacher' ? 'teacher_assistance' : 'thinking');
+
+      const userMsgId = `u_${Date.now()}`;
+      const assistantMsgId = `a_${Date.now() + 1}`;
+      const historyPayload = messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+
+      setMessages((prev) => [
+        ...prev,
+        { id: userMsgId, role: 'user', content: text, createdAt: new Date().toISOString() },
+        { id: assistantMsgId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
+      ]);
+      if (!promptOverride) setComposer('');
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        await streamWafulaChat(
+          {
+            message: text,
+            mode: activeMode,
+            subject,
+            gradeLevel,
+            language,
+            conversationId: activeConversationId,
+            history: historyPayload,
+            socraticHints: activeMode === 'learner',
+            attachmentText: attachment?.text,
+            attachmentName: attachment?.name,
+          },
+          {
+            onMeta: (meta) => {
+              if (meta.conversationId) setActiveConversationId(meta.conversationId);
+              if (meta.safeguarding && meta.safeguarding.level >= 2) {
+                setMascotState('encouraging');
+              }
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        sourceMode: meta.sourceMode,
+                        sourceNotice: meta.sourceNotice,
+                        citations: meta.citations,
+                        safeguarding: meta.safeguarding ?? null,
+                      }
+                    : m
+                )
+              );
+            },
+            onDelta: (chunk) => {
+              setMascotState(activeMode === 'teacher' ? 'teacher_assistance' : 'explaining');
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m))
+              );
+            },
+            onDone: (done) => {
+              if (done.conversationId) setActiveConversationId(done.conversationId);
+              setMascotState(done.mascotState ?? 'discovery');
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content: done.reply || m.content,
+                        providerKey: done.providerKey,
+                        model: done.model,
+                        sourceMode: done.sourceMode ?? m.sourceMode,
+                        sourceNotice: done.sourceNotice ?? m.sourceNotice,
+                        citations: done.citations ?? m.citations,
+                        safeguarding: done.safeguarding ?? m.safeguarding,
+                      }
+                    : m
+                )
+              );
+              setAttachment(null);
+              wafulaApi.listConversations(historyQuery).then((r) => setConversations(r.conversations)).catch(() => {});
+            },
+            onError: (err) => {
+              setErrorMsg(err.error);
+              setMascotState('error');
+              setMessages((prev) => prev.filter((m) => !(m.id === assistantMsgId && !m.content)));
+            },
+          },
+          controller.signal
+        );
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          setErrorMsg(err instanceof Error ? err.message : 'Something went wrong reaching Wafula.');
+          setMascotState('error');
+        }
+      } finally {
+        setSending(false);
+        submitLockRef.current = false;
+        abortRef.current = null;
+      }
+    },
+    [composer, isOffline, mode, messages, subject, gradeLevel, language, activeConversationId, attachment, historyQuery]
+  );
+
+  const openConversation = async (conv: WafulaConversationSummary) => {
+    setActiveConversationId(conv.id);
+    setMode(conv.mode);
+    setSubject(conv.subject || '');
+    setGradeLevel(conv.grade_level || '');
+    setTab('chat');
+    try {
+      const data = await wafulaApi.getConversation(conv.id);
+      setMessages(
+        (data.messages ?? []).map((row) => ({
+          id: String(row.id ?? Math.random()),
+          role: row.role === 'user' ? 'user' : 'assistant',
+          content: String(row.content ?? ''),
+          mascotState: (row.mascot_state as WafulaMascotState) || undefined,
+          sourceMode: typeof row.source_mode === 'string' ? row.source_mode : undefined,
+          citations: Array.isArray(row.citations) ? (row.citations as WafulaChatMessage['citations']) : undefined,
+          createdAt: String(row.created_at ?? new Date().toISOString()),
+        }))
+      );
+      setMascotState('explaining');
+    } catch {
+      showToast('Could not load conversation messages.');
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void } }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void } }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      showToast('Voice typing is not supported in this browser.');
+      return;
+    }
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      setMascotState('idle');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = language === 'sw' ? 'sw-KE' : 'en-KE';
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript ?? '';
+      if (transcript) setComposer((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onend = () => {
+      setIsListening(false);
+      setMascotState('idle');
+    };
+    rec.onerror = () => {
+      setIsListening(false);
+      setMascotState('idle');
+      showToast('Could not hear voice input. Check microphone permissions.');
+    };
+    recognitionRef.current = rec;
+    setIsListening(true);
+    setMascotState('listening');
+    rec.start();
+  };
+
+  const toggleReadAloud = (msg: WafulaChatMessage) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      showToast('Read-aloud is not available in this browser.');
+      return;
+    }
+    if (speakingMsgId === msg.id) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(msg.content.replace(/[*#`]/g, ''));
+    utter.lang = language === 'sw' ? 'sw-KE' : 'en-KE';
+    utter.onend = () => setSpeakingMsgId(null);
+    utter.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msg.id);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const handleAttachmentSelect = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('File must be 10 MB or smaller.');
+      return;
+    }
+    const isTextLike =
+      file.type.startsWith('text/') || /\.(txt|md|csv)$/i.test(file.name);
+    let extracted = '';
+    if (isTextLike) {
+      extracted = (await file.text()).slice(0, 3500);
+    }
+    setAttachment({ name: file.name, text: extracted });
+    showToast(isTextLike ? `Attached ${file.name} for context.` : `Attached ${file.name} (metadata only — text extraction needs server parser).`);
+  };
+
+  const handleDocumentUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('File exceeds the 10 MB limit.');
+      return;
+    }
+    const isTextLike = file.type.startsWith('text/') || /\.(txt|md|csv)$/i.test(file.name);
+    const extractedText = isTextLike ? (await file.text()).slice(0, 28_000) : '';
+    try {
+      const res = await wafulaApi.uploadDocument({
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+        extractedText,
+        subject,
+        gradeLevel,
+        visibility: isStaff ? 'school' : 'private',
+      });
+      if (res.migrationRequired) {
+        showToast('Run the Wafula SQL migration in Supabase to store documents.');
+      } else if (res.ok) {
+        showToast(`Uploaded ${file.name} (${res.chunkCount ?? 0} RAG chunks indexed).`);
+        wafulaApi.listDocuments().then((r) => setDocuments(r.documents)).catch(() => {});
+      } else {
+        showToast(res.error || 'Could not upload document.');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Upload failed.');
+    }
+  };
+
+  const handleSaveMessage = async (msg: WafulaChatMessage) => {
+    try {
+      const res = await wafulaApi.saveResponse({
+        conversationId: activeConversationId,
+        title: msg.content.slice(0, 60).replace(/\n/g, ' '),
+        content: msg.content,
+        category: mode === 'teacher' ? 'lesson_plan' : mode === 'research' ? 'research' : 'revision',
+        subject,
+        gradeLevel,
+        citations: msg.citations,
+      });
+      if (res.migrationRequired) {
+        showToast('Apply the Wafula SQL migration to save answers permanently.');
+      } else {
+        showToast('Saved to your Wafula library.');
+      }
+    } catch {
+      showToast('Could not save answer right now.');
+    }
+  };
+
+  const mascotSpec = WAFULA_MASCOT_SPECS[mascotState];
+
+  return (
+    <div className="space-y-4 pb-8">
+      {/* Compact Hero Header */}
+      <GlassCard padding="md" className="bg-gradient-to-br from-[#eef6ff] via-white to-[#fff8e7] border-[#cde3ff]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <WafulaAvatar size={60} state={mascotState} showStateBadge animated={sending} />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-[var(--font-head)] text-lg sm:text-xl font-extrabold text-[var(--mh-navy)]">
+                  Wafula AI
+                </h1>
+                <span className="inline-flex items-center rounded-full bg-sky-100 text-sky-800 px-2 py-0.5 text-[10.5px] font-bold">
+                  {mascotSpec.label}
+                </span>
+                {isAdmin && (
+                  <Link
+                    to="/teach/wafula-admin"
+                    className="inline-flex items-center rounded-full bg-[#0d1b5e]/8 text-[#0d1b5e] px-2.5 py-0.5 text-[10.5px] font-bold hover:bg-[#0d1b5e]/15"
+                  >
+                    Admin Controls
+                  </Link>
+                )}
+              </div>
+              <p className="text-xs font-semibold text-[var(--mh-muted)] mt-0.5">
+                A Smarter Way to Learn. A Better Way to Teach.
+              </p>
+              <p className="text-[11px] font-medium text-sky-800 mt-0.5">{mascotSpec.caption}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value === 'sw' ? 'sw' : 'en')}
+              aria-label="Language"
+              className="rounded-xl border border-[var(--mh-line)] bg-white px-2.5 py-1.5 text-xs font-bold text-[var(--mh-navy)]"
+            >
+              <option value="en">English</option>
+              <option value="sw">Kiswahili</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveConversationId(null);
+                setMessages([]);
+                setMascotState('greeting');
+                setTab('chat');
+              }}
+              className="btn-primary !min-h-[36px] !px-3 !text-xs !rounded-xl inline-flex items-center gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              New Chat
+            </button>
+          </div>
+        </div>
+
+        {/* Honest Status Banners */}
+        {isOffline && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            Offline mode — your draft is saved on this device and ready when you reconnect.
+          </div>
+        )}
+        {overview && !overview.providerStatus.configured && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            No AI API key is configured on the server yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
+          </div>
+        )}
+        {overview?.migrationRequired && (
+          <div className="mt-2 rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] font-semibold text-sky-900">
+            Live chat works now. To persist history, saved notes, documents, and badges in Supabase, run{' '}
+            <code className="font-mono font-bold">supabase/migrations/20261219_wafula_ai_platform.sql</code>.
+          </div>
+        )}
+      </GlassCard>
+
+      {/* Focused Workspace Tabs */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {(
+          [
+            { id: 'home', label: 'Home', icon: Home },
+            { id: 'chat', label: 'Chat', icon: MessageSquare },
+            { id: 'tools', label: isStaff ? 'Teacher Tools' : 'Progress', icon: isStaff ? GraduationCap : Award },
+            { id: 'library', label: 'Saved & Docs', icon: BookOpen },
+            { id: 'career', label: 'Career', icon: Compass },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-extrabold font-[var(--font-head)] transition-all ${
+                active
+                  ? 'bg-[#0029b7] text-white shadow-[0_8px_20px_-10px_rgba(0,41,183,0.45)]'
+                  : 'bg-white/90 text-[var(--mh-navy)] border border-[var(--mh-line)] hover:bg-sky-50'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Inline Toast */}
+      {toastMsg && (
+        <div className="rounded-xl bg-[#0d1b5e] text-white px-3.5 py-2 text-xs font-bold shadow-md">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* TAB: HOME */}
+      {tab === 'home' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 space-y-4">
+            <GlassCard padding="md" className="space-y-3">
+              <p className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)]">
+                Habari {profile?.name?.split(' ')[0] || 'friend'}! What shall we work on?
+              </p>
+              <div className="flex gap-2">
+                <input
+                  value={composer}
+                  onChange={(e) => setComposer(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSend();
+                    }
+                  }}
+                  placeholder={isStaff ? 'Ask Wafula to draft a CBC lesson plan, exam, or notes…' : 'Ask Wafula about a lesson, homework hint, or research topic…'}
+                  className="flex-1 rounded-2xl border border-[var(--mh-line)] bg-white px-3.5 py-2.5 text-sm font-medium text-[var(--mh-navy)] focus:outline-none focus:border-[#0029b7]"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  disabled={!composer.trim() || sending}
+                  className="btn-primary !rounded-2xl !px-4"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                {(isStaff ? TEACHER_TEMPLATES.slice(0, 4) : LEARNER_STARTERS).map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => void handleSend(item.prompt, isStaff ? 'teacher' : 'learner')}
+                    className="text-left rounded-2xl border border-[var(--mh-line)] bg-sky-50/60 hover:bg-sky-100/70 p-3 transition-colors"
+                  >
+                    <p className="font-[var(--font-head)] text-xs font-extrabold text-[var(--mh-navy)] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#0029b7]" />
+                      {item.label}
+                    </p>
+                    <p className="text-[11px] font-medium text-[var(--mh-muted)] line-clamp-2 mt-1">
+                      {'subtitle' in item ? String(item.subtitle) : String(item.prompt)}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </GlassCard>
+
+            <GlassCard padding="md" className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                  Recent Conversations
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('chat')}
+                  className="text-xs font-bold text-[#0029b7]"
+                >
+                  Open Chat
+                </button>
+              </div>
+              {loadingOverview ? (
+                <p className="text-xs text-[var(--mh-muted)]">Loading recent sessions…</p>
+              ) : conversations.length === 0 ? (
+                <p className="text-xs text-[var(--mh-muted)]">
+                  Your recent Wafula chats will appear here once you start a conversation.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--mh-line)]">
+                  {conversations.slice(0, 4).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => void openConversation(c)}
+                      className="w-full py-2.5 text-left flex items-center justify-between gap-2 hover:bg-sky-50/60 rounded-xl px-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[var(--mh-navy)] truncate">{c.title}</p>
+                        <p className="text-[10.5px] font-semibold text-[var(--mh-muted)] capitalize">
+                          {c.mode} {c.subject ? `· ${c.subject}` : ''}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-sky-700 shrink-0">Resume</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+
+          <div className="space-y-4">
+            <GlassCard padding="md" className="space-y-3">
+              <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                Quick Snapshot
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-sky-50 p-3">
+                  <p className="text-[10.5px] font-bold text-sky-800">Saved Notes</p>
+                  <p className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)]">
+                    {overview?.savedCount ?? 0}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-amber-50 p-3">
+                  <p className="text-[10.5px] font-bold text-amber-800">Badges</p>
+                  <p className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)]">
+                    {achievements.length}
+                  </p>
+                </div>
+              </div>
+              <div className="text-[11px] font-semibold text-[var(--mh-muted)] space-y-1">
+                <p>
+                  Research grounding:{' '}
+                  <span className="text-[var(--mh-navy)] font-bold">
+                    {overview?.providerStatus.liveSearchConfigured ? 'Live web + School KB' : 'AI knowledge + School KB'}
+                  </span>
+                </p>
+                <p>
+                  Voice:{' '}
+                  <span className="text-[var(--mh-navy)] font-bold">
+                    {overview?.voice.sttExternalConfigured ? overview.voice.sttProvider : 'Browser speech fallback'}
+                  </span>
+                </p>
+              </div>
+              <Link
+                to="/wafula"
+                className="block text-center rounded-xl border border-[var(--mh-line)] bg-white py-2 text-xs font-extrabold text-[#0029b7] hover:bg-sky-50"
+              >
+                Open Public Library Mode
+              </Link>
+            </GlassCard>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: CHAT */}
+      {tab === 'chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+          {/* Conversation History Rail */}
+          <GlassCard padding="sm" className="lg:col-span-1 space-y-2.5 max-h-[520px] overflow-y-auto">
+            <div className="flex items-center gap-1.5 rounded-xl border border-[var(--mh-line)] bg-white px-2.5 py-1.5">
+              <Search className="h-3.5 w-3.5 text-[var(--mh-muted)]" />
+              <input
+                value={historyQuery}
+                onChange={(e) => setHistoryQuery(e.target.value)}
+                placeholder="Search history…"
+                className="w-full text-xs bg-transparent focus:outline-none text-[var(--mh-navy)]"
+              />
+            </div>
+            {conversations.length === 0 ? (
+              <p className="text-[11px] font-medium text-[var(--mh-muted)] px-1 py-3">
+                No saved conversations yet.
+              </p>
+            ) : (
+              conversations.map((c) => (
+                <div
+                  key={c.id}
+                  className={`rounded-xl p-2 border transition-colors ${
+                    activeConversationId === c.id
+                      ? 'bg-sky-50 border-sky-300'
+                      : 'bg-white/70 border-transparent hover:bg-slate-50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void openConversation(c)}
+                    className="w-full text-left"
+                  >
+                    <p className="text-xs font-extrabold text-[var(--mh-navy)] truncate">{c.title}</p>
+                    <p className="text-[10px] font-semibold text-[var(--mh-muted)] capitalize">{c.mode}</p>
+                  </button>
+                  <div className="flex items-center justify-end gap-1 mt-1">
+                    <button
+                      type="button"
+                      aria-label="Rename conversation"
+                      onClick={() => {
+                        setRenameTarget(c);
+                        setRenameValue(c.title);
+                      }}
+                      className="p-1 rounded-lg text-[var(--mh-muted)] hover:bg-white"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete conversation"
+                      onClick={() => setDeleteTarget(c)}
+                      className="p-1 rounded-lg text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </GlassCard>
+
+          {/* Main Chat Column */}
+          <GlassCard padding="md" className="lg:col-span-3 flex flex-col gap-3 min-h-[500px]">
+            {/* Mode & Context Row */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--mh-line)] pb-2.5">
+              {(
+                [
+                  { id: 'learner', label: 'Learner', show: true },
+                  { id: 'teacher', label: 'Teacher', show: isStaff },
+                  { id: 'admin', label: 'Admin', show: isAdmin },
+                  { id: 'research', label: 'Research', show: true },
+                  { id: 'career', label: 'Career', show: true },
+                ] as const
+              )
+                .filter((m) => m.show)
+                .map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMode(m.id)}
+                    className={`rounded-xl px-2.5 py-1 text-[11px] font-extrabold ${
+                      mode === m.id
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-sky-50 text-[var(--mh-navy)] hover:bg-sky-100'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              <input
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Subject"
+                className="rounded-xl border border-[var(--mh-line)] bg-white px-2.5 py-1 text-[11px] font-semibold w-28 sm:w-32"
+              />
+              <input
+                value={gradeLevel}
+                onChange={(e) => setGradeLevel(e.target.value)}
+                placeholder="Grade"
+                className="rounded-xl border border-[var(--mh-line)] bg-white px-2.5 py-1 text-[11px] font-semibold w-20 sm:w-24"
+              />
+            </div>
+
+            {/* Messages Area */}
+            <div className="flex-1 overflow-y-auto space-y-3 max-h-[420px] pr-1">
+              {messages.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <WafulaAvatar size={64} state={mascotState} showStateBadge className="mx-auto" />
+                  <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                    Ask Wafula anything educational
+                  </p>
+                  <p className="text-xs text-[var(--mh-muted)] max-w-md mx-auto">
+                    {mode === 'teacher'
+                      ? 'Draft KICD-aligned lesson plans, notes, assessments, marking schemes, or rubrics and export them as PDFs.'
+                      : 'Get step-by-step explanations, Socratic revision hints, research structure, and CBC career guidance.'}
+                  </p>
+                </div>
+              ) : (
+                messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                  >
+                    {msg.safeguarding && msg.safeguarding.level >= 2 && (
+                      <div className="mb-2 max-w-[92%] rounded-2xl border border-teal-300 bg-teal-50 p-3 text-xs text-teal-950 space-y-1.5">
+                        <p className="font-extrabold flex items-center gap-1.5">
+                          <HeartHandshake className="h-4 w-4 text-teal-700" />
+                          Support &amp; Safety Notice
+                        </p>
+                        <p>{msg.safeguarding.guidanceMessage}</p>
+                        <ul className="list-disc pl-4 font-semibold space-y-0.5">
+                          {msg.safeguarding.suggestedSupportContacts.map((c, idx) => (
+                            <li key={idx}>{c}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div
+                      className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                        msg.role === 'user'
+                          ? 'bg-[#0029b7] text-white'
+                          : 'bg-sky-50/90 border border-[#cde3ff] text-[var(--mh-navy)]'
+                      }`}
+                    >
+                      {msg.content || (sending ? 'Wafula is thinking…' : '')}
+                    </div>
+
+                    {msg.role === 'assistant' && msg.content && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-[var(--mh-muted)]">
+                        {msg.sourceNotice && (
+                          <span className="rounded-lg bg-white border border-[var(--mh-line)] px-2 py-0.5 text-sky-800">
+                            {msg.sourceMode === 'live_web' ? 'Live Web' : msg.sourceMode === 'knowledge_base' ? 'School KB' : msg.sourceMode === 'hybrid' ? 'Web + KB' : 'AI Knowledge'}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(msg.content);
+                            showToast('Copied response.');
+                          }}
+                          className="p-1 rounded hover:bg-sky-50"
+                          title="Copy"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveMessage(msg)}
+                          className="p-1 rounded hover:bg-sky-50"
+                          title="Save to library"
+                        >
+                          <Bookmark className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleReadAloud(msg)}
+                          className="p-1 rounded hover:bg-sky-50"
+                          title={speakingMsgId === msg.id ? 'Stop reading' : 'Read aloud'}
+                        >
+                          {speakingMsgId === msg.id ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                        </button>
+                        {isStaff && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportWafulaNotePdf({
+                                schoolName: schoolBrand.name,
+                                title: msg.content.slice(0, 48).replace(/\n/g, ' '),
+                                content: msg.content,
+                              })
+                            }
+                            className="p-1 rounded hover:bg-sky-50"
+                            title="Export PDF"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+                            if (lastUser) void handleSend(lastUser.content);
+                          }}
+                          className="p-1 rounded hover:bg-sky-50"
+                          title="Regenerate"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {msg.role === 'assistant' && msg.citations && msg.citations.length > 0 && (
+                      <div className="mt-1.5 max-w-[92%] flex flex-wrap gap-1.5">
+                        {msg.citations.map((c, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 rounded-lg bg-white border border-[var(--mh-line)] px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                          >
+                            <FileText className="h-3 w-3 text-sky-600" />
+                            {c.title} · {c.authority}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            {errorMsg && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+                {errorMsg}
+              </div>
+            )}
+
+            {attachment && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-sky-50 border border-sky-200 px-3 py-1.5 text-xs font-bold text-sky-900">
+                <span className="truncate">Attached: {attachment.name}</span>
+                <button type="button" onClick={() => setAttachment(null)} aria-label="Remove attachment">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Composer */}
+            <div className="flex items-end gap-2 border-t border-[var(--mh-line)] pt-2.5">
+              <label className="cursor-pointer rounded-xl border border-[var(--mh-line)] bg-white p-2.5 text-[var(--mh-navy)] hover:bg-sky-50" title="Attach TXT, MD, CSV, PDF, or image">
+                <Paperclip className="h-4 w-4" />
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => void handleAttachmentSelect(e.target.files?.[0])}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                aria-label="Voice input"
+                className={`rounded-xl border p-2.5 ${
+                  isListening
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                    : 'border-[var(--mh-line)] bg-white text-[var(--mh-navy)] hover:bg-sky-50'
+                }`}
+              >
+                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+              <textarea
+                rows={2}
+                value={composer}
+                onChange={(e) => setComposer(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder="Ask Wafula anything… (Enter to send, Shift+Enter for new line)"
+                className="flex-1 resize-none rounded-2xl border border-[var(--mh-line)] bg-white px-3 py-2 text-sm text-[var(--mh-navy)] focus:outline-none focus:border-[#0029b7]"
+              />
+              {sending ? (
+                <button
+                  type="button"
+                  onClick={stopGeneration}
+                  className="rounded-2xl bg-rose-600 text-white px-3.5 py-2.5 text-xs font-extrabold inline-flex items-center gap-1"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  disabled={!composer.trim()}
+                  className="btn-primary !rounded-2xl !px-4 !py-2.5"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {/* TAB: TEACHER TOOLS OR LEARNER PROGRESS */}
+      {tab === 'tools' && (
+        isStaff ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {TEACHER_TEMPLATES.map((tpl) => (
+              <GlassCard key={tpl.id} padding="md" className="flex flex-col justify-between gap-3">
+                <div>
+                  <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                    {tpl.label}
+                  </p>
+                  <p className="text-xs font-medium text-[var(--mh-muted)] mt-0.5">{tpl.subtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const context = [subject && `Subject: ${subject}`, gradeLevel && `Grade: ${gradeLevel}`].filter(Boolean).join(', ');
+                    void handleSend(`${tpl.prompt}${context ? `\n\n${context}` : ''}`, 'teacher');
+                  }}
+                  className="btn-tonal !rounded-xl !text-xs w-full"
+                >
+                  Generate in Chat
+                </button>
+              </GlassCard>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { label: 'Active Days', value: progressStats.activeDays },
+                { label: 'Research Done', value: progressStats.researchCompleted },
+                { label: 'Objectives Mastered', value: progressStats.objectivesMastered },
+                { label: 'Practice Sets', value: progressStats.problemSetsSolved },
+              ].map((stat) => (
+                <GlassCard key={stat.label} padding="md">
+                  <p className="text-[11px] font-bold text-[var(--mh-muted)]">{stat.label}</p>
+                  <p className="font-[var(--font-head)] text-2xl font-extrabold text-[var(--mh-navy)] mt-1">
+                    {stat.value}
+                  </p>
+                </GlassCard>
+              ))}
+            </div>
+
+            <GlassCard padding="md" className="space-y-3">
+              <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                Log a Study Reflection
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={reflectionSubject}
+                  onChange={(e) => setReflectionSubject(e.target.value)}
+                  placeholder="Subject"
+                  className="rounded-xl border border-[var(--mh-line)] bg-white px-3 py-2 text-xs font-semibold w-40"
+                />
+                <input
+                  value={reflectionTopic}
+                  onChange={(e) => setReflectionTopic(e.target.value)}
+                  placeholder="What did you master or practice today?"
+                  className="flex-1 min-w-[200px] rounded-xl border border-[var(--mh-line)] bg-white px-3 py-2 text-xs font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!reflectionTopic.trim()) return;
+                    await wafulaApi.logLearningSession({
+                      subject: reflectionSubject,
+                      topic: reflectionTopic,
+                      gradeLevel,
+                      sessionMode: 'revision',
+                    });
+                    setReflectionTopic('');
+                    setMascotState('celebrating');
+                    showToast('Great job! Study session logged.');
+                    wafulaApi.getProgress().then((r) => setProgressStats(r.summary)).catch(() => {});
+                    wafulaApi.getAchievements().then((r) => setAchievements(r.achievements)).catch(() => {});
+                  }}
+                  className="btn-primary !rounded-xl !text-xs"
+                >
+                  Save Session
+                </button>
+              </div>
+            </GlassCard>
+
+            <GlassCard padding="md" className="space-y-3">
+              <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                Meaningful Milestones &amp; Badges
+              </h2>
+              {achievements.length === 0 ? (
+                <EmptyState
+                  icon={Award}
+                  title="Your badges will appear here"
+                  description="Badges reward research curiosity, reading, problem solving, and consistency—never message volume."
+                />
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {achievements.map((a) => (
+                    <div key={a.badge_key} className="rounded-2xl bg-amber-50 border border-amber-200 p-3">
+                      <p className="font-[var(--font-head)] text-xs font-extrabold text-amber-900">
+                        {a.badge_title}
+                      </p>
+                      <p className="text-[11px] font-medium text-amber-800 mt-0.5">{a.badge_reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        )
+      )}
+
+      {/* TAB: SAVED & DOCUMENTS */}
+      {tab === 'library' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <GlassCard padding="md" className="space-y-3">
+            <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+              Saved Wafula Notes
+            </h2>
+            {savedItems.length === 0 ? (
+              <EmptyState
+                icon={Bookmark}
+                title="No saved notes yet"
+                description="Click the bookmark icon on any Wafula reply to save it here."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {savedItems.map((item) => (
+                  <div key={item.id} className="rounded-2xl border border-[var(--mh-line)] bg-white p-3 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-extrabold text-[var(--mh-navy)]">{item.title}</p>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportWafulaNotePdf({
+                              schoolName: schoolBrand.name,
+                              title: item.title,
+                              content: item.content,
+                            })
+                          }
+                          className="p-1 text-sky-700 hover:bg-sky-50 rounded"
+                          title="Download PDF"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await wafulaApi.deleteSaved(item.id);
+                            setSavedItems((prev) => prev.filter((s) => s.id !== item.id));
+                          }}
+                          className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[var(--mh-muted)] line-clamp-3 whitespace-pre-wrap">
+                      {item.content}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
+          <GlassCard padding="md" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                Reference Documents (RAG)
+              </h2>
+              <label className="cursor-pointer btn-tonal !rounded-xl !text-xs inline-flex items-center gap-1.5">
+                <Upload className="h-3.5 w-3.5" />
+                Upload
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".txt,.md,.csv,.pdf,.docx"
+                  onChange={(e) => void handleDocumentUpload(e.target.files?.[0])}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] font-medium text-[var(--mh-muted)]">
+              Upload TXT, MD, or CSV files for instant chunking and citation inside Wafula replies (PDF/DOCX store metadata until server parsing is enabled). Max 10 MB.
+            </p>
+            {documents.length === 0 ? (
+              <EmptyState
+                icon={FileText}
+                title="No documents uploaded"
+                description="Uploaded notes help Wafula cite your actual school materials."
+              />
+            ) : (
+              <div className="space-y-2">
+                {documents.map((doc) => (
+                  <div key={doc.id} className="rounded-xl border border-[var(--mh-line)] bg-white p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[var(--mh-navy)] truncate">{doc.file_name}</p>
+                      <p className="text-[10px] font-semibold text-[var(--mh-muted)]">
+                        {doc.processing_status} · {doc.chunk_count} chunks · {doc.visibility}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await wafulaApi.deleteDocument(doc.id);
+                        setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+                      }}
+                      className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+        </div>
+      )}
+
+      {/* TAB: CAREER EXPLORER */}
+      {tab === 'career' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {pathways.map((p) => (
+              <GlassCard key={p.id} padding="md" className="space-y-2.5">
+                <h3 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                  {p.pathway}
+                </h3>
+                <p className="text-[11px] font-bold text-sky-800">{p.tracks.join(' · ')}</p>
+                <p className="text-xs text-[var(--mh-muted)]">
+                  <strong className="text-[var(--mh-navy)]">Subjects:</strong> {p.subjects.join(', ')}
+                </p>
+                <p className="text-xs text-[var(--mh-muted)]">
+                  <strong className="text-[var(--mh-navy)]">Careers:</strong> {p.sampleCareers.join(', ')}
+                </p>
+                <p className="text-[10px] font-semibold text-amber-800 bg-amber-50 rounded-xl p-2">
+                  {p.verifiedNote} (Reviewed: {p.lastReviewed})
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSend(
+                      `Tell me more about the Kenyan CBC ${p.pathway}, subject combinations, and realistic career routes in Kenya.`,
+                      'career'
+                    )
+                  }
+                  className="btn-tonal !rounded-xl !text-xs w-full"
+                >
+                  Ask Wafula About This
+                </button>
+              </GlassCard>
+            ))}
+          </div>
+          <div className="text-center">
+            <Link
+              to={isStaff ? '/teach/career' : '/learn/career'}
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0029b7] hover:underline"
+            >
+              <Compass className="h-4 w-4" />
+              Open Full Interactive Career Guidance Quiz
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Rename Modal */}
+      {renameTarget && (
+        <div className="fixed inset-0 z-[120] bg-slate-950/35 backdrop-blur-xs flex items-center justify-center p-4">
+          <GlassCard padding="md" className="w-full max-w-sm space-y-3">
+            <h3 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+              Rename Conversation
+            </h3>
+            <input
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              className="w-full rounded-xl border border-[var(--mh-line)] bg-white px-3 py-2 text-sm text-[var(--mh-navy)]"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRenameTarget(null)} className="btn-tonal !text-xs !rounded-xl">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!renameValue.trim()) return;
+                  await wafulaApi.renameConversation(renameTarget.id, renameValue.trim());
+                  setConversations((prev) =>
+                    prev.map((c) => (c.id === renameTarget.id ? { ...c, title: renameValue.trim() } : c))
+                  );
+                  setRenameTarget(null);
+                }}
+                className="btn-primary !text-xs !rounded-xl"
+              >
+                Save
+              </button>
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      <ConfirmSheet
+        open={Boolean(deleteTarget)}
+        title="Delete conversation?"
+        description="This permanently removes the selected conversation and its messages."
+        confirmLabel="Delete"
+        destructive
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await wafulaApi.deleteConversation(deleteTarget.id);
+          setConversations((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+          if (activeConversationId === deleteTarget.id) {
+            setActiveConversationId(null);
+            setMessages([]);
+          }
+          setDeleteTarget(null);
+        }}
+      />
+    </div>
+  );
+}

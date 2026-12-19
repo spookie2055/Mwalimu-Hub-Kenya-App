@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minSupported": "1.0.0",
   "apkUrl": "/mwalimu-hub.apk",
-  "notes": "Learners get Career Exploration, KNEC Pathway percentages, and full-year exam coaching from Wafula · Direct Android app download and installation · Full session timeline monitoring for administrators · Smoother screen and card transitions.",
-  "releasedAt": "2026-12-16T00:00:00Z"
+  "notes": "Wafula is now our friendly blue bird guide across the app · Warm sky-pastel design with smooth transitions, loaders, and goal rings · Faster automatic updates and zero stale cache on web and Cloudflare.",
+  "releasedAt": "2026-12-19T12:00:00Z"
 }

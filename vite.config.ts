@@ -101,10 +101,10 @@ export default defineConfig(({ command }) => {
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'mh-pages-cache',
-                networkTimeoutSeconds: 4,
+                networkTimeoutSeconds: 2,
                 expiration: {
                   maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24,
+                  maxAgeSeconds: 60 * 60 * 6,
                 },
                 cacheableResponse: {
                   statuses: [200],
@@ -124,12 +124,12 @@ export default defineConfig(({ command }) => {
             },
             {
               urlPattern: /\.(?:png|jpg|jpeg|webp|svg|gif|ico)$/i,
-              handler: 'CacheFirst',
+              handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'mh-images-cache',
                 expiration: {
                   maxEntries: 80,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
               },
             },

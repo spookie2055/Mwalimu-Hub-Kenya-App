@@ -5,6 +5,7 @@ import {
   LifeBuoy,
   LogOut,
   MessageSquare,
+  Sparkles,
   User,
   Video,
   Wallet,
@@ -29,6 +30,28 @@ export function LearnMoreScreen() {
         <SectionHeader title="Classroom & Account" className="!mt-0" />
 
         <div className="grid grid-cols-2 min-[760px]:grid-cols-3 gap-3">
+          <NavLink to="/learn/wafula" className="block min-w-0">
+            <GlassCard
+              padding="md"
+              className="h-full flex flex-col items-start justify-between gap-2.5 active:scale-[0.98] transition-transform"
+            >
+              <div className="w-full flex items-start justify-between gap-2">
+                <span className="h-10 w-10 rounded-[14px] bg-sky-500/15 text-sky-700 inline-flex items-center justify-center shrink-0">
+                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <ChevronRight className="h-4 w-4 text-[var(--mh-muted)] mt-1 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 w-full">
+                <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 leading-tight font-[var(--font-head)]">
+                  Wafula AI
+                </p>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
+                  Tutor, research &amp; badges
+                </p>
+              </div>
+            </GlassCard>
+          </NavLink>
+
           <NavLink to="/learn/live" className="block min-w-0">
             <GlassCard
               padding="md"

@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { useLowData } from '../context/LowDataContext';
 import { extractFirstName, getWafulaTourStepsForRole } from '../lib/wafulaGuideData';
+import { WafulaAvatar } from './ui/WafulaAvatar';
 
 // [2] "Wafula" Cartoon Guided Tour — greets user by first name (e.g., "Hey Mark"),
 // animated silent mascot with comfortable word-by-word caption pacing and a "Try it now" button.
@@ -188,49 +189,12 @@ export function WafulaTour({ isDos = false }: { isDos?: boolean }) {
           </div>
 
           <div className="flex items-start gap-3.5 pr-12">
-            {/* Friendly Animated Cartoon Mascot Avatar: Wafula */}
-            <div
-              className={`relative h-16 w-16 rounded-full bg-gradient-to-br from-[#0029b7] via-[#3b5bff] to-[#e0a925] p-0.5 shrink-0 shadow-[var(--mh-shadow-sm)] ${
-                isTypingWords && !prefersReducedMotion ? 'wafula-bob' : ''
-              }`}
-            >
-              <div className="h-full w-full rounded-full bg-[#eef3ff] flex items-center justify-center overflow-hidden">
-                <svg viewBox="0 0 64 64" className="h-14 w-14" aria-hidden="true">
-                  <circle cx="32" cy="32" r="30" fill="#eef3ff" />
-                  {/* Grad cap / friendly guide badge */}
-                  <path d="M18 17l14-6 14 6-14 6-14-6z" fill="#0d1b5e" />
-                  <circle cx="46" cy="21" r="2.2" fill="#e0a925" />
-                  {/* Face */}
-                  <circle cx="32" cy="30" r="13.5" fill="#6b3e26" />
-                  {/* Cartoon glasses */}
-                  <circle cx="27" cy="28" r="3.6" fill="#fff" stroke="#0d1b5e" strokeWidth="1.4" />
-                  <circle cx="37" cy="28" r="3.6" fill="#fff" stroke="#0d1b5e" strokeWidth="1.4" />
-                  <line x1="30.6" y1="28" x2="33.4" y2="28" stroke="#0d1b5e" strokeWidth="1.4" />
-                  <circle cx="27.3" cy="28" r="1.4" fill="#0d1b5e" />
-                  <circle cx="37.3" cy="28" r="1.4" fill="#0d1b5e" />
-                  {/* Animated friendly smile / talking mouth synced with word reveal */}
-                  {isTypingWords && !prefersReducedMotion ? (
-                    <ellipse
-                      cx="32"
-                      cy="35.5"
-                      rx="4.2"
-                      ry={revealedWords % 2 === 0 ? '2.8' : '1.7'}
-                      fill="#f7b733"
-                    />
-                  ) : (
-                    <path
-                      d="M27 34.5c2.5 2.8 7.5 2.8 10 0"
-                      stroke="#f7b733"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                  )}
-                  {/* Shirt */}
-                  <path d="M15 58c2-11 10-16 17-16s15 5 17 16" fill="#0029b7" />
-                </svg>
-              </div>
-            </div>
+            {/* Wafula the Bird — Animated Guided Tour Companion */}
+            <WafulaAvatar
+              size={64}
+              pose="wave"
+              animated={isTypingWords && !prefersReducedMotion}
+            />
 
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-1.5">

@@ -46,7 +46,7 @@ export function FriendlyLoader({
           {!imgFailed ? (
             <img
               src={MASCOT_ASSETS.avatarWave}
-              alt="Mwalimu Hub friendly mascot waving"
+              alt="Wafula the bird waving"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover select-none"

@@ -34,8 +34,8 @@ import { SUPABASE_ANON_KEY, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
-const VERSION_CHECK_INTERVAL_MS = 15 * 60 * 1000; // Check every 15 minutes
-const FOCUS_CHECK_THROTTLE_MS = 2 * 60 * 1000; // Max once per 2 min on tab return
+const VERSION_CHECK_INTERVAL_MS = 3 * 60 * 1000; // Check every 3 minutes
+const FOCUS_CHECK_THROTTLE_MS = 30 * 1000; // Max once per 30s on tab/window focus
 const BUILD_ID_STORAGE_KEY = 'mh_acknowledged_build_id';
 const COMMIT_SHA_STORAGE_KEY = 'mh_acknowledged_commit_sha';
 const PREV_UPDATE_MARKER_KEY = 'mh_prev_update_marker';
@@ -492,14 +492,20 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       if (Date.now() - lastFocusCheckRef.current < FOCUS_CHECK_THROTTLE_MS) return;
       runChecks();
     };
+    const handleFocus = () => {
+      if (Date.now() - lastFocusCheckRef.current < FOCUS_CHECK_THROTTLE_MS) return;
+      runChecks();
+    };
 
     runChecks();
     const timerId = window.setInterval(runChecks, VERSION_CHECK_INTERVAL_MS);
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
     return () => {
       active = false;
       window.clearInterval(timerId);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [governance.githubRepo, loadPlatformApproval, isNativeBundledHost]);
 
@@ -983,7 +989,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                 name.includes('precache') ||
                 name.includes('vite') ||
                 name.includes('mwalimu') ||
-                name.includes('mh-pages') ||
+                name.includes('mh-') ||
                 name.includes('assets')
             )
             .map((name) => caches.delete(name).catch(() => false))

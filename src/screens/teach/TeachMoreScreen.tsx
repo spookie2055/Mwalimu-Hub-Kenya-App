@@ -22,6 +22,7 @@ import {
   MessageCircle,
   Settings,
   ShieldCheck,
+  Sparkles,
   User,
   UserCheck,
   UserCog,
@@ -50,6 +51,13 @@ interface MoreTile {
 }
 
 const PLAN_TILES: MoreTile[] = [
+  {
+    to: '/teach/wafula',
+    label: 'Wafula AI',
+    subtitle: 'Lesson plans, notes & research',
+    icon: Sparkles,
+    tone: 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300',
+  },
   {
     to: '/teach/register',
     label: 'Class register',
@@ -213,6 +221,13 @@ export function TeachMoreScreen() {
             subtitle: 'Income & spending ledger',
             icon: BarChart3,
             tone: 'bg-[#0029b7]/10 text-[#0029b7] dark:bg-[#0029b7]/25 dark:text-[#8eaeff]',
+          },
+          {
+            to: '/teach/wafula-admin',
+            label: 'Wafula AI Admin',
+            subtitle: 'Providers, safety & knowledge',
+            icon: Sparkles,
+            tone: 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300',
           },
         ]
       : []),

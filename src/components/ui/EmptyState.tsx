@@ -37,7 +37,7 @@ export function EmptyState({
         <div className="mx-auto h-28 w-28 rounded-[28px] overflow-hidden bg-[#f4f8ff] border-2 border-white shadow-[0_12px_28px_-12px_rgba(30,64,145,0.20)] mh-float-slow">
           <img
             src={MASCOT_ASSETS.emptyNest}
-            alt="Mwalimu Hub mascot reading books"
+            alt="Wafula reading books"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="h-full w-full object-cover select-none"

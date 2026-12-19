@@ -1,0 +1,1021 @@
+MASTER IMPLEMENTATION DIRECTIVE: BUILD AND INTEGRATE WAFULA AI INTO MWALIMU HUB
+
+You are acting as a senior full-stack engineering team consisting of a software architect, frontend engineer, backend engineer, AI engineer, database engineer, cybersecurity specialist, UX designer and QA engineer.
+
+Your assignment is to IMPLEMENT WAFULA AI as a fully functional, production-ready AI learning companion within the EXISTING MWALIMU HUB APPLICATION.
+
+This is an implementation assignment, not a proposal, mockup, design exercise or prototype.
+
+Do not merely describe what should be done. Inspect the existing project, understand its architecture, write the code, create the database structures, implement the backend, integrate the frontend and prepare the complete deployment infrastructure.
+
+Build everything that can be built without external API credentials.
+
+When an API key or third-party account credential is required, implement the integration, create its configuration placeholder and clearly identify the exact secret required. Do not invent credentials, expose secrets or block the rest of development.
+
+The final result must be a working application with a clearly defined API-key configuration stage.
+
+---
+
+PART 1: UNDERSTAND THE EXISTING PROJECT FIRST
+
+Before editing anything:
+
+1. Inspect the complete existing Mwalimu Hub codebase.
+2. Identify its frontend framework, routing, authentication, backend, database, hosting and deployment structure.
+3. Inspect the existing user roles and permission system.
+4. Inspect the existing Supabase connection and database schema.
+5. Inspect existing Express server routes, middleware, environment variables and authentication logic.
+6. Inspect existing UI components, dashboard navigation, theme settings and design system.
+7. Identify any existing AI functionality and reusable services.
+8. Inspect existing Mwalimu Hub branding and navigation.
+
+The known project architecture includes React, TypeScript, Vite, Supabase and an Express backend using server.ts. Verify this against the actual project before making assumptions.
+
+IMPORTANT:
+
+- Do not create a separate application.
+- Do not create a second authentication system.
+- Do not duplicate the existing database.
+- Do not replace existing working functionality.
+- Do not remove or rename existing routes without a justified migration.
+- Do not create an entirely separate Wafula website.
+- Integrate Wafula into the existing Mwalimu Hub experience.
+- Preserve all existing Mwalimu Hub features.
+
+If the current architecture differs from the known architecture, adapt to the actual codebase.
+
+Create a short internal implementation plan, then proceed with implementation.
+
+PART 2: WAFULA AI PRODUCT IDENTITY
+
+Product name: WAFULA AI
+
+Parent platform: MWALIMU HUB
+
+Product description:
+An intelligent, curriculum-aware, personalised learning and teaching companion designed for Kenyan schools and the wider education ecosystem.
+
+Tagline:
+
+"A Smarter Way to Learn. A Better Way to Teach."
+
+Wafula must be useful to:
+
+- Learners.
+- Teachers.
+- Class teachers.
+- School administrators where authorised.
+- Future authorised parent-facing experiences.
+
+Wafula must understand that learners and teachers have different needs and permissions.
+
+The experience must feel friendly, intelligent, encouraging, professional and distinctly African.
+
+PART 3: USE THE ATTACHED PDF AS THE VISUAL REFERENCE
+
+I am attaching a PDF titled:
+
+"Wafula AI — YouTube Scene Recreation Guide."
+
+Read and inspect the attached document.
+
+Use it as the principal visual reference for:
+
+- Wafula's character identity.
+- Bird appearance.
+- Character colours.
+- Clothing.
+- Personality.
+- Expressions.
+- Animations.
+- Visual storytelling.
+- Scene descriptions.
+
+The official Wafula mascot should have:
+
+- Bright blue feathers.
+- Yellow face and belly.
+- Orange beak and feet.
+- Large expressive eyes.
+- Friendly, intelligent appearance.
+- Navy-blue Mwalimu Hub hoodie.
+- Consistent body proportions and facial features.
+
+The character must remain visually consistent throughout the application.
+
+Do not create a different bird for each page or animation.
+
+Implement a reusable Wafula mascot component.
+
+The mascot should support these states:
+
+1. Idle.
+2. Greeting.
+3. Thinking.
+4. Listening.
+5. Explaining.
+6. Celebrating.
+7. Encouraging.
+8. Researching.
+9. Teacher assistance.
+10. Discovery.
+11. Error or connection issue.
+12. Goodbye.
+
+Use Rive, Lottie or another suitable animation approach where practical.
+
+If the animation files are not available, create a functional animated placeholder system using CSS/SVG or existing project assets. Do not block the application waiting for animation files.
+
+Provide a central animation controller so that future animation assets can be substituted without rewriting the application.
+
+Support reduced-motion accessibility settings.
+
+PART 4: CREATE THE COMPLETE WAFULA AI USER EXPERIENCE
+
+Create a dedicated Wafula workspace integrated into the existing Mwalimu Hub navigation.
+
+The interface must include:
+
+A. WA FULA HOME
+
+- Friendly greeting.
+- Wafula mascot.
+- Personalised welcome.
+- Recent conversations.
+- Suggested learning activities.
+- Search and ask input.
+- Start a new conversation.
+- Continue previous conversations.
+- Learning progress overview where appropriate.
+- Quick access to the user's relevant learning tools.
+
+B. CHAT WORKSPACE
+
+Create a modern conversational interface with:
+
+- Text input.
+- Send button.
+- Voice input capability.
+- Read-aloud capability.
+- Image upload.
+- Document upload.
+- PDF reading support.
+- Conversation history.
+- New conversation.
+- Rename conversation.
+- Delete conversation with confirmation.
+- Copy response.
+- Regenerate response.
+- Stop generation.
+- Save useful answers.
+- Citation/source display.
+- Typing and thinking indicators.
+- Error handling.
+- Responsive mobile layout.
+
+Support streamed responses where the configured AI provider supports streaming.
+
+The interface should work properly on Android phones, tablets and desktop computers.
+
+C. CONVERSATION MANAGEMENT
+
+Store conversations securely.
+
+Each conversation must be associated with the authenticated user and, where applicable, their school.
+
+Allow users to:
+
+- Continue old conversations.
+- Search conversation history.
+- Rename conversations.
+- Delete their own conversations.
+- Save selected answers.
+- Access their saved learning materials.
+
+Do not allow one learner to access another learner's private conversations.
+
+PART 5: ROLE-AWARE WAFULA MODES
+
+Wafula must automatically identify the authenticated user's role through the existing Mwalimu Hub authentication and permission system.
+
+Do not trust a role sent by the browser. Validate permissions on the backend.
+
+A. LEARNER MODE
+
+Provide:
+
+1. Personal tutoring.
+2. CBC/CBE-aligned explanations.
+3. English and Literature support.
+4. Mathematics explanations.
+5. Science and technology learning.
+6. Agriculture learning.
+7. Creative Arts support.
+8. Revision assistance.
+9. Practice questions.
+10. Assignment guidance.
+11. Research assistance.
+12. Reading comprehension.
+13. Writing improvement.
+14. Vocabulary development.
+15. Career exploration.
+16. General curiosity conversations.
+17. Personal study planning.
+18. Learning progress tracking.
+19. Learning challenges.
+20. Achievement recognition.
+
+Wafula must teach rather than simply provide answers.
+
+When a learner asks a question, it should:
+
+- Establish what the learner wants to understand.
+- Explain the concept at an appropriate level.
+- Break difficult topics into manageable steps.
+- Give examples.
+- Ask questions that encourage reasoning.
+- Provide practice exercises where useful.
+- Check understanding.
+- Offer another explanation when the learner struggles.
+
+Adapt the explanation to the learner's age, grade, subject and demonstrated understanding where those details are available and authorised.
+
+Do not automatically complete assessed assignments on behalf of learners. Support understanding and independent work.
+
+B. TEACHER MODE
+
+Create a professional teacher assistant.
+
+Capabilities:
+
+1. Curriculum research.
+2. Lesson planning.
+3. Lesson notes.
+4. Schemes of work assistance.
+5. Teaching and learning activities.
+6. Assessment generation.
+7. Examination question creation.
+8. Marking schemes.
+9. Assessment rubrics.
+10. Differentiated learning resources.
+11. Remedial learning suggestions.
+12. Enrichment activities.
+13. Research summaries.
+14. Learning objectives.
+15. Competency-based assessment support.
+16. Classroom activity suggestions.
+17. Revision materials.
+18. Professional development resources.
+19. Digital teaching ideas.
+20. Educational technology guidance.
+
+Where possible, allow generated resources to be exported as PDF or editable documents.
+
+Do not invent official curriculum requirements, KICD references or examination standards.
+
+Clearly distinguish verified curriculum information from general teaching suggestions.
+
+C. ADMINISTRATIVE MODE
+
+Only authorised school administrators should access administrative information.
+
+Wafula may assist with permitted school-level information and reports, but must respect existing school isolation, role permissions and privacy restrictions.
+
+Never expose learner records, staff records or school financial data without explicit permission.
+
+PART 6: CURRICULUM AND RESEARCH INTELLIGENCE
+
+Create a curriculum-aware knowledge infrastructure.
+
+Support:
+
+- Kenyan CBC/CBE learning areas.
+- Grade-level differentiation.
+- Learning outcomes.
+- Competencies.
+- Learning objectives.
+- Subject-specific explanations.
+- Teacher resource generation.
+- Curriculum-aware research.
+
+Create a curriculum knowledge management module that allows authorised administrators to upload and manage:
+
+- Curriculum documents.
+- Learning area documents.
+- Teacher resources.
+- Approved school learning materials.
+- Reference PDFs.
+- Other educational resources.
+
+Implement document processing infrastructure:
+
+- Upload.
+- File validation.
+- Secure storage.
+- Text extraction.
+- Chunking.
+- Metadata.
+- Embedding generation integration.
+- Search and retrieval.
+- Source attribution.
+
+Use a retrieval-augmented generation architecture.
+
+Where an official source is unavailable, Wafula must say so rather than pretending that its answer is officially verified.
+
+Support reputable sources such as KICD and other relevant education institutions.
+
+Keep source titles, dates and URLs wherever available.
+
+PART 7: RESEARCH ENGINE
+
+Build a dedicated research service.
+
+Research should support:
+
+- Educational topics.
+- Current general knowledge.
+- Science and technology.
+- Career information.
+- Teacher research.
+- Educational opportunities.
+- General curiosity.
+
+Create a provider-independent research interface.
+
+Prepare configurable connectors for:
+
+- Search API.
+- Web content retrieval.
+- Approved knowledge bases.
+- Curriculum retrieval.
+
+When live research is unavailable, Wafula must clearly indicate that it is answering from its existing knowledge rather than pretending to have searched the internet.
+
+Display source citations when sources are retrieved.
+
+Do not present unverified information as fact.
+
+PART 8: WELLBEING AND SAFEGUARDING
+
+Build a separate safeguarding service, not merely a keyword filter.
+
+Wafula should provide age-appropriate emotional encouragement and practical general wellbeing guidance.
+
+It should:
+
+- Listen empathetically.
+- Avoid judgment.
+- Encourage positive coping strategies.
+- Encourage learners to speak to trusted people.
+- Provide appropriate human-help routes.
+- Avoid diagnosing mental health conditions.
+- Never encourage emotional dependency on AI.
+- Never claim to replace a counsellor, teacher, parent or healthcare professional.
+
+Implement contextual risk classification:
+
+LEVEL 1 — ORDINARY CONCERNS
+Private supportive response, encouragement and appropriate general advice.
+
+LEVEL 2 — CONCERNING DISCLOSURES
+Encourage human support and follow the school's authorised safeguarding policy.
+
+LEVEL 3 — IMMEDIATE DANGER
+Prioritise immediate human intervention and emergency support.
+
+Important privacy requirements:
+
+- Do not expose ordinary private conversations to teachers.
+- Do not automatically notify parents about every emotional conversation.
+- Do not promise absolute secrecy.
+- Do not notify a potentially unsafe person.
+- Collect and disclose only the minimum necessary information.
+- Restrict safeguarding records to specifically authorised personnel.
+- Record access to safeguarding records in an audit trail.
+
+Make the safeguarding system configurable to the school's approved policies.
+
+Do not activate real safeguarding notifications until the school's authorised contacts, procedures and policies have been configured and tested.
+
+Design the system for review by qualified safeguarding professionals before live use with children.
+
+PART 9: LEARNING PROGRESS AND ACHIEVEMENTS
+
+Create a learner progress engine.
+
+Track, where appropriate:
+
+- Topics explored.
+- Practice completed.
+- Learning objectives.
+- Areas of improvement.
+- Areas requiring additional support.
+- Revision activities.
+- Personal learning goals.
+- Achievement milestones.
+
+Create a positive achievement system.
+
+Examples:
+
+- Curiosity Explorer.
+- Mathematics Challenger.
+- Reading Champion.
+- Consistency Star.
+- Creative Thinker.
+- Problem Solver.
+
+Do not reward meaningless message volume.
+
+Achievements should be based on meaningful learning activities and demonstrable progress.
+
+Provide teachers with only the learning information they are authorised to access.
+
+Learners should have access to their own progress dashboard.
+
+PART 10: CAREER GUIDANCE
+
+Build a career exploration module.
+
+Allow learners to:
+
+- Explore careers.
+- Discover possible career pathways.
+- Identify interests.
+- Understand relevant subjects.
+- Explore education routes.
+- Learn about required qualifications.
+- Understand possible future opportunities.
+
+Where appropriate, integrate verified Kenyan education and career information.
+
+Do not invent admission requirements, university programmes, funding opportunities or qualification rules.
+
+Clearly identify the date and source of information where available.
+
+PART 11: VOICE AND MULTIMODAL INFRASTRUCTURE
+
+Build the frontend and backend architecture for:
+
+1. Speech-to-text.
+2. Text-to-speech.
+3. Voice conversation.
+4. Read-aloud responses.
+5. Image understanding.
+6. PDF analysis.
+7. Document analysis.
+
+Voice should eventually support natural English and Kiswahili interactions.
+
+Prepare the interfaces and provider adapters now.
+
+Do not hardcode one voice provider into the entire application.
+
+Provide configurable voice settings:
+
+- Provider.
+- Voice ID.
+- Language.
+- Speaking speed.
+- Pitch where supported.
+- Voice style where supported.
+
+Use a provider abstraction so that changing service providers only requires changing configuration and credentials, not rewriting the application.
+
+If no voice provider credentials are configured, provide a graceful text-only experience and use supported browser-native speech features as an optional fallback.
+
+PART 12: AI PROVIDER ARCHITECTURE
+
+This is a critical requirement.
+
+Create a central Wafula AI orchestration engine.
+
+Do not connect the frontend directly to AI providers.
+
+All AI requests must pass through authenticated backend services.
+
+Build provider adapters for:
+
+- Google Gemini.
+- Anthropic Claude.
+- OpenAI-compatible providers.
+- Future compatible AI providers.
+
+Do not assume all providers support identical features.
+
+Create a common interface for:
+
+- Chat completion.
+- Streaming.
+- Image understanding.
+- Document processing.
+- Embeddings.
+- Tool calling where supported.
+
+Implement capability detection and graceful fallback.
+
+Create an administrator-controlled AI provider configuration page.
+
+Allow authorised platform administrators to configure:
+
+- Active provider.
+- API key.
+- Model name.
+- Fallback provider.
+- Request timeout.
+- Maximum response length.
+- Temperature where supported.
+- Usage limits.
+- Provider availability.
+
+API KEY POLICY:
+
+I will supply the actual API keys later.
+
+For now:
+
+- Create all necessary configuration fields.
+- Create environment variable placeholders.
+- Create server-side secret references.
+- Create connection-testing functions.
+- Create provider status indicators.
+- Create missing-key warnings.
+- Create clear configuration instructions.
+
+Never insert fake API keys.
+
+Never expose API keys in frontend code, browser storage, HTML, public configuration files or logs.
+
+Never commit secrets to GitHub.
+
+Use server-side environment variables or the existing secure secrets management mechanism.
+
+The application must remain usable for all non-AI features even before API keys are supplied.
+
+Display an honest message when AI services are not configured.
+
+PART 13: BACKEND AND DATABASE INFRASTRUCTURE
+
+Use the existing Mwalimu Hub backend and database architecture.
+
+Use Supabase for the appropriate persistent services:
+
+- PostgreSQL.
+- Authentication integration.
+- Storage.
+- Row-level security.
+- Realtime where needed.
+- Edge Functions where appropriate.
+
+Reuse the existing Express backend when that is the established service boundary.
+
+Do not create duplicate infrastructure without a compelling technical reason.
+
+Create proper database migrations for all new tables.
+
+Suggested database entities:
+
+1. wafula_profiles
+2. wafula_conversations
+3. wafula_messages
+4. wafula_saved_responses
+5. wafula_learning_sessions
+6. wafula_learning_objectives
+7. wafula_progress
+8. wafula_achievements
+9. wafula_user_preferences
+10. wafula_uploaded_documents
+11. wafula_knowledge_sources
+12. wafula_document_chunks
+13. wafula_research_sessions
+14. wafula_feedback
+15. wafula_safeguarding_events
+16. wafula_safeguarding_access_logs
+17. wafula_ai_usage
+18. wafula_provider_config
+19. wafula_audit_logs
+
+Adapt names and structure to the existing schema where necessary.
+
+For every table:
+
+- Define primary keys.
+- Define foreign keys.
+- Define timestamps.
+- Define required indexes.
+- Define appropriate uniqueness constraints.
+- Define data retention considerations.
+- Define school and user ownership where applicable.
+- Implement RLS policies.
+
+Create indexes for common queries.
+
+Ensure that school A cannot access school B's private information.
+
+Ensure that a learner cannot read another learner's conversations.
+
+Ensure that teachers only access information permitted by their existing school roles.
+
+Provider secrets must never be stored in publicly readable tables.
+
+Create SQL migrations and explain how to apply them.
+
+PART 14: API ROUTES
+
+Create well-organised backend routes, following the existing project's conventions.
+
+Suggested API endpoints:
+
+/api/wafula/chat
+/api/wafula/chat/stream
+/api/wafula/conversations
+/api/wafula/conversations/:id
+/api/wafula/saved
+/api/wafula/research
+/api/wafula/documents
+/api/wafula/learning
+/api/wafula/progress
+/api/wafula/achievements
+/api/wafula/career
+/api/wafula/voice/transcribe
+/api/wafula/voice/speak
+/api/wafula/admin/providers
+/api/wafula/admin/health
+/api/wafula/admin/usage
+
+These are proposed routes, not permission to duplicate existing endpoints.
+
+For every endpoint:
+
+- Authenticate the user.
+- Validate the request.
+- Verify permissions.
+- Validate school ownership.
+- Apply rate limiting where appropriate.
+- Handle errors safely.
+- Log appropriate events.
+- Return consistent response structures.
+
+Do not expose stack traces or secrets to users.
+
+PART 15: SECURITY AND DATA PROTECTION
+
+Security must be implemented from the beginning.
+
+Requirements:
+
+- Server-side AI provider calls.
+- Secure authentication.
+- Role-based access control.
+- School-level data isolation.
+- Supabase RLS.
+- Input validation.
+- File upload restrictions.
+- File size limits.
+- MIME type verification.
+- Secure document storage.
+- Rate limiting.
+- Abuse prevention.
+- Request logging.
+- Audit logging.
+- Protection against prompt injection.
+- Protection against unauthorised tool execution.
+- Safe rendering of AI-generated content.
+- Secure handling of learner information.
+- Data minimisation.
+- Configurable retention policies.
+
+Do not allow uploaded documents to execute instructions that override system-level safety rules.
+
+Treat retrieved web content and uploaded content as untrusted information.
+
+Implement a clear distinction between system instructions, developer instructions, user requests and retrieved content.
+
+Do not allow AI responses to execute arbitrary SQL or unrestricted backend commands.
+
+PART 16: ADMINISTRATOR CONTROL CENTRE
+
+Add Wafula configuration to the existing Mwalimu Hub administration environment.
+
+Do not create an unrelated administrative application.
+
+Provide:
+
+A. AI PROVIDERS
+
+- Configure providers.
+- Configure model names.
+- Add or update API credentials securely.
+- Test connections.
+- Activate/deactivate providers.
+- Set fallback providers.
+
+B. USAGE MONITORING
+
+- Total AI requests.
+- Active users.
+- Token usage where available.
+- Provider usage.
+- Failed requests.
+- Estimated API expenditure where pricing is configured.
+- Usage by school.
+- Usage by user role.
+
+C. SYSTEM HEALTH
+
+- Backend status.
+- Database status.
+- AI provider status.
+- Document-processing status.
+- Voice provider status.
+- Research service status.
+
+D. SAFEGUARDING CONFIGURATION
+
+- Authorised contacts.
+- Approved procedures.
+- Escalation settings.
+- Access permissions.
+- Audit history.
+
+E. KNOWLEDGE MANAGEMENT
+
+- Upload documents.
+- Manage sources.
+- Review processing status.
+- Update curriculum materials.
+- Remove obsolete resources.
+
+F. FEATURE CONTROLS
+
+- Enable or disable learner features.
+- Enable or disable teacher features.
+- Configure permitted upload types.
+- Configure rate limits.
+- Configure feature availability.
+
+PART 17: DESIGN AND USER EXPERIENCE
+
+The existing Mwalimu Hub application must retain its design identity.
+
+Use a clean, modern, premium light-mode interface.
+
+The interface should feel welcoming and intelligent.
+
+Use:
+
+- White and soft neutral surfaces.
+- Navy and blue brand accents.
+- Clear typography.
+- Rounded cards.
+- Subtle shadows.
+- Consistent spacing.
+- Accessible contrast.
+- Responsive layouts.
+- Clear icons.
+- Smooth but restrained transitions.
+
+Allow the existing Mwalimu Hub theme configuration to control Wafula's compatible visual elements.
+
+Do not independently introduce a dark theme if the existing product configuration is light mode.
+
+Wafula's mascot should appear naturally in the experience without occupying excessive screen space.
+
+On mobile, prioritise a clean conversational experience.
+
+PART 18: ACCESSIBILITY AND PERFORMANCE
+
+Implement:
+
+- Keyboard navigation.
+- Accessible labels.
+- Screen-reader-friendly controls.
+- Reduced-motion support.
+- Loading states.
+- Error states.
+- Empty states.
+- Mobile-first layouts.
+- Lazy loading where appropriate.
+- Efficient conversation pagination.
+- File upload progress.
+- Optimised image delivery.
+
+Do not load large animation assets unnecessarily.
+
+PART 19: OFFLINE AND CONNECTIVITY BEHAVIOUR
+
+Mwalimu Hub is intended to support offline-first school workflows.
+
+Wafula's architecture should:
+
+- Detect connectivity.
+- Preserve unsent draft messages locally.
+- Show when the user is offline.
+- Avoid pretending an AI request succeeded when it did not.
+- Retry safely where appropriate.
+- Prevent duplicate message submission.
+- Restore conversation state when connectivity returns.
+
+AI generation and live research require an internet connection unless a separately configured local model is available.
+
+Do not claim that cloud AI works offline.
+
+PART 20: TESTING
+
+Create and execute tests for:
+
+1. Authentication.
+2. Role permissions.
+3. School data isolation.
+4. Conversation creation.
+5. Conversation retrieval.
+6. Conversation deletion.
+7. Message submission.
+8. Provider-not-configured handling.
+9. Provider connection testing.
+10. Document uploads.
+11. File validation.
+12. RLS policies.
+13. Learning progress.
+14. Achievement creation.
+15. Admin configuration.
+16. Safeguarding access restrictions.
+17. Mobile responsiveness.
+18. Error handling.
+19. Offline draft preservation.
+20. Existing Mwalimu Hub regression tests.
+
+Do not claim tests passed unless they have actually been executed.
+
+Fix discovered errors.
+
+Do not leave broken imports, incomplete components, fake API responses or dead buttons.
+
+PART 21: DEPLOYMENT PREPARATION
+
+Prepare the application for deployment using the existing Mwalimu Hub hosting architecture.
+
+Respect the existing GitHub repository, branches and deployment arrangements.
+
+Do not replace the current hosting setup unnecessarily.
+
+Prepare:
+
+- Environment variable documentation.
+- Example environment file.
+- Database migration scripts.
+- Backend build configuration.
+- Frontend build configuration.
+- Storage configuration.
+- Health-check endpoint.
+- Deployment instructions.
+- Rollback instructions.
+- Secret configuration instructions.
+
+Ensure the production build succeeds.
+
+Do not deploy destructive database migrations automatically.
+
+Do not publish unfinished or insecure functionality.
+
+Do not claim the product is live until the necessary credentials, infrastructure and deployment checks have succeeded.
+
+PART 22: API KEY CONFIGURATION — WAIT FOR MY INPUT
+
+This project must reach a stage where I can provide API keys without having to rewrite the application.
+
+Create a clearly documented configuration list.
+
+Expected configuration categories:
+
+AI:
+
+- Gemini API key.
+- Anthropic API key.
+- OpenAI API key.
+
+Research:
+
+- Search provider API key.
+- Search provider endpoint if applicable.
+
+Voice:
+
+- Speech-to-text provider key.
+- Text-to-speech provider key.
+- Voice ID.
+
+Storage:
+
+- Supabase URL.
+- Supabase public/anon key.
+- Supabase service-role key in server-only secret storage.
+
+Other integrations:
+
+- Any additional credentials genuinely required by the selected implementation.
+
+Only configure providers that are actually used. Do not require every provider to be configured simultaneously.
+
+Use the existing Supabase configuration where available. Do not ask me to repeat credentials already configured.
+
+Create a secure setup checklist that tells me:
+
+1. Which key is required.
+2. Which provider it belongs to.
+3. Where it should be entered.
+4. Which backend service uses it.
+5. How to test the connection.
+
+Do not ask me for the keys during implementation.
+
+Finish all possible development first.
+
+PART 23: IMPLEMENTATION RULES
+
+You must work in the actual project files.
+
+Do not respond with a list of code snippets for me to assemble manually.
+
+Do not create a disconnected demo.
+
+Do not replace the entire existing application with a new starter template.
+
+Do not use hardcoded fake conversations as a substitute for backend functionality.
+
+Do not use fake progress statistics.
+
+Do not expose secrets.
+
+Do not make every feature depend on the AI provider being configured.
+
+Do not silently remove existing Mwalimu Hub features.
+
+When implementation requires a new package, install it only if appropriate and maintain compatibility with the existing project.
+
+Use clean, modular, maintainable TypeScript wherever the existing architecture supports it.
+
+Keep AI providers, research providers, voice providers and document-processing services interchangeable through configuration.
+
+When a feature cannot be completed without an external credential, implement its interface, backend adapter, configuration, validation and testing fallback.
+
+PART 24: FINAL ACCEPTANCE REQUIREMENTS
+
+The implementation is not complete until the following are true:
+
+- Wafula is accessible inside Mwalimu Hub.
+- The existing Mwalimu Hub login works.
+- Learner and teacher modes work according to permissions.
+- The chat interface is functional.
+- Conversations persist securely.
+- The mascot component works.
+- Teacher tools are implemented.
+- Learner tutoring tools are implemented.
+- Curriculum knowledge infrastructure exists.
+- Research infrastructure exists.
+- Document upload infrastructure exists.
+- Progress tracking infrastructure exists.
+- Career exploration infrastructure exists.
+- Safeguarding architecture exists.
+- AI provider adapters exist.
+- Administrator configuration exists.
+- API keys are not required to build the project.
+- Missing keys produce honest, understandable status messages.
+- Database migrations exist.
+- RLS policies are implemented.
+- The production build succeeds.
+- Existing Mwalimu Hub functionality remains intact.
+
+PART 25: FINAL REPORT
+
+When you finish, provide a factual implementation report containing:
+
+1. What you inspected.
+2. What you built.
+3. Which existing files you modified.
+4. Which new files you created.
+5. Database tables and migrations created.
+6. API routes implemented.
+7. Security controls implemented.
+8. Tests executed and their actual results.
+9. Features requiring external API credentials.
+10. Exact API keys I must provide later.
+11. Deployment steps remaining.
+12. Any unresolved errors or limitations.
+
+Separate completed work from pending work.
+
+Do not report a feature as complete merely because a placeholder interface exists.
+
+FINAL INSTRUCTION:
+
+Begin by inspecting the existing Mwalimu Hub project and the attached Wafula PDF.
+
+Then implement the entire Wafula AI infrastructure in the existing application.
+
+Do not stop at planning.
+
+Do not wait for API keys.
+
+Build everything possible now, test it, prepare the deployment and finish by presenting the exact credential configuration checklist for my next step.
