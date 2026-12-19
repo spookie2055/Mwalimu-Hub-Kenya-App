@@ -24,7 +24,6 @@ import {
   setCachedProfilePct,
   setProfileCompletionCache,
   setProfileCompletionDeferred,
-  type ProfileCompletionDraft,
 } from '../lib/profileCompletion';
 import { GlassCard, Pill, SaveButton } from './ui';
 
@@ -39,6 +38,26 @@ function getInitials(name: string): string {
   if (words.length === 0) return 'MH';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
+function toText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => toText(item).trim())
+      .filter(Boolean)
+      .join(', ');
+  }
+  return '';
+}
+
+function firstText(...values: unknown[]): string {
+  for (const val of values) {
+    const text = toText(val);
+    if (text.trim()) return text;
+  }
+  return '';
 }
 
 export function ProfileCompletionGate({
@@ -102,9 +121,9 @@ export function ProfileCompletionGate({
   // Hydrate initial values from stored draft -> profile -> learner/staff_contacts/school doc
   useEffect(() => {
     if (!profile) return;
-    const b = (storedDoc?.body ?? {}) as Partial<ProfileCompletionDraft>;
+    const b = (storedDoc?.body ?? {}) as Record<string, unknown>;
     const rawProfile = profile as unknown as Record<string, unknown>;
-    const lb = matchingLearnerDoc?.body ?? {};
+    const lb = (matchingLearnerDoc?.body ?? {}) as Record<string, unknown>;
     const sb = (settingsDoc?.body?.school ?? {}) as Record<string, unknown>;
     const staffPhone = getStaffContactPhone(staffContactsDocs, profile.id);
 
@@ -115,25 +134,28 @@ export function ProfileCompletionGate({
         ? rawProfile.email
         : '';
 
-    const nextFullName = b.fullName || profile.name || '';
-    const nextPhone = b.phone || staffPhone || String(lb.phone ?? '') || '';
-    const nextEmail = b.email || rawRecoveryEmail || '';
-    const nextCounty = b.county || String(sb.county ?? activeSchool?.county ?? '') || '';
-    const nextRoleDetail =
-      b.roleDetail ||
-      profile.cgrade ||
-      String(lb.grade ?? '') ||
-      (profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff');
-    const nextGuardianName = b.guardianName || String(lb.guardian ?? '') || '';
-    const nextGuardianPhone = b.guardianPhone || String(lb.phone ?? '') || '';
-    const nextTsc = b.tsc ?? profile.tsc ?? '';
-    const nextPhoto = b.photo || profile.photo || '';
-    const nextBio = b.bio || '';
-    const nextKemisCode =
-      b.kemisCode ||
-      String(settingsDoc?.body?.kemisCode ?? sb.kemisCode ?? activeSchool?.id?.slice(0, 8) ?? '') ||
-      '';
-    const nextUpiOrTsc = b.upiOrTsc || String(lb.upi ?? '') || '';
+    const nextFullName = firstText(b.fullName, profile.name);
+    const nextPhone = firstText(b.phone, staffPhone, lb.phone);
+    const nextEmail = firstText(b.email, rawRecoveryEmail);
+    const nextCounty = firstText(b.county, sb.county, activeSchool?.county);
+    const nextRoleDetail = firstText(
+      b.roleDetail,
+      profile.cgrade,
+      lb.grade,
+      profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff'
+    );
+    const nextGuardianName = firstText(b.guardianName, lb.guardian);
+    const nextGuardianPhone = firstText(b.guardianPhone, lb.phone);
+    const nextTsc = b.tsc !== undefined ? toText(b.tsc) : toText(profile.tsc);
+    const nextPhoto = firstText(b.photo, profile.photo);
+    const nextBio = toText(b.bio);
+    const nextKemisCode = firstText(
+      b.kemisCode,
+      settingsDoc?.body?.kemisCode,
+      sb.kemisCode,
+      activeSchool?.id?.slice(0, 8)
+    );
+    const nextUpiOrTsc = firstText(b.upiOrTsc, lb.upi);
 
     setFullName(nextFullName);
     setPhone(nextPhone);

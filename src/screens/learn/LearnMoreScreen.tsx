@@ -5,9 +5,6 @@ import {
   LifeBuoy,
   LogOut,
   MessageSquare,
-  Monitor,
-  Moon,
-  Sun,
   User,
   Video,
   Wallet,
@@ -16,24 +13,15 @@ import { NavLink } from 'react-router';
 import { ProductLogo } from '../../components/brand/ProductLogo';
 import { GlassCard, SectionHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { isWebAppEnvironment, useTheme, type ThemePreference } from '../../context/ThemeContext';
 import { useDocs } from '../../hooks/useDocs';
 import { PRODUCT_POWERED_BY } from '../../lib/brand';
 import { canLearnersSeeFees } from '../../lib/fees';
 
 export function LearnMoreScreen() {
   const { signOut } = useAuth();
-  const { preference, setPreference } = useTheme();
-  const isWeb = isWebAppEnvironment();
   const { docs: schoolDocs } = useDocs('school');
   const settingsDoc = schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0] ?? null;
   const showFees = canLearnersSeeFees(settingsDoc?.body);
-
-  const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
-    { value: 'system', label: 'Phone', icon: Monitor },
-    { value: 'light', label: 'Light', icon: Sun },
-    { value: 'dark', label: 'Dark', icon: Moon },
-  ];
 
   return (
     <div className="space-y-6 pb-6">
@@ -223,33 +211,6 @@ export function LearnMoreScreen() {
           </button>
         </div>
       </section>
-
-      {!isWeb && (
-        <GlassCard as="section" padding="md" className="space-y-3">
-          <p className="mh-label">App theme</p>
-          <div className="grid grid-cols-3 gap-2">
-            {themeOptions.map((opt) => {
-              const Icon = opt.icon;
-              const selected = preference === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setPreference(opt.value)}
-                  className={
-                    selected
-                      ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                      : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                  }
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </GlassCard>
-      )}
 
       <div className="pt-2 flex items-center justify-center gap-2.5">
         <ProductLogo

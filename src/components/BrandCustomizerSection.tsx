@@ -1,19 +1,22 @@
 import { useState, type ChangeEvent } from 'react';
-import { Check, Image as ImageIcon, Palette, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { Check, Image as ImageIcon, LayoutGrid, Palette, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { BRAND_ASSETS } from '../lib/brand';
 import { resizeImageUnderLimit } from '../lib/imageResize';
 import { getSafeBadgeUrl } from '../lib/resultsHelpers';
 import {
+  DASHBOARD_TILE_STYLES,
   DEFAULT_BRAND_THEME,
   SCHOOL_THEME_PRESETS,
   computeThemeCssVars,
+  getReadableTextOnColor,
   normalizeHexColor,
   resolveEffectiveAppIconUrl,
   sanitizeBrandThemeConfig,
   type AppIconMode,
   type BrandThemeConfig,
+  type DashboardTileStyle,
 } from '../lib/themePresets';
 import { Chip, GlassCard } from './ui';
 
@@ -33,7 +36,6 @@ export function BrandCustomizerSection({
   onChange,
 }: BrandCustomizerSectionProps) {
   const {
-    theme,
     schoolBrandConfig,
     userBrandOverride,
     schoolBadgeUrl,
@@ -55,7 +57,8 @@ export function BrandCustomizerSection({
     currentConfig,
     resolvedSchoolBadge
   );
-  const computedPreview = computeThemeCssVars(currentConfig, theme === 'dark');
+  const computedPreview = computeThemeCssVars(currentConfig, false);
+  const activeTileStyle: DashboardTileStyle = currentConfig.tileStyle ?? 'clean';
 
   const commitChange = (next: BrandThemeConfig) => {
     const clean = sanitizeBrandThemeConfig(next);
@@ -95,6 +98,13 @@ export function BrandCustomizerSection({
     });
   };
 
+  const handleTileStyle = (tileStyle: DashboardTileStyle) => {
+    commitChange({
+      ...currentConfig,
+      tileStyle,
+    });
+  };
+
   const handleIconMode = (nextMode: AppIconMode) => {
     if (nextMode === 'school' && !resolvedSchoolBadge) {
       showError('Upload a school badge first to use it as the app icon.');
@@ -124,7 +134,7 @@ export function BrandCustomizerSection({
       });
       showSuccess(
         isPersonal
-          ? 'Main app icon updated for your device.'
+          ? 'Main app icon updated for your account on this device.'
           : 'Main app icon ready. Tap Save school & report settings to publish.'
       );
     } catch (err) {
@@ -136,19 +146,19 @@ export function BrandCustomizerSection({
   };
 
   return (
-    <GlassCard as="section" padding="md" className="space-y-4">
+    <GlassCard as="section" padding="md" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
-            <Palette className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
-            <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              {isPersonal ? 'Personal theme colors & app icon' : 'School theme colors & main app icon'}
+            <Palette className="h-4 w-4 text-[var(--mh-primary-text,var(--mh-primary))] shrink-0" aria-hidden="true" />
+            <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)]">
+              {isPersonal ? 'Personal light theme & dashboard style' : 'School brand theme & app icon'}
             </h3>
           </div>
           <p className="text-xs font-semibold text-[var(--mh-muted)]">
             {isPersonal
-              ? 'Override the school theme colors and main app icon to match your preference on this device.'
-              : 'Set the default accent palette and main app icon across dashboards, navigation, and app shortcuts.'}
+              ? 'Always light mode with automatic WCAG contrast. Saved privately to your account.'
+              : 'Set the default light-mode colour palette and main app icon across your school workspace.'}
           </p>
         </div>
 
@@ -157,7 +167,7 @@ export function BrandCustomizerSection({
             type="button"
             onClick={() => {
               setUserBrandOverride(null);
-              showSuccess('Switched back to school default colors and icon.');
+              showSuccess('Switched back to school default theme.');
             }}
             className="btn-tonal !min-h-[38px] !px-3 !text-xs shrink-0"
           >
@@ -178,34 +188,53 @@ export function BrandCustomizerSection({
         )}
       </div>
 
-      {/* Color Presets */}
+      {/* Live WCAG contrast preview bar */}
+      <div className="rounded-[14px] border border-[var(--mh-line)] bg-slate-50/80 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold text-[var(--mh-navy)]">Contrast check</p>
+          <p className="text-[11px] font-semibold text-[var(--mh-muted)] tabular-nums">
+            Ratio {computedPreview.primaryContrastRatio}:1 · {computedPreview.primaryContrastRatio >= 4.5 ? 'WCAG AA passed' : 'Auto-adjusted text'} · Light mode locked
+          </p>
+        </div>
+        <button
+          type="button"
+          className="px-4 min-h-[38px] rounded-[12px] text-xs font-extrabold transition-colors"
+          style={{
+            backgroundColor: computedPreview.basePrimary,
+            color: computedPreview.primaryFg,
+          }}
+        >
+          Sample Action
+        </button>
+      </div>
+
+      {/* 17 Curated Color Presets */}
       <div className="space-y-2">
-        <p className="mh-label">Color presets</p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <p className="mh-label">Colour presets ({SCHOOL_THEME_PRESETS.length} + custom)</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
           {SCHOOL_THEME_PRESETS.map((preset) => {
             const active =
               currentConfig.presetId === preset.id && !currentConfig.primaryHex;
+            const checkFg = getReadableTextOnColor(preset.primary);
             return (
               <button
                 key={preset.id}
                 type="button"
                 onClick={() => handleSelectPreset(preset.id)}
-                className={`min-h-[46px] px-3 py-2 rounded-[14px] border text-left flex items-center gap-2.5 transition-all duration-200 ${
+                className={`min-h-[44px] px-2.5 py-2 rounded-[12px] border text-left flex items-center gap-2 transition-colors ${
                   active
-                    ? 'border-[var(--mh-primary)] bg-[rgba(var(--mh-primary-rgb),0.10)] shadow-[0_0_14px_-4px_rgba(var(--mh-primary-rgb),0.4)]'
-                    : 'border-[var(--mh-line)] bg-[var(--mh-bg)]/50 hover:border-[var(--mh-primary)]/40'
+                    ? 'border-[var(--mh-primary)] bg-[rgba(var(--mh-primary-rgb),0.09)]'
+                    : 'border-[var(--mh-line)] bg-white hover:border-[var(--mh-primary)]/40'
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className="h-6 w-6 rounded-full shrink-0 border border-white/60 shadow-sm flex items-center justify-center"
-                  style={{
-                    background: `linear-gradient(135deg, ${preset.primary2}, ${preset.primary})`,
-                  }}
+                  className="h-5 w-5 rounded-full shrink-0 border border-slate-900/10 flex items-center justify-center"
+                  style={{ backgroundColor: preset.primary }}
                 >
-                  {active && <Check className="h-3.5 w-3.5 text-white" />}
+                  {active && <Check className="h-3 w-3" style={{ color: checkFg }} />}
                 </span>
-                <span className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                <span className="text-xs font-bold text-[var(--mh-navy)] truncate">
                   {preset.label}
                 </span>
               </button>
@@ -216,12 +245,12 @@ export function BrandCustomizerSection({
 
       {/* Custom Hex Pickers */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-        <label className="min-h-[54px] rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 px-3 py-2 flex items-center justify-between gap-3 cursor-pointer">
+        <label className="min-h-[54px] rounded-[14px] border border-[var(--mh-line)] bg-white px-3 py-2 flex items-center justify-between gap-3 cursor-pointer">
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Primary brand color
+            <p className="text-xs font-extrabold text-[var(--mh-navy)]">
+              Custom primary colour
             </p>
-            <p className="text-[11px] font-bold uppercase text-[var(--mh-muted)] num">
+            <p className="text-[11px] font-bold uppercase text-[var(--mh-muted)] tabular-nums">
               {computedPreview.basePrimary}
             </p>
           </div>
@@ -234,12 +263,12 @@ export function BrandCustomizerSection({
           />
         </label>
 
-        <label className="min-h-[54px] rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 px-3 py-2 flex items-center justify-between gap-3 cursor-pointer">
+        <label className="min-h-[54px] rounded-[14px] border border-[var(--mh-line)] bg-white px-3 py-2 flex items-center justify-between gap-3 cursor-pointer">
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Highlight &amp; glow accent
+            <p className="text-xs font-extrabold text-[var(--mh-navy)]">
+              Highlight &amp; accent colour
             </p>
-            <p className="text-[11px] font-bold uppercase text-[var(--mh-muted)] num">
+            <p className="text-[11px] font-bold uppercase text-[var(--mh-muted)] tabular-nums">
               {computedPreview.baseGold}
             </p>
           </div>
@@ -253,6 +282,36 @@ export function BrandCustomizerSection({
         </label>
       </div>
 
+      {/* Dashboard Tile Style Selector */}
+      <div className="space-y-2.5 pt-2 border-t border-[var(--mh-line)]">
+        <div className="flex items-center gap-2">
+          <LayoutGrid className="h-4 w-4 text-[var(--mh-primary-text,var(--mh-primary))] shrink-0" aria-hidden="true" />
+          <p className="mh-label">Dashboard tile style</p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {DASHBOARD_TILE_STYLES.map((style) => {
+            const active = activeTileStyle === style.id;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                onClick={() => handleTileStyle(style.id)}
+                className={`rounded-[12px] border px-3 py-2.5 text-left transition-colors ${
+                  active
+                    ? 'border-[var(--mh-primary)] bg-[rgba(var(--mh-primary-rgb),0.08)]'
+                    : 'border-[var(--mh-line)] bg-white hover:border-[var(--mh-primary)]/40'
+                }`}
+              >
+                <p className="text-xs font-extrabold text-[var(--mh-navy)]">{style.label}</p>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)] mt-0.5 leading-snug">
+                  {style.description}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Main App Icon Selector */}
       <div className="space-y-3 pt-2 border-t border-[var(--mh-line)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -262,7 +321,7 @@ export function BrandCustomizerSection({
               Used for the app icon, navigation badge, browser tab icon, and sign-in crest
             </p>
           </div>
-          <div className="flex items-center gap-2 rounded-[14px] bg-white px-2.5 py-1.5 border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] shrink-0">
+          <div className="flex items-center gap-2 rounded-[14px] bg-white px-2.5 py-1.5 border border-[var(--mh-line)] shrink-0">
             <img
               src={currentPreviewIcon || BRAND_ASSETS.logoIcon}
               alt={`${resolvedSchoolName} icon preview`}
@@ -307,7 +366,7 @@ export function BrandCustomizerSection({
         </div>
 
         {currentConfig.appIconMode === 'custom' && (
-          <div className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3 space-y-2.5">
+          <div className="rounded-[14px] border border-[var(--mh-line)] bg-slate-50/70 p-3 space-y-2.5">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"

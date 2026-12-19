@@ -61,7 +61,11 @@ export function Skeleton({
     return (
       <div aria-busy="true" aria-label="Loading card" className={`space-y-3 ${className}`.trim()}>
         {Array.from({ length: count }).map((_, i) => (
-          <div key={i} className="glass p-5 space-y-3">
+          <div
+            key={i}
+            className="glass !rounded-[24px] p-5 space-y-3 mh-pop-in"
+            style={{ animationDelay: `${i * 70}ms` }}
+          >
             <div className="skeleton h-4 w-1/3" />
             <div className="skeleton h-3 w-4/5" />
             <div className="skeleton h-3 w-2/3" />

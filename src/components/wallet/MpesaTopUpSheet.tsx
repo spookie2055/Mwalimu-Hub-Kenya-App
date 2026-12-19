@@ -486,8 +486,8 @@ export function MpesaTopUpSheet({
                     }}
                     className={`min-h-[40px] px-1.5 rounded-[12px] num text-xs font-extrabold transition ${
                       selected
-                        ? 'bg-[var(--mh-primary)] text-white shadow-sm'
-                        : 'bg-[var(--mh-bg)] dark:bg-white/5 border border-[var(--mh-line)] text-[var(--mh-navy)] dark:text-[var(--mh-text)]'
+                        ? 'bg-[var(--mh-primary)] text-[var(--mh-primary-fg,#ffffff)] shadow-sm'
+                        : 'bg-[var(--mh-bg)] border border-[var(--mh-line)] text-[var(--mh-navy)]'
                     }`}
                   >
                     {preset.toLocaleString('en-KE')}

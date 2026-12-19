@@ -35,7 +35,7 @@ import { StaffEmailPrompt } from './StaffEmailPrompt';
 import { WafulaTour } from './WafulaTour';
 import { WhatsNewModal } from './WhatsNewModal';
 import { ProductLogo } from './brand/ProductLogo';
-import { GlassCard, Skeleton } from './ui';
+import { FriendlyLoader, GlassCard, Skeleton } from './ui';
 
 // [3] Low data use: lazy-load heavy modules (PDF, OCR, charts, analytics, live class, forms) only when visited
 const ParentResultsPortalScreen = lazy(() =>
@@ -157,7 +157,8 @@ const TeachEmailAdminScreen = lazy(() =>
 function RouteFallback() {
   return (
     <div className="space-y-4 py-2">
-      <Skeleton variant="card" count={2} />
+      <FriendlyLoader compact label="Loading your page…" />
+      <Skeleton variant="card" count={1} />
     </div>
   );
 }
@@ -209,16 +210,17 @@ function SplashOverlay({ visible }: { visible: boolean }) {
         />
         <GlassCard
           padding="lg"
-          className="relative !rounded-[26px] !bg-[var(--mh-surface-solid)]/95 px-8 py-7 flex flex-col items-center gap-4 text-center min-w-[260px]"
+          className="relative !rounded-[30px] !bg-white/96 px-8 py-7 flex flex-col items-center gap-3 text-center min-w-[270px] border border-white shadow-[0_20px_48px_-14px_rgba(30,64,145,0.22)]"
         >
-          <ProductLogo
-            variant="stacked"
-            className="!border-0 !shadow-none !p-1"
-            imgClassName="h-24 w-auto object-contain select-none"
+          <FriendlyLoader
+            label="Welcome to Mwalimu Hub"
+            subtitle="Learn · Teach · Excel"
           />
-          <p className="font-[var(--font-head)] text-sm font-extrabold tracking-wide text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-            Learn · Teach · Excel
-          </p>
+          <ProductLogo
+            variant="icon"
+            className="!border-0 !shadow-none !p-0.5 opacity-80"
+            imgClassName="h-6 w-auto object-contain select-none"
+          />
         </GlassCard>
       </div>
     </div>

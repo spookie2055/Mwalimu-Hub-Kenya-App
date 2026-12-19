@@ -2,6 +2,7 @@ import { BRAND_ASSETS, PRODUCT_NAME } from './brand';
 import { getSafeBadgeUrl } from './resultsHelpers';
 
 export type AppIconMode = 'mwalimu' | 'school' | 'custom';
+export type DashboardTileStyle = 'clean' | 'tinted' | 'bordered' | 'solid-accent';
 
 export interface BrandThemeConfig {
   presetId: string;
@@ -9,6 +10,7 @@ export interface BrandThemeConfig {
   accentHex?: string;
   appIconMode: AppIconMode;
   customIconUrl?: string;
+  tileStyle?: DashboardTileStyle;
 }
 
 export interface ThemePreset {
@@ -23,57 +25,38 @@ export interface ThemePreset {
 export const DEFAULT_BRAND_THEME: BrandThemeConfig = {
   presetId: 'royal-blue',
   appIconMode: 'mwalimu',
+  tileStyle: 'clean',
 };
 
 export const SCHOOL_THEME_PRESETS: ReadonlyArray<ThemePreset> = [
-  {
-    id: 'royal-blue',
-    label: 'Royal Blue',
-    primary: '#0038c7',
-    primary2: '#1b5cff',
-    navy: '#0d1b5e',
-    gold: '#d9a21b',
-  },
-  {
-    id: 'emerald',
-    label: 'Emerald',
-    primary: '#0b7a4b',
-    primary2: '#15a064',
-    navy: '#073b26',
-    gold: '#e0a91f',
-  },
-  {
-    id: 'crimson',
-    label: 'Crimson',
-    primary: '#b91c1c',
-    primary2: '#e12d39',
-    navy: '#4c0d0d',
-    gold: '#eab308',
-  },
-  {
-    id: 'violet',
-    label: 'Violet',
-    primary: '#6d28d9',
-    primary2: '#8b5cf6',
-    navy: '#2d1160',
-    gold: '#f59e0b',
-  },
-  {
-    id: 'teal',
-    label: 'Ocean Teal',
-    primary: '#0f766e',
-    primary2: '#14b8a6',
-    navy: '#083a37',
-    gold: '#f59e0b',
-  },
-  {
-    id: 'amber-navy',
-    label: 'Amber Navy',
-    primary: '#b45309',
-    primary2: '#d97706',
-    navy: '#10214d',
-    gold: '#fbbf24',
-  },
+  { id: 'royal-blue', label: 'Royal Blue', primary: '#0038c7', primary2: '#1b5cff', navy: '#0d1b5e', gold: '#d9a21b' },
+  { id: 'navy-blue', label: 'Navy Blue', primary: '#1e3a8a', primary2: '#2563eb', navy: '#0f1f4b', gold: '#d9a21b' },
+  { id: 'sky-blue', label: 'Sky Blue', primary: '#38bdf8', primary2: '#7dd3fc', navy: '#0c4a6e', gold: '#0284c7' },
+  { id: 'teal', label: 'Teal', primary: '#0f766e', primary2: '#14b8a6', navy: '#083a37', gold: '#f59e0b' },
+  { id: 'emerald', label: 'Emerald Green', primary: '#0b7a4b', primary2: '#15a064', navy: '#073b26', gold: '#e0a91f' },
+  { id: 'forest-green', label: 'Forest Green', primary: '#166534', primary2: '#15803d', navy: '#0b321b', gold: '#ca8a04' },
+  { id: 'purple', label: 'Purple', primary: '#7e22ce', primary2: '#9333ea', navy: '#3b0764', gold: '#f59e0b' },
+  { id: 'violet', label: 'Violet', primary: '#6d28d9', primary2: '#8b5cf6', navy: '#2d1160', gold: '#f59e0b' },
+  { id: 'burgundy', label: 'Burgundy', primary: '#881337', primary2: '#be123c', navy: '#4c0519', gold: '#d97706' },
+  { id: 'rose', label: 'Rose', primary: '#e11d48', primary2: '#fb7185', navy: '#6b0f26', gold: '#f59e0b' },
+  { id: 'coral', label: 'Coral', primary: '#e05a47', primary2: '#f07c6a', navy: '#5a1e16', gold: '#0d9488' },
+  { id: 'orange', label: 'Orange', primary: '#ea580c', primary2: '#f97316', navy: '#5a2104', gold: '#0284c7' },
+  { id: 'amber', label: 'Amber', primary: '#f59e0b', primary2: '#fbbf24', navy: '#5c3104', gold: '#1d4ed8' },
+  { id: 'gold', label: 'Gold', primary: '#eab308', primary2: '#facc15', navy: '#422006', gold: '#1e3a8a' },
+  { id: 'slate', label: 'Slate', primary: '#475569', primary2: '#64748b', navy: '#1e293b', gold: '#0284c7' },
+  { id: 'charcoal', label: 'Charcoal', primary: '#27272a', primary2: '#3f3f46', navy: '#18181b', gold: '#d9a21b' },
+  { id: 'turquoise', label: 'Turquoise', primary: '#06b6d4', primary2: '#22d3ee', navy: '#164e63', gold: '#f59e0b' },
+];
+
+export const DASHBOARD_TILE_STYLES: ReadonlyArray<{
+  id: DashboardTileStyle;
+  label: string;
+  description: string;
+}> = [
+  { id: 'clean', label: 'Clean', description: 'Crisp white cards with subtle borders' },
+  { id: 'tinted', label: 'Tinted', description: 'Soft theme-tinted surfaces' },
+  { id: 'bordered', label: 'Bordered', description: 'Distinct themed outline frames' },
+  { id: 'solid-accent', label: 'Accent', description: 'Bold header stripe with high contrast' },
 ];
 
 export function normalizeHexColor(value: unknown, fallback = '#0038c7'): string {
@@ -99,6 +82,32 @@ export function hexToRgbTriplet(hex: string): string {
   return `${r}, ${g}, ${b}`;
 }
 
+export function relativeLuminance(hex: string): number {
+  const [r8, g8, b8] = hexToRgbTuple(hex);
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+}
+
+export function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Math.round(((lighter + 0.05) / (darker + 0.05)) * 100) / 100;
+}
+
+/**
+ * Picks dark or white foreground text guaranteeing highest WCAG AA contrast (>= 4.5:1 where possible).
+ */
+export function getReadableTextOnColor(bgHex: string, darkCandidate = '#0f172a', lightCandidate = '#ffffff'): string {
+  const darkRatio = contrastRatio(bgHex, darkCandidate);
+  const lightRatio = contrastRatio(bgHex, lightCandidate);
+  return lightRatio >= darkRatio ? lightCandidate : darkCandidate;
+}
+
 export function mixHex(hexA: string, hexB: string, weightB: number): string {
   const w = Math.min(1, Math.max(0, weightB));
   const [r1, g1, b1] = hexToRgbTuple(hexA);
@@ -115,14 +124,19 @@ export function sanitizeBrandThemeConfig(raw: unknown): BrandThemeConfig {
   }
   const rec = raw as Record<string, unknown>;
   const presetIdRaw = typeof rec.presetId === 'string' ? rec.presetId.trim() : 'royal-blue';
+  const legacyAlias = presetIdRaw === 'crimson' ? 'burgundy' : presetIdRaw === 'amber-navy' ? 'amber' : presetIdRaw;
   const validPreset =
-    presetIdRaw === 'custom' || SCHOOL_THEME_PRESETS.some((p) => p.id === presetIdRaw)
-      ? presetIdRaw
+    legacyAlias === 'custom' || SCHOOL_THEME_PRESETS.some((p) => p.id === legacyAlias)
+      ? legacyAlias
       : 'royal-blue';
 
   const modeRaw = typeof rec.appIconMode === 'string' ? rec.appIconMode.trim() : 'mwalimu';
   const appIconMode: AppIconMode =
     modeRaw === 'school' || modeRaw === 'custom' ? modeRaw : 'mwalimu';
+
+  const tileRaw = typeof rec.tileStyle === 'string' ? rec.tileStyle.trim() : 'clean';
+  const tileStyle: DashboardTileStyle =
+    tileRaw === 'tinted' || tileRaw === 'bordered' || tileRaw === 'solid-accent' ? tileRaw : 'clean';
 
   const primaryHex =
     typeof rec.primaryHex === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(rec.primaryHex.trim())
@@ -143,10 +157,15 @@ export function sanitizeBrandThemeConfig(raw: unknown): BrandThemeConfig {
     accentHex,
     appIconMode,
     customIconUrl,
+    tileStyle,
   };
 }
 
-export function computeThemeCssVars(config: BrandThemeConfig, isDark: boolean) {
+/**
+ * Always computes permanent LIGHT-MODE CSS variables with WCAG AA foreground contrast.
+ * The `isDark` parameter is kept optional for backward compatibility but light mode is always enforced.
+ */
+export function computeThemeCssVars(config: BrandThemeConfig, _isDark = false) {
   const safe = sanitizeBrandThemeConfig(config);
   const preset =
     SCHOOL_THEME_PRESETS.find((p) => p.id === safe.presetId) ?? SCHOOL_THEME_PRESETS[0];
@@ -163,43 +182,64 @@ export function computeThemeCssVars(config: BrandThemeConfig, isDark: boolean) {
 
   const baseNavy =
     safe.presetId === 'custom' || safe.primaryHex
-      ? mixHex(basePrimary, '#060c24', 0.56)
+      ? mixHex(basePrimary, '#060c24', 0.62)
       : preset.navy;
 
   const baseGold = safe.accentHex ? normalizeHexColor(safe.accentHex, preset.gold) : preset.gold;
 
-  const darkReadablePrimary =
-    safe.presetId === 'royal-blue' && !safe.primaryHex
-      ? '#8da2ff'
-      : mixHex(basePrimary, '#ffffff', 0.48);
+  const primaryFg = getReadableTextOnColor(basePrimary);
+  const accentFg = getReadableTextOnColor(baseGold);
+  const primaryContrastRatio = contrastRatio(basePrimary, primaryFg);
 
-  const primary = isDark ? darkReadablePrimary : basePrimary;
-  const primary2 = basePrimary2;
-  const primaryRgb = hexToRgbTriplet(primary);
+  // Darken primary link/text color if chosen primary is too bright against white cards
+  const primaryTextSafe =
+    contrastRatio(basePrimary, '#ffffff') >= 4.5
+      ? basePrimary
+      : mixHex(basePrimary, '#0f172a', 0.45);
+
+  const primaryRgb = hexToRgbTriplet(basePrimary);
   const goldRgb = hexToRgbTriplet(baseGold);
-  const lightBg = mixHex('#e1e8f5', basePrimary, 0.06);
-  const lightBg2 = mixHex('#d3dff1', basePrimary, 0.09);
-  const metaThemeColor = isDark ? '#0a1020' : basePrimary;
+  const lightBg = mixHex('#f1f5f9', basePrimary, 0.045);
+  const lightBg2 = mixHex('#e2e8f0', basePrimary, 0.075);
+  const borderColor = mixHex('#cbd5e1', basePrimary, 0.09);
 
   return {
     basePrimary,
     basePrimary2,
     baseNavy,
     baseGold,
-    primary,
-    primary2,
+    primary: basePrimary,
+    primary2: basePrimary2,
+    primaryFg,
+    accentFg,
+    primaryContrastRatio,
+    primaryTextSafe,
     primaryRgb,
     goldRgb,
-    metaThemeColor,
+    metaThemeColor: basePrimary,
+    tileStyle: safe.tileStyle ?? 'clean',
     cssVars: {
-      '--mh-primary': primary,
-      '--mh-primary-2': primary2,
+      '--mh-primary': basePrimary,
+      '--mh-primary-fg': primaryFg,
+      '--mh-primary-text': primaryTextSafe,
+      '--mh-primary-2': basePrimary2,
       '--mh-primary-rgb': primaryRgb,
+      '--mh-secondary': baseNavy,
       '--mh-navy': baseNavy,
+      '--mh-accent': baseGold,
       '--mh-gold': baseGold,
+      '--mh-accent-fg': accentFg,
       '--mh-gold-rgb': goldRgb,
-      '--mh-bg': isDark ? '#0a1020' : lightBg,
-      '--mh-bg-2': isDark ? '#0e1730' : lightBg2,
+      '--mh-bg': lightBg,
+      '--mh-bg-2': lightBg2,
+      '--mh-surface-solid': '#ffffff',
+      '--mh-text': '#0f172a',
+      '--mh-muted': '#475569',
+      '--mh-line': borderColor,
+      '--mh-border': borderColor,
+      '--mh-ee': '#047857',
+      '--mh-ae': '#b45309',
+      '--mh-be': '#b91c1c',
     } as Record<string, string>,
   };
 }
@@ -254,7 +294,6 @@ export function applyDynamicFaviconAndManifest(options: {
     themeMeta.setAttribute('content', options.themeColor);
   }
 
-  // Update dynamic runtime manifest so installed PWAs/tabs reflect school brand & app icon
   try {
     if (activeManifestBlobUrl) {
       URL.revokeObjectURL(activeManifestBlobUrl);
@@ -279,7 +318,7 @@ export function applyDynamicFaviconAndManifest(options: {
       start_url: '/',
       display: 'standalone',
       theme_color: options.themeColor,
-      background_color: '#0a1020',
+      background_color: '#f1f5f9',
       icons: isCustomIcon
         ? [
             { src: resolvedIcon, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },

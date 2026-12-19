@@ -24,6 +24,8 @@ export function M3BottomSheet({
 }: M3BottomSheetProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -33,12 +35,15 @@ export function M3BottomSheet({
 
     const rafId = window.requestAnimationFrame(() => {
       if (bodyRef.current) bodyRef.current.scrollTop = 0;
-      panelRef.current?.focus({ preventScroll: true });
+      const activeInside = panelRef.current?.contains(document.activeElement);
+      if (!activeInside) {
+        panelRef.current?.focus({ preventScroll: true });
+      }
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab' && panelRef.current) {
@@ -66,7 +71,7 @@ export function M3BottomSheet({
         prevFocused.focus({ preventScroll: true });
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -155,6 +160,10 @@ export function M3ConfirmSheet({
   busy = false,
 }: M3ConfirmSheetProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+  onCloseRef.current = onClose;
+  busyRef.current = busy;
 
   useEffect(() => {
     if (!open) return;
@@ -163,11 +172,14 @@ export function M3ConfirmSheet({
     document.body.style.overflow = 'hidden';
 
     const rafId = window.requestAnimationFrame(() => {
-      panelRef.current?.focus({ preventScroll: true });
+      const activeInside = panelRef.current?.contains(document.activeElement);
+      if (!activeInside) {
+        panelRef.current?.focus({ preventScroll: true });
+      }
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
+      if (e.key === 'Escape' && !busyRef.current) onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -178,7 +190,7 @@ export function M3ConfirmSheet({
         prevFocused.focus({ preventScroll: true });
       }
     };
-  }, [open, busy, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 

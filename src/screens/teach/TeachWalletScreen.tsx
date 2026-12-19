@@ -65,6 +65,14 @@ import {
   generateWalletId,
   triggerCsvDownload,
 } from '../../lib/walletStatements';
+import { downloadInvoicePdf } from '../../lib/invoicePdf';
+import {
+  calculateServiceChargeBreakdown,
+  formatKesDecimal,
+  type MonetisationInvoice,
+  type ServicePricingConfig,
+} from '../../lib/monetisation';
+import { fetchInvoices, fetchPricingCatalogue } from '../../lib/monetisationApi';
 import type { UserProfile } from '../../types/app';
 
 function getCouponStatusUi(status: string): { label: string; tone: PillTone } {
@@ -116,6 +124,8 @@ export function TeachWalletScreen() {
   // Admin target wallet selector: 'school' or teacher profile ID
   const [adminSelectedTarget, setAdminSelectedTarget] = useState<string>('school');
   const [copiedWalletId, setCopiedWalletId] = useState(false);
+  const [servicePricing, setServicePricing] = useState<ServicePricingConfig[]>([]);
+  const [walletInvoices, setWalletInvoices] = useState<MonetisationInvoice[]>([]);
 
   // Head Teacher: Create Coupon form + one-time code reveal (ephemeral memory only)
   const [createCouponOpen, setCreateCouponOpen] = useState(false);
@@ -171,6 +181,26 @@ export function TeachWalletScreen() {
       showError('Could not copy automatically. Select the Wallet ID manually.');
     }
   };
+
+  useEffect(() => {
+    if (isStudent) return;
+    let active = true;
+    Promise.all([
+      fetchPricingCatalogue().catch(() => null),
+      fetchInvoices({ schoolId: effectiveSchoolId }).catch(() => null),
+    ]).then(([pricingRes, invRes]) => {
+      if (!active) return;
+      if (pricingRes?.pricing) {
+        setServicePricing(pricingRes.pricing.filter((p) => p.isActive));
+      }
+      if (invRes?.invoices) {
+        setWalletInvoices(invRes.invoices);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isStudent, effectiveSchoolId, statusData?.balance]);
 
   const handleDownloadStatement = () => {
     const csv = buildWalletStatementCsv({
@@ -1272,6 +1302,76 @@ export function TeachWalletScreen() {
             </div>
           )}
         </section>
+
+        {/* Transparent Service Pricing & Verified PDF Invoices */}
+        {(servicePricing.length > 0 || walletInvoices.length > 0) && (
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {servicePricing.length > 0 && (
+              <GlassCard padding="md" className="space-y-2.5">
+                <div>
+                  <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                    Current Service Rates
+                  </h2>
+                  <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                    Live central pricing — provider costs &amp; PLATFORM FEES are included inside each rate
+                  </p>
+                </div>
+                <div className="divide-y divide-[var(--mh-line)] text-xs">
+                  {servicePricing.slice(0, 8).map((svc) => {
+                    const brk = calculateServiceChargeBreakdown(svc, 1);
+                    return (
+                      <div key={svc.serviceKey} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[var(--mh-navy)] truncate">{svc.label}</p>
+                          <p className="text-[11px] text-[var(--mh-muted)] tabular-nums">
+                            {svc.chargingUnit} · PLATFORM FEES {formatKesDecimal(brk.platformFeesKes)}
+                            {brk.externalProviderCostKes > 0 ? ` · Provider ${formatKesDecimal(brk.externalProviderCostKes)}` : ''}
+                          </p>
+                        </div>
+                        <span className="font-extrabold tabular-nums text-[var(--mh-navy)] shrink-0">
+                          {formatKesDecimal(brk.unitPriceKes)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </GlassCard>
+            )}
+
+            {walletInvoices.length > 0 && (
+              <GlassCard padding="md" className="space-y-2.5">
+                <div>
+                  <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                    Verified Invoices ({walletInvoices.length})
+                  </h2>
+                  <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                    Download official PDF receipts for completed charges
+                  </p>
+                </div>
+                <div className="divide-y divide-[var(--mh-line)] text-xs">
+                  {walletInvoices.slice(0, 6).map((inv) => (
+                    <div key={inv.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-[var(--mh-navy)] truncate">{inv.invoiceNumber}</p>
+                        <p className="text-[11px] text-[var(--mh-muted)] truncate tabular-nums">
+                          {inv.serviceDescription} · {formatKesDecimal(inv.totalDeductedKes)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadInvoicePdf(inv)}
+                        className="btn-tonal !min-h-[34px] !px-3 text-[11px] shrink-0 inline-flex items-center gap-1"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>PDF</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </GlassCard>
+            )}
+          </section>
+        )}
       </div>
 
       {/* Collapsed Top-Up Modal */}

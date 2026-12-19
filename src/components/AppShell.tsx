@@ -1,9 +1,9 @@
-import { HelpCircle, LifeBuoy, LogOut, Monitor, Moon, Settings, Sun, User, type LucideIcon } from 'lucide-react';
+import { HelpCircle, LifeBuoy, LogOut, Settings, User } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { AppShellContext } from '../context/AppShellContext';
 import { useAuth } from '../context/AuthContext';
-import { isWebAppEnvironment, useTheme, type ThemePreference } from '../context/ThemeContext';
+import { useTheme } from '../context/ThemeContext';
 import { useDocs } from '../hooks/useDocs';
 import { PRODUCT_ATTRIBUTION, getSchoolBrand } from '../lib/brand';
 import { initScrollMotion } from '../lib/scrollMotion';
@@ -115,8 +115,7 @@ function getPageTitle(pathname: string, isHead = true): string {
 
 export function AppShell() {
   const { profile, activeSchool, isPlatformAdmin, signOut } = useAuth();
-  const isWeb = isWebAppEnvironment();
-  const { preference, setPreference, syncSchoolBrandContext } = useTheme();
+  const { syncSchoolBrandContext, syncUserThemeScope } = useTheme();
   const { docs: schoolDocs } = useDocs('school');
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const location = useLocation();
@@ -153,6 +152,10 @@ export function AppShell() {
       schoolName: schoolBrand.name,
     });
   }, [schoolBrand.brandTheme, schoolBrand.badge, schoolBrand.name, syncSchoolBrandContext]);
+
+  useEffect(() => {
+    syncUserThemeScope(profile?.id ?? null);
+  }, [profile?.id, syncUserThemeScope]);
 
   const staffRolesMap = useMemo(
     () => getStaffRolesMap(staffContactsDocs),
@@ -198,12 +201,6 @@ export function AppShell() {
       navigate(morePath);
     }
   };
-
-  const themeOptions: Array<{ value: ThemePreference; label: string; icon: LucideIcon }> = [
-    { value: 'system', label: 'Phone', icon: Monitor },
-    { value: 'light', label: 'Light', icon: Sun },
-    { value: 'dark', label: 'Dark', icon: Moon },
-  ];
 
   return (
     <AppShellContext.Provider value={appShellCtx}>
@@ -282,33 +279,6 @@ export function AppShell() {
             </GlassCard>
 
             {!isStudent && <AdminSchoolPicker variant="embedded" />}
-
-            {!isWeb && (
-              <div className="space-y-2">
-                <p className="mh-label px-1">Theme</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {themeOptions.map((opt) => {
-                    const Icon = opt.icon;
-                    const selected = preference === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setPreference(opt.value)}
-                        className={
-                          selected
-                            ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                            : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                        }
-                      >
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             <div className="space-y-2">
               {isPlatformAdmin && <AppUpdateButton variant="row" />}

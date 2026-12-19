@@ -5,19 +5,15 @@ import {
   KeyRound,
   LogOut,
   Mail,
-  Monitor,
-  Moon,
   RotateCcw,
   ShieldCheck,
   Sparkles,
-  Sun,
   Upload,
   UserCheck,
   WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLowData } from '../context/LowDataContext';
-import { isWebAppEnvironment, useTheme, type ThemePreference } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { useDocs } from '../hooks/useDocs';
 import { callEdgeFunction, callRecoverSave, callRecoverStatus, maskEmail } from '../lib/api';
@@ -52,8 +48,6 @@ function getInitials(name: string): string {
 
 export function AccountSettingsView() {
   const { profile, activeSchoolId, isPlatformAdmin, updatePassword, refreshProfile, signOut } = useAuth();
-  const isWeb = isWebAppEnvironment();
-  const { theme, preference, setPreference } = useTheme();
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
   const { showError, showSuccess } = useToast();
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
@@ -415,12 +409,6 @@ export function AccountSettingsView() {
         ? 'Head Teacher'
         : 'Platform Admin'
       : 'Learner';
-
-  const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
-    { value: 'system', label: 'Phone', icon: Monitor },
-    { value: 'light', label: 'Light', icon: Sun },
-    { value: 'dark', label: 'Dark', icon: Moon },
-  ];
 
   return (
     <div className="space-y-4 max-w-3xl">
@@ -1058,37 +1046,9 @@ export function AccountSettingsView() {
 
       {/* Appearance, Install, Always-Visible Update Now & Sign Out */}
       <GlassCard as="section" padding="md" className="space-y-4">
-        {!isWeb && (
-          <div className="space-y-2.5">
-            <div>
-              <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                Theme
-              </p>
-              <p className="text-xs font-semibold text-[var(--mh-muted)] capitalize">
-                {preference === 'system' ? `Following device (${theme})` : `${theme} mode active`}
-              </p>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {themeOptions.map((opt) => {
-                const Icon = opt.icon;
-                const selected = preference === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setPreference(opt.value)}
-                    className={`${
-                      selected ? 'btn-primary !min-h-[48px]' : 'btn-tonal !min-h-[48px]'
-                    } min-w-0 !px-2 text-xs`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        <p className="text-xs font-semibold text-[var(--mh-muted)]">
+          Light mode is permanently active for optimal classroom readability. Use the Personal light theme panel above to pick your accent colour and dashboard tile style.
+        </p>
 
         {/* Always-visible Update now control (Platform Admin only) */}
         {isPlatformAdmin && <AppUpdateButton variant="row" />}

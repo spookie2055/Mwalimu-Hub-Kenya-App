@@ -21,9 +21,11 @@ import {
   Sheet,
   Skeleton,
 } from '../../components/ui';
+import { FinancialControlCentre } from '../../components/monetisation/FinancialControlCentre';
 import { MpesaTopUpSheet } from '../../components/wallet/MpesaTopUpSheet';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useDocs } from '../../hooks/useDocs';
 import { saveDoc } from '../../lib/docs';
 import { formatServerError } from '../../lib/errors';
@@ -112,10 +114,12 @@ export function TeachInsightsScreen() {
   const [topUpOpen, setTopUpOpen] = useState(false);
 
   // Filters & Period View
+  const [insightsTab, setInsightsTab] = useState<'school' | 'control_centre'>('school');
   const [chartPeriod, setChartPeriod] = useState<'week' | 'month'>('week');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'spending'>('all');
   const [walletFilter, setWalletFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 200);
   const [visibleLimit, setVisibleLimit] = useState(25);
 
   // [UX] Collapsed Add Transaction Modal/Sheet
@@ -300,7 +304,7 @@ export function TeachInsightsScreen() {
 
   // Filtered Transactions
   const filteredTransactions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
     return allTransactions.filter((tx) => {
       if (typeFilter !== 'all' && tx.kind !== typeFilter) return false;
       if (walletFilter !== 'all' && tx.wallet !== walletFilter) return false;
@@ -310,7 +314,7 @@ export function TeachInsightsScreen() {
       }
       return true;
     });
-  }, [allTransactions, typeFilter, walletFilter, searchQuery]);
+  }, [allTransactions, typeFilter, walletFilter, debouncedSearchQuery]);
 
   const availableWallets = useMemo(
     () => ['all', ...Array.from(new Set(allTransactions.map((t) => t.wallet)))],
@@ -394,10 +398,25 @@ export function TeachInsightsScreen() {
       }}
     >
       <div className="space-y-4 pb-6">
+        {isPlatformAdmin && (
+          <div className="flex flex-wrap gap-2">
+            <Chip selected={insightsTab === 'school'} onClick={() => setInsightsTab('school')}>
+              School Finance
+            </Chip>
+            <Chip selected={insightsTab === 'control_centre'} onClick={() => setInsightsTab('control_centre')}>
+              Financial Control Centre
+            </Chip>
+          </div>
+        )}
+
+        {isPlatformAdmin && insightsTab === 'control_centre' ? (
+          <FinancialControlCentre />
+        ) : (
+          <>
         {/* Top Action Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-[var(--font-head)] text-base sm:text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+            <h2 className="font-[var(--font-head)] text-base sm:text-lg font-extrabold text-[var(--mh-navy)]">
               Finance Insights
             </h2>
             <p className="text-xs font-semibold text-[var(--mh-muted)]">
@@ -712,6 +731,8 @@ export function TeachInsightsScreen() {
             </div>
           )}
         </GlassCard>
+          </>
+        )}
       </div>
 
       {/* [UX] Record Income / Expense Sheet (collapsed by default) */}

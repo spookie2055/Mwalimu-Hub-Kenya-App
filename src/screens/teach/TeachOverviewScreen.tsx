@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Award,
   Bell,
   BookOpen,
@@ -24,10 +25,12 @@ import { StaffEmailBanner } from '../../components/StaffEmailPrompt';
 import { ProjectRequestNoticeCard } from '../../components/teach/ProjectRequestNoticeCard';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { getEducationLevel } from '../../lib/resultsHelpers';
+import { MASCOT_ASSETS } from '../../lib/mascotAssets';
 import {
   Chip,
   EmptyState,
   GlassCard,
+  GoalRing,
   ListRow,
   ListStack,
   Pill,
@@ -849,10 +852,28 @@ export function TeachOverviewScreen() {
 
   const completedStepsCount = getStartedSteps.filter((s) => s.done).length;
   const loadingKpis = loadingLearners || loadingExams || loadingMarks;
+  const goalPercent =
+    headTeacher && getStartedSteps.length > 0
+      ? Math.round((completedStepsCount / getStartedSteps.length) * 100)
+      : completionStatus.pct;
+  const goalValueText =
+    headTeacher && getStartedSteps.length > 0
+      ? `${completedStepsCount}/${getStartedSteps.length}`
+      : `${completionStatus.pct}%`;
+  const goalTitle = headTeacher ? 'School Setup' : 'Profile Goal';
+  const goalCaption = headTeacher ? 'Steps done' : 'Complete';
+
+  const pastelTileStyles = [
+    { card: 'bg-[#f2eeff] border-[#e4dbff]', icon: 'bg-[#ddd2ff] text-[#6d28d9]' },
+    { card: 'bg-[#e9fbf1] border-[#cef3df]', icon: 'bg-[#c5f0d8] text-[#047857]' },
+    { card: 'bg-[#e9f5ff] border-[#d2e9ff]', icon: 'bg-[#cae6ff] text-[#0369a1]' },
+    { card: 'bg-[#fff4e5] border-[#ffe3be]', icon: 'bg-[#ffdfb5] text-[#b45309]' },
+    { card: 'bg-[#ffeef2] border-[#ffd8e1]', icon: 'bg-[#ffd1dc] text-[#be123c]' },
+  ];
 
   return (
     <M3PullToRefresh onRefresh={handleRefreshAll}>
-      <div className="pb-2">
+      <div className="pb-4">
         {/* [UX] No Offline / Saved indicator in TopHero */}
         <TopHero
           firstName={firstName}
@@ -863,9 +884,88 @@ export function TeachOverviewScreen() {
           unreadCount={unreadNoticesCount}
           onBellClick={() => navigate('/teach/messages')}
           onMenuClick={openOverflowMenu}
+          ctaLabel="Enter marks"
+          onCtaClick={() => navigate(marksTarget)}
         />
 
-        <div className="-mt-10 px-4 sm:px-6 max-w-6xl mx-auto space-y-5">
+        <div className="mt-5 px-3 sm:px-5 max-w-6xl mx-auto space-y-5">
+          {/* Friendly Continue Teaching + GoalRing companion showcase */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 mh-pop-in">
+            <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
+              <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
+                <img
+                  src={MASCOT_ASSETS.studyBuddy}
+                  alt="Sunny school courtyard"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover select-none"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-2 w-full">
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-primary)]">
+                    {openExamsCount > 0 ? 'Active term focus' : 'Ready for today'}
+                  </p>
+                  <p className="font-[var(--font-head)] text-[17px] font-extrabold text-[var(--mh-navy)] truncate">
+                    {pendingMarksCount > 0
+                      ? `${pendingMarksCount} learner marks waiting`
+                      : todaySchedule.hasAnyLesson
+                      ? "Today's timetable is ready"
+                      : schoolBrand.name}
+                  </p>
+                  <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
+                    {displayedLearnersCount} active learners · {openExamsCount} open{' '}
+                    {openExamsCount === 1 ? 'exam' : 'exams'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
+                      style={{ width: `${Math.max(8, goalPercent)}%` }}
+                    />
+                  </div>
+                  <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
+                    {goalPercent}%
+                  </span>
+                </div>
+              </div>
+              <Link
+                to={marksTarget}
+                className="btn-primary !min-h-[44px] !rounded-full !px-5 !text-xs shrink-0 w-full sm:w-auto mh-bounce-tap"
+              >
+                <span>Open</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <GlassCard
+              padding="md"
+              className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
+            >
+              <GoalRing
+                percent={goalPercent}
+                size={96}
+                strokeWidth={9}
+                valueText={goalValueText}
+                caption={goalCaption}
+                icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
+                  {goalTitle}
+                </p>
+                <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
+                  {goalPercent >= 100
+                    ? 'Everything is nicely set up!'
+                    : headTeacher
+                    ? `${getStartedSteps.length - completedStepsCount} checklist step${
+                        getStartedSteps.length - completedStepsCount === 1 ? '' : 's'
+                      } left`
+                    : `${completionStatus.pct}% of your profile ready`}
+                </p>
+              </div>
+            </GlassCard>
+          </div>
           {/* Profile completion reminder banner (rendered only after completion docs settle to prevent load flash) */}
           {!loadingCompletion &&
             !loadingSchool &&
@@ -1014,28 +1114,35 @@ export function TeachOverviewScreen() {
             />
           )}
 
-          {/* 3. Quick actions grid of 4 large icon tiles */}
-          <section className="space-y-2.5 rise" style={{ animationDelay: '40ms' }}>
+          {/* 3. Friendly pastel quick-action tiles */}
+          <section className="space-y-2.5 mh-pop-in" style={{ animationDelay: '60ms' }}>
             <SectionHeader title="Quick actions" className="!mt-0" />
-            <div className="grid grid-cols-2 min-[600px]:grid-cols-4 gap-3">
-              {quickActions.map((tile) => {
+            <div className="grid grid-cols-2 min-[640px]:grid-cols-3 lg:grid-cols-5 gap-3">
+              {quickActions.map((tile, idx) => {
                 const Icon = tile.icon;
+                const pastel = pastelTileStyles[idx % pastelTileStyles.length];
                 return (
                   <Link
                     key={tile.label}
                     to={tile.to}
-                    className="glass rounded-[22px] p-4 min-h-[104px] min-w-0 flex flex-col justify-between gap-3 active:scale-[0.98] transition-transform"
+                    className={`rounded-[24px] border ${pastel.card} p-3.5 min-h-[96px] min-w-0 flex flex-col justify-between gap-2.5 shadow-[0_8px_20px_-14px_rgba(30,64,145,0.16)] mh-card-lift`}
                   >
-                    <span
-                      className={`h-11 w-11 rounded-[14px] ${tile.gradientClass} text-white inline-flex items-center justify-center shrink-0 shadow-[0_6px_14px_-6px_rgba(0,41,183,0.45)]`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`h-10 w-10 rounded-[14px] ${pastel.icon} inline-flex items-center justify-center shrink-0 shadow-[0_4px_10px_-6px_rgba(30,64,145,0.2)]`}
+                      >
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <ArrowRight
+                        className="h-4 w-4 text-[var(--mh-navy)]/40 mt-1 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)] truncate">
+                      <p className="text-[13.5px] font-extrabold text-[var(--mh-navy)] font-[var(--font-head)] truncate">
                         {tile.label}
                       </p>
-                      <p className="text-xs font-semibold text-[var(--mh-muted)] truncate mt-0.5">
+                      <p className="text-[11.5px] font-semibold text-[#475569] truncate mt-0.5">
                         {tile.subtitle}
                       </p>
                     </div>

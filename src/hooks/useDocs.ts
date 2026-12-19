@@ -193,7 +193,9 @@ export function useDocs<T extends Record<string, unknown> = Record<string, unkno
 
     const pollMs = isDataSaverActive() ? DATA_SAVER_POLL_MS : STANDARD_POLL_MS;
     const intervalId = window.setInterval(() => {
-      void fetchDocs(true, false);
+      if (document.visibilityState === 'visible') {
+        void fetchDocs(true, false);
+      }
     }, pollMs);
 
     return () => {

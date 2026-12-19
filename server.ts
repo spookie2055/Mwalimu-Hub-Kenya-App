@@ -14,6 +14,27 @@ import {
   getDarajaConfig,
   parseDarajaJson,
 } from './server/daraja.ts';
+import {
+  buildFinancialControlCentreSummary,
+  checkIdempotencyReservation,
+  getActiveSmsProvider,
+  getPricingCatalogue,
+  getServicePricing,
+  listSmsProvidersSanitized,
+  loadMonetisationStore,
+  recordCallbackIfNew,
+  recordCompletedServiceCharge,
+  recordOperatingExpense,
+  recordWalletDepositLiability,
+  upsertPricingConfig,
+  upsertSmsProviderConfig,
+  withWalletLock,
+} from './server/monetisation.ts';
+import {
+  calculateServiceChargeBreakdown,
+  resolveProviderTariffKes,
+  roundMoney,
+} from './src/lib/monetisation.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -1280,13 +1301,22 @@ async function startServer() {
         }))
         .sort((a, b) => b.ts - a.ts);
 
+      const smsPricing = getServicePricing('sms_segment');
+      const activeSmsProvider = getActiveSmsProvider();
+      const effectiveSmsUnitCost = smsPricing
+        ? calculateServiceChargeBreakdown(smsPricing, 1, activeSmsProvider.defaultTariffKes).unitPriceKes
+        : getSmsUnitCostKes();
+
       res.json({
         schoolId: s.schoolId,
         isPlatformAdmin: s.isPlatformAdmin,
         balanceKes,
-        unitCostKes: getSmsUnitCostKes(),
+        unitCostKes: effectiveSmsUnitCost,
+        smsBreakdown: smsPricing
+          ? calculateServiceChargeBreakdown(smsPricing, 1, activeSmsProvider.defaultTariffKes)
+          : null,
         currency: 'KES',
-        providerName: "Africa's Talking (Prepaid)",
+        providerName: `${activeSmsProvider.displayName} (Prepaid)`,
         africasTalkingConfigured: Boolean(
           getAfricasTalkingConfig().username && getAfricasTalkingConfig().apiKey
         ),
@@ -1356,150 +1386,231 @@ async function startServer() {
     }
 
     const segments = estimateSmsSegmentsServer(message);
-    const unitCost = getSmsUnitCostKes();
-    const estimatedMaxCost = Math.round(phones.length * segments * unitCost * 100) / 100;
+    const idempotencyKey =
+      cleanInput((req.body as { idempotencyKey?: unknown })?.idempotencyKey, 120) ||
+      `sms_${s.schoolId}_${s.userId}_${crypto.createHash('sha256').update(`${phones.join(',')}|${message}`).digest('hex').slice(0, 16)}`;
+
+    const existingReservation = checkIdempotencyReservation(idempotencyKey);
+    if (existingReservation && existingReservation.status === 'settled' && existingReservation.txId) {
+      const latestBalance = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+      res.status(409).json({
+        error: 'This exact SMS batch was already submitted and settled. Duplicate charging prevented.',
+        txId: existingReservation.txId,
+        balanceKes: latestBalance,
+      });
+      return;
+    }
+
+    const smsConfig = getServicePricing('sms_segment');
+    const activeProvider = getActiveSmsProvider();
+    const estimatedTotalSegments = phones.length * segments;
+    const providerUnitTariff = resolveProviderTariffKes(activeProvider, estimatedTotalSegments);
+    const reservedBreakdown = smsConfig
+      ? calculateServiceChargeBreakdown(smsConfig, estimatedTotalSegments, providerUnitTariff)
+      : null;
+    const unitCost = reservedBreakdown ? reservedBreakdown.unitPriceKes : getSmsUnitCostKes();
+    const estimatedMaxCost = reservedBreakdown
+      ? reservedBreakdown.totalDeductedKes
+      : roundMoney(estimatedTotalSegments * unitCost);
+
+    if (smsConfig && !smsConfig.isActive) {
+      res.status(503).json({ error: 'SMS messaging is currently paused by the Platform Admin.' });
+      return;
+    }
 
     try {
-      const balanceKes = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
-      if (balanceKes < estimatedMaxCost) {
-        res.status(402).json({
-          error: `Insufficient SMS wallet balance (${balanceKes} KES available, ${estimatedMaxCost} KES needed for ${phones.length} recipient(s) × ${segments} SMS). Top up via M-Pesa or Paystack first.`,
+      const responsePayload = await withWalletLock(`school:${s.schoolId}`, async () => {
+        const balanceKes = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+        const minRequired = Math.max(estimatedMaxCost, smsConfig?.minWalletBalanceKes ?? 0);
+        if (balanceKes < minRequired) {
+          throw Object.assign(
+            new Error(
+              `Insufficient SMS wallet balance (KSh ${balanceKes} available, KSh ${estimatedMaxCost} needed for ${phones.length} recipient(s) × ${segments} SMS segment(s)). Top up via M-Pesa or Paystack first.`
+            ),
+            { httpStatus: 402 }
+          );
+        }
+
+        const { username: atUser, apiKey: atKey, senderId: envSenderId } = getAfricasTalkingConfig();
+        if (!atUser || !atKey) {
+          const missingMsg =
+            !atKey && !atUser
+              ? "Africa's Talking prepaid SMS credentials (AT_API_KEY and AT_USERNAME) are not configured on the server yet. Add them in Settings > Secrets."
+              : !atKey
+              ? "Africa's Talking AT_API_KEY is missing on the server. Add it in Settings > Secrets."
+              : "Africa's Talking AT_USERNAME is missing on the server. Set AT_USERNAME to your app username (or 'sandbox' for sandbox keys) in Settings > Secrets.";
+          throw Object.assign(new Error(missingMsg), { httpStatus: 503 });
+        }
+
+        const effectiveSenderId = activeProvider.senderId || envSenderId;
+        const endpoint =
+          atUser === 'sandbox'
+            ? 'https://api.sandbox.africastalking.com/version1/messaging'
+            : 'https://api.africastalking.com/version1/messaging';
+
+        const form = new URLSearchParams();
+        form.set('username', atUser);
+        form.set('to', phones.join(','));
+        form.set('message', message);
+        if (effectiveSenderId) {
+          form.set('from', effectiveSenderId);
+        }
+
+        const atRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            apiKey: atKey,
+          },
+          body: form.toString(),
         });
-        return;
-      }
 
-      const { username: atUser, apiKey: atKey, senderId } = getAfricasTalkingConfig();
-      if (!atUser || !atKey) {
-        const missingMsg =
-          !atKey && !atUser
-            ? "Africa's Talking prepaid SMS credentials (AT_API_KEY and AT_USERNAME) are not configured on the server yet. Add them in Settings > Secrets."
-            : !atKey
-            ? "Africa's Talking AT_API_KEY is missing on the server. Add it in Settings > Secrets."
-            : "Africa's Talking AT_USERNAME is missing on the server. Set AT_USERNAME to your app username (or 'sandbox' for sandbox keys) in Settings > Secrets.";
-        res.status(503).json({ error: missingMsg });
-        return;
-      }
+        const atText = await atRes.text();
+        let atJson: {
+          SMSMessageData?: {
+            Message?: string;
+            Recipients?: Array<{ statusCode?: number; status?: string; number?: string }>;
+          };
+        } = {};
+        try {
+          atJson = JSON.parse(atText);
+        } catch {
+          // Non-JSON upstream error
+        }
 
-      const endpoint =
-        atUser === 'sandbox'
-          ? 'https://api.sandbox.africastalking.com/version1/messaging'
-          : 'https://api.africastalking.com/version1/messaging';
+        if (!atRes.ok || !atJson.SMSMessageData) {
+          throw Object.assign(
+            new Error(
+              atJson.SMSMessageData?.Message ||
+                atText ||
+                `Africa's Talking gateway rejected the request (${atRes.status}).`
+            ),
+            { httpStatus: 502 }
+          );
+        }
 
-      const form = new URLSearchParams();
-      form.set('username', atUser);
-      form.set('to', phones.join(','));
-      form.set('message', message);
-      if (senderId) {
-        form.set('from', senderId);
-      }
+        const results = atJson.SMSMessageData.Recipients ?? [];
+        const acceptedCount = results.filter((r) => {
+          const code = Number(r.statusCode);
+          const st = String(r.status || '').toLowerCase();
+          return (
+            code === 100 ||
+            code === 101 ||
+            code === 102 ||
+            st.includes('success') ||
+            st.includes('sent') ||
+            st.includes('queued')
+          );
+        }).length;
 
-      const atRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/x-www-form-urlencoded',
-          apiKey: atKey,
-        },
-        body: form.toString(),
-      });
+        const effectiveSent = acceptedCount > 0 ? acceptedCount : 0;
+        const failedCount = Math.max(0, phones.length - effectiveSent);
 
-      const atText = await atRes.text();
-      let atJson: {
-        SMSMessageData?: {
-          Message?: string;
-          Recipients?: Array<{ statusCode?: number; status?: string; number?: string }>;
-        };
-      } = {};
-      try {
-        atJson = JSON.parse(atText);
-      } catch {
-        // Non-JSON upstream error
-      }
+        if (effectiveSent === 0) {
+          throw Object.assign(
+            new Error(
+              atJson.SMSMessageData.Message ||
+                'SMS gateway could not deliver to any recipient. Your wallet was not charged.'
+            ),
+            { httpStatus: 502 }
+          );
+        }
 
-      if (!atRes.ok || !atJson.SMSMessageData) {
-        res.status(502).json({
-          error:
-            atJson.SMSMessageData?.Message ||
-            atText ||
-            `Africa's Talking gateway rejected the request (${atRes.status}).`,
-        });
-        return;
-      }
+        const acceptedSegments = effectiveSent * segments;
+        const finalProviderTariff = resolveProviderTariffKes(activeProvider, acceptedSegments);
+        const finalBreakdown = smsConfig
+          ? calculateServiceChargeBreakdown(smsConfig, acceptedSegments, finalProviderTariff)
+          : {
+              totalDeductedKes: roundMoney(acceptedSegments * unitCost),
+              externalProviderCostKes: roundMoney(acceptedSegments * 0.8),
+              platformFeesKes: roundMoney(Math.max(0, acceptedSegments * (unitCost - 0.8))),
+              taxKes: 0,
+            };
 
-      const results = atJson.SMSMessageData.Recipients ?? [];
-      const acceptedCount = results.filter((r) => {
-        const code = Number(r.statusCode);
-        const st = String(r.status || '').toLowerCase();
-        return (
-          code === 100 ||
-          code === 101 ||
-          code === 102 ||
-          st.includes('success') ||
-          st.includes('sent') ||
-          st.includes('queued')
+        const chargedKes = finalBreakdown.totalDeductedKes;
+        const refundedReservedKes = roundMoney(Math.max(0, estimatedMaxCost - chargedKes));
+        const newBalance = await adjustWalletBalanceKes(s.schoolId, -chargedKes, s.token, s.anonKey);
+
+        const txId = newTxId();
+        const audienceDesc =
+          audience === 'parents'
+            ? gradeLabel
+              ? `Parents (${gradeLabel})`
+              : 'All Parents'
+            : audience === 'teachers'
+            ? 'Teachers'
+            : 'All (Parents & Teachers)';
+        const desc = `Bulk SMS to ${audienceDesc}: "${message.slice(0, 80)}${message.length > 80 ? '…' : ''}"`;
+
+        let invoice = null;
+        if (smsConfig) {
+          const recorded = recordCompletedServiceCharge({
+            idempotencyKey,
+            txId,
+            accountType: 'school',
+            schoolId: s.schoolId,
+            schoolName: s.schoolId,
+            userId: s.userId,
+            customerName: s.name,
+            serviceKey: 'sms_segment',
+            quantity: acceptedSegments,
+            description: desc,
+            paymentMethod: 'School Wallet',
+            providerTariffOverrideKes: finalProviderTariff,
+          });
+          invoice = recorded.invoice;
+        }
+
+        await upsertSchoolDoc(
+          s.schoolId,
+          `sms_tx/tx_${txId}`,
+          'sms_tx',
+          {
+            id: txId,
+            schoolId: s.schoolId,
+            type: 'sms',
+            channel: activeProvider.providerKey,
+            status: 'completed',
+            amountKes: chargedKes,
+            externalProviderCostKes: finalBreakdown.externalProviderCostKes,
+            platformFeesKes: finalBreakdown.platformFeesKes,
+            refundedReservedKes,
+            invoiceNumber: invoice?.invoiceNumber,
+            recipientCount: effectiveSent,
+            failedCount,
+            segments,
+            totalSegments: acceptedSegments,
+            audience,
+            description: desc,
+            byId: s.userId,
+            byName: s.name,
+            ts: Date.now(),
+          },
+          s.token,
+          s.anonKey
         );
-      }).length;
 
-      const effectiveSent = acceptedCount > 0 ? acceptedCount : 0;
-      const failedCount = Math.max(0, phones.length - effectiveSent);
-
-      if (effectiveSent === 0) {
-        res.status(502).json({
-          error:
-            atJson.SMSMessageData.Message ||
-            'SMS gateway could not deliver to any recipient. Your wallet was not charged.',
-        });
-        return;
-      }
-
-      const chargedKes = Math.round(effectiveSent * segments * unitCost * 100) / 100;
-      const newBalance = await adjustWalletBalanceKes(s.schoolId, -chargedKes, s.token, s.anonKey);
-
-      const txId = newTxId();
-      const audienceDesc =
-        audience === 'parents'
-          ? gradeLabel
-            ? `Parents (${gradeLabel})`
-            : 'All Parents'
-          : audience === 'teachers'
-          ? 'Teachers'
-          : 'All (Parents & Teachers)';
-
-      await upsertSchoolDoc(
-        s.schoolId,
-        `sms_tx/tx_${txId}`,
-        'sms_tx',
-        {
-          id: txId,
-          schoolId: s.schoolId,
-          type: 'sms',
-          channel: 'africas_talking',
-          status: 'completed',
-          amountKes: chargedKes,
-          recipientCount: effectiveSent,
+        return {
+          sentCount: effectiveSent,
           failedCount,
           segments,
-          audience,
-          description: `Bulk SMS to ${audienceDesc}: "${message.slice(0, 80)}${message.length > 80 ? '…' : ''}"`,
-          byId: s.userId,
-          byName: s.name,
-          ts: Date.now(),
-        },
-        s.token,
-        s.anonKey
-      );
-
-      res.json({
-        sentCount: effectiveSent,
-        failedCount,
-        segments,
-        chargedKes,
-        balanceKes: newBalance,
-        txId,
+          totalSegments: acceptedSegments,
+          chargedKes,
+          externalProviderCostKes: finalBreakdown.externalProviderCostKes,
+          platformFeesKes: finalBreakdown.platformFeesKes,
+          refundedReservedKes,
+          balanceKes: newBalance,
+          txId,
+          invoice,
+        };
       });
+
+      res.json(responsePayload);
     } catch (err) {
+      const httpStatus = (err as { httpStatus?: number })?.httpStatus ?? 502;
       const msg = err instanceof Error ? err.message : 'Could not dispatch bulk SMS.';
-      res.status(502).json({ error: msg });
+      res.status(httpStatus).json({ error: msg });
     }
   });
 
@@ -2008,6 +2119,15 @@ async function startServer() {
 
       if (resultCode === '0') {
         const amountKes = Number(match.body?.amountKes ?? 0);
+        const isFirst = recordCallbackIfNew({
+          gateway: 'mpesa_daraja',
+          externalReference: mpesaReceipt || checkoutRequestId,
+          eventType: 'stk_success',
+          amountKes: Number.isFinite(amountKes) ? amountKes : 0,
+          gatewayFeeKes: 0,
+        });
+        if (!isFirst) return;
+
         await upsertSchoolDoc(
           match.school,
           match.path,
@@ -2030,6 +2150,14 @@ async function startServer() {
             SUPABASE_ANON_KEY,
             true
           );
+          recordWalletDepositLiability({
+            txId: String(match.body?.id ?? checkoutRequestId),
+            accountType: match.body?.walletType === 'teacher' ? 'teacher' : 'school',
+            schoolId: match.school,
+            userId: typeof match.body?.byId === 'string' ? match.body.byId : null,
+            amountKes,
+            channel: 'M-Pesa Daraja',
+          });
         }
       } else if (resultCode) {
         await upsertSchoolDoc(
@@ -2252,6 +2380,24 @@ async function startServer() {
           return;
         }
 
+        const isFirst = recordCallbackIfNew({
+          gateway: 'paystack',
+          externalReference: reference,
+          eventType: 'charge_verify_success',
+          amountKes: creditKes,
+          gatewayFeeKes: roundMoney(creditKes * 0.029),
+        });
+        if (!isFirst) {
+          const latestBal = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+          res.json({
+            status: 'completed',
+            balanceKes: latestBal,
+            amountKes: creditKes,
+            message: 'Paystack payment already processed and credited.',
+          });
+          return;
+        }
+
         await upsertSchoolDoc(
           s.schoolId,
           match.path,
@@ -2265,6 +2411,15 @@ async function startServer() {
           s.anonKey
         );
         const balanceKes = await adjustWalletBalanceKes(s.schoolId, creditKes, s.token, s.anonKey);
+        recordWalletDepositLiability({
+          txId: String(match.body?.id ?? reference),
+          accountType: match.body?.walletType === 'teacher' ? 'teacher' : 'school',
+          schoolId: s.schoolId,
+          userId: s.userId,
+          amountKes: creditKes,
+          gatewayFeeKes: roundMoney(creditKes * 0.029),
+          channel: 'Paystack',
+        });
         res.json({
           status: 'completed',
           balanceKes,
@@ -2307,6 +2462,342 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : 'Could not verify Paystack payment.';
       res.status(502).json({ error: msg });
     }
+  });
+
+  // [3b] Central Monetisation Engine & Super Admin Financial Control Centre routes
+  app.get('/api/monetisation/pricing', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    res.json({
+      pricing: getPricingCatalogue(),
+      activeSmsProvider: getActiveSmsProvider(),
+    });
+  });
+
+  app.get('/api/monetisation/pricing/history', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can view pricing change history.' });
+      return;
+    }
+    const store = loadMonetisationStore();
+    res.json({ history: store.pricingHistory.slice(0, 200) });
+  });
+
+  app.post('/api/monetisation/pricing', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can create paid services.' });
+      return;
+    }
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const serviceKey = cleanInput(body.serviceKey, 64);
+      if (!serviceKey) {
+        res.status(400).json({ error: 'Enter a valid service key.' });
+        return;
+      }
+      const saved = upsertPricingConfig({
+        serviceKey,
+        patch: body,
+        actorId: auth.user.userId,
+        actorName: auth.user.name || 'Platform Admin',
+        reason: cleanInput(body.reason, 160) || 'Service created',
+      });
+      res.status(201).json({ service: saved, pricing: getPricingCatalogue() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not save service pricing.' });
+    }
+  });
+
+  app.put('/api/monetisation/pricing/:serviceKey', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can modify platform pricing.' });
+      return;
+    }
+    try {
+      const serviceKey = cleanInput(req.params.serviceKey, 64);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const saved = upsertPricingConfig({
+        serviceKey,
+        patch: body,
+        actorId: auth.user.userId,
+        actorName: auth.user.name || 'Platform Admin',
+        reason: cleanInput(body.reason, 160) || 'Pricing updated by Platform Admin',
+      });
+      res.json({ service: saved, pricing: getPricingCatalogue() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not update pricing.' });
+    }
+  });
+
+  app.get('/api/monetisation/providers', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can view SMS provider configuration.' });
+      return;
+    }
+    res.json({ providers: listSmsProvidersSanitized() });
+  });
+
+  app.put('/api/monetisation/providers/:providerKey', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can update SMS provider settings.' });
+      return;
+    }
+    try {
+      const providerKey = cleanInput(req.params.providerKey, 48);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const saved = upsertSmsProviderConfig({
+        providerKey,
+        patch: body,
+        actorName: auth.user.name || 'Platform Admin',
+      });
+      res.json({ provider: saved, providers: listSmsProvidersSanitized() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not update provider.' });
+    }
+  });
+
+  app.post('/api/monetisation/charge', async (req: Request, res: Response) => {
+    const auth = await verifyTeacherToken(
+      getBearerToken(req),
+      resolveAnonKey(req),
+      extractPreferredSchoolId(req)
+    );
+    if (!auth.ok || !auth.session) {
+      res.status(auth.status).json({ error: auth.message || 'Unauthorized.' });
+      return;
+    }
+    const s = auth.session;
+    const raw = (req.body ?? {}) as {
+      serviceKey?: unknown;
+      quantity?: unknown;
+      description?: unknown;
+      accountType?: unknown;
+      idempotencyKey?: unknown;
+      schoolName?: unknown;
+    };
+
+    const serviceKey = cleanInput(raw.serviceKey, 64);
+    const quantity = Number(raw.quantity ?? 1);
+    if (!serviceKey || !Number.isFinite(quantity) || quantity <= 0 || quantity > 10000) {
+      res.status(400).json({ error: 'Provide a valid serviceKey and positive quantity.' });
+      return;
+    }
+
+    const config = getServicePricing(serviceKey);
+    if (!config) {
+      res.status(404).json({ error: `Service "${serviceKey}" is not configured in the pricing catalogue.` });
+      return;
+    }
+    if (!config.isActive) {
+      res.status(503).json({ error: `${config.label} is currently unavailable.` });
+      return;
+    }
+
+    const accountType: 'school' | 'teacher' =
+      raw.accountType === 'teacher'
+        ? 'teacher'
+        : raw.accountType === 'school'
+        ? 'school'
+        : config.walletType === 'teacher'
+        ? 'teacher'
+        : 'school';
+
+    const idempotencyKey =
+      cleanInput(raw.idempotencyKey, 120) ||
+      `chg_${s.schoolId}_${s.userId}_${serviceKey}_${Date.now()}`;
+
+    const existingRes = checkIdempotencyReservation(idempotencyKey);
+    if (existingRes && existingRes.status === 'settled' && existingRes.txId) {
+      const store = loadMonetisationStore();
+      const prevInvoice = store.invoices.find((inv) => inv.transactionId === existingRes.txId) ?? null;
+      const latestBal = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+      res.json({
+        duplicatePrevented: true,
+        txId: existingRes.txId,
+        balanceKes: latestBal,
+        invoice: prevInvoice,
+      });
+      return;
+    }
+
+    const breakdown = calculateServiceChargeBreakdown(config, quantity);
+    try {
+      const result = await withWalletLock(`school:${s.schoolId}`, async () => {
+        const balanceKes = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+        const minNeeded = Math.max(breakdown.totalDeductedKes, config.minWalletBalanceKes || 0);
+        if (breakdown.totalDeductedKes > 0 && balanceKes < minNeeded) {
+          throw Object.assign(
+            new Error(
+              `Insufficient wallet balance (KSh ${balanceKes} available, KSh ${breakdown.totalDeductedKes} required for ${config.label}).`
+            ),
+            { httpStatus: 402 }
+          );
+        }
+
+        const newBalance =
+          breakdown.totalDeductedKes > 0
+            ? await adjustWalletBalanceKes(s.schoolId, -breakdown.totalDeductedKes, s.token, s.anonKey)
+            : balanceKes;
+
+        const txId = newTxId();
+        const description = cleanInput(raw.description, 200) || `${config.label} (${quantity} ${config.chargingUnit})`;
+        const recorded = recordCompletedServiceCharge({
+          idempotencyKey,
+          txId,
+          accountType,
+          schoolId: s.schoolId,
+          schoolName: cleanInput(raw.schoolName, 100) || s.schoolId,
+          userId: s.userId,
+          customerName: s.name,
+          serviceKey,
+          quantity,
+          description,
+          paymentMethod: accountType === 'school' ? 'School Wallet' : 'Teacher Wallet',
+        });
+
+        await upsertSchoolDoc(
+          s.schoolId,
+          `sms_tx/tx_${txId}`,
+          'sms_tx',
+          {
+            id: txId,
+            schoolId: s.schoolId,
+            type: 'sms',
+            channel: serviceKey,
+            walletType: accountType,
+            status: 'completed',
+            amountKes: recorded.breakdown.totalDeductedKes,
+            externalProviderCostKes: recorded.breakdown.externalProviderCostKes,
+            platformFeesKes: recorded.breakdown.platformFeesKes,
+            invoiceNumber: recorded.invoice.invoiceNumber,
+            description,
+            byId: s.userId,
+            byName: s.name,
+            ts: Date.now(),
+          },
+          s.token,
+          s.anonKey
+        );
+
+        return {
+          txId,
+          balanceKes: newBalance,
+          breakdown: recorded.breakdown,
+          invoice: recorded.invoice,
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      const status = (err as { httpStatus?: number })?.httpStatus ?? 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : 'Service charge failed.' });
+    }
+  });
+
+  app.get('/api/monetisation/invoices', async (req: Request, res: Response) => {
+    const auth = await verifyTeacherToken(
+      getBearerToken(req),
+      resolveAnonKey(req),
+      extractPreferredSchoolId(req)
+    );
+    if (!auth.ok || !auth.session) {
+      res.status(auth.status).json({ error: auth.message || 'Unauthorized.' });
+      return;
+    }
+    const s = auth.session;
+    const store = loadMonetisationStore();
+    const scoped =
+      s.isPlatformAdmin && req.query.scope === 'all'
+        ? store.invoices
+        : store.invoices.filter((inv) => inv.schoolId === s.schoolId || inv.userId === s.userId);
+    res.json({ invoices: scoped.slice(0, 200) });
+  });
+
+  app.get('/api/monetisation/ledger', async (req: Request, res: Response) => {
+    const auth = await verifyTeacherToken(
+      getBearerToken(req),
+      resolveAnonKey(req),
+      extractPreferredSchoolId(req)
+    );
+    if (!auth.ok || !auth.session) {
+      res.status(auth.status).json({ error: auth.message || 'Unauthorized.' });
+      return;
+    }
+    const s = auth.session;
+    const store = loadMonetisationStore();
+    const scoped =
+      s.isPlatformAdmin && req.query.scope === 'all'
+        ? store.ledger
+        : store.ledger.filter((entry) => entry.schoolId === s.schoolId || entry.userId === s.userId);
+    res.json({ ledger: scoped.slice(0, 300) });
+  });
+
+  app.get('/api/monetisation/control-centre', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can access the Financial Control Centre.' });
+      return;
+    }
+    res.json(buildFinancialControlCentreSummary());
+  });
+
+  app.post('/api/monetisation/expenses', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can record operating expenses.' });
+      return;
+    }
+    const raw = (req.body ?? {}) as { label?: unknown; category?: unknown; amountKes?: unknown };
+    const label = cleanInput(raw.label, 120);
+    const category = cleanInput(raw.category, 60) || 'Operations';
+    const amountKes = Number(raw.amountKes);
+    if (!label || !Number.isFinite(amountKes) || amountKes <= 0) {
+      res.status(400).json({ error: 'Enter a valid expense description and positive KES amount.' });
+      return;
+    }
+    const expense = recordOperatingExpense({
+      label,
+      category,
+      amountKes,
+      recordedBy: auth.user.name || 'Platform Admin',
+    });
+    res.status(201).json({ expense, summary: buildFinancialControlCentreSummary() });
   });
 
   const githubSyncCache = new Map<

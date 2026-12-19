@@ -37,16 +37,18 @@ interface ThemeContextValue {
   effectiveAppIconUrl: string;
   schoolBadgeUrl: string | null;
   schoolName: string;
+  activeUserScopeId: string | null;
   setUserBrandOverride: (next: BrandThemeConfig | null) => void;
   syncSchoolBrandContext: (next: SchoolBrandContextSync) => void;
+  syncUserThemeScope: (userId: string | null) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const THEME_STORAGE_KEY = 'mwalimu_theme';
-const BRAND_USER_PREF_KEY = 'mh_brand_user_pref';
+const BRAND_USER_PREF_PREFIX = 'mh_brand_user_pref_';
+const LEGACY_BRAND_USER_PREF_KEY = 'mh_brand_user_pref';
 const META_LIGHT_KEY = 'mh_theme_color_light';
-const META_DARK_KEY = 'mh_theme_color_dark';
 
 export function isWebAppEnvironment(): boolean {
   if (typeof window === 'undefined') return true;
@@ -57,22 +59,14 @@ export function isWebAppEnvironment(): boolean {
   return !isNative;
 }
 
-function getInitialPreference(): ThemePreference {
-  if (typeof window === 'undefined') return 'system';
-  if (isWebAppEnvironment()) return 'system';
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-  } catch {
-    // Ignore storage read errors
-  }
-  return 'system';
+function getUserPrefStorageKey(userId: string | null): string {
+  return userId ? `${BRAND_USER_PREF_PREFIX}${userId}` : LEGACY_BRAND_USER_PREF_KEY;
 }
 
-function getInitialUserBrandOverride(): BrandThemeConfig | null {
+function readUserBrandOverride(userId: string | null): BrandThemeConfig | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(BRAND_USER_PREF_KEY);
+    const raw = localStorage.getItem(getUserPrefStorageKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return sanitizeBrandThemeConfig(parsed);
@@ -81,32 +75,18 @@ function getInitialUserBrandOverride(): BrandThemeConfig | null {
   }
 }
 
-function getSystemDark(): boolean {
-  if (typeof window === 'undefined') return false;
-  return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreferenceState] = useState<ThemePreference>(getInitialPreference);
-  const [systemDark, setSystemDark] = useState<boolean>(getSystemDark);
-  const [userBrandOverride, setUserBrandOverrideState] = useState<BrandThemeConfig | null>(
-    getInitialUserBrandOverride
+  // Permanent LIGHT MODE — dark mode and OS dark-mode switching are disabled across the platform.
+  const theme: Theme = 'light';
+  const preference: ThemePreference = 'light';
+
+  const [activeUserScopeId, setActiveUserScopeId] = useState<string | null>(null);
+  const [userBrandOverride, setUserBrandOverrideState] = useState<BrandThemeConfig | null>(() =>
+    readUserBrandOverride(null)
   );
   const [schoolBrandConfig, setSchoolBrandConfig] = useState<BrandThemeConfig>(DEFAULT_BRAND_THEME);
   const [schoolBadgeUrl, setSchoolBadgeUrl] = useState<string | null>(null);
   const [schoolName, setSchoolName] = useState<string>('Mwalimu Hub');
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
-
-  const isWeb = isWebAppEnvironment();
-  const effectivePref: ThemePreference = isWeb ? 'system' : preference;
-  const theme: Theme = effectivePref === 'system' ? (systemDark ? 'dark' : 'light') : effectivePref;
 
   const effectiveBrandConfig = useMemo<BrandThemeConfig>(() => {
     if (userBrandOverride) {
@@ -122,22 +102,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    const isDark = theme === 'dark';
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    root.classList.remove('dark');
+    root.setAttribute('data-theme', 'light');
+    root.setAttribute('data-tile-style', effectiveBrandConfig.tileStyle ?? 'clean');
+    root.style.colorScheme = 'light';
 
-    const computed = computeThemeCssVars(effectiveBrandConfig, isDark);
-    const computedLight = computeThemeCssVars(effectiveBrandConfig, false);
+    const computed = computeThemeCssVars(effectiveBrandConfig, false);
     Object.entries(computed.cssVars).forEach(([key, value]) => {
       root.style.setProperty(key, value);
     });
 
     const appleStatusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (appleStatusMeta) {
-      appleStatusMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
+      appleStatusMeta.setAttribute('content', 'default');
     }
 
     applyDynamicFaviconAndManifest({
@@ -147,32 +124,44 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
 
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, preference);
-      localStorage.setItem(META_LIGHT_KEY, computedLight.basePrimary);
-      localStorage.setItem(META_DARK_KEY, '#0a1020');
+      localStorage.setItem(THEME_STORAGE_KEY, 'light');
+      localStorage.setItem(META_LIGHT_KEY, computed.basePrimary);
     } catch {
       // Ignore storage write errors
     }
-  }, [theme, preference, effectiveBrandConfig, effectiveAppIconUrl, schoolName]);
+  }, [effectiveBrandConfig, effectiveAppIconUrl, schoolName]);
 
-  const setUserBrandOverride = useCallback((next: BrandThemeConfig | null) => {
-    if (!next) {
-      setUserBrandOverrideState(null);
+  const syncUserThemeScope = useCallback((userId: string | null) => {
+    const cleanId = userId?.trim() || null;
+    setActiveUserScopeId((prev) => {
+      if (prev === cleanId) return prev;
+      setUserBrandOverrideState(readUserBrandOverride(cleanId));
+      return cleanId;
+    });
+  }, []);
+
+  const setUserBrandOverride = useCallback(
+    (next: BrandThemeConfig | null) => {
+      const storageKey = getUserPrefStorageKey(activeUserScopeId);
+      if (!next) {
+        setUserBrandOverrideState(null);
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+      const clean = sanitizeBrandThemeConfig(next);
+      setUserBrandOverrideState(clean);
       try {
-        localStorage.removeItem(BRAND_USER_PREF_KEY);
+        localStorage.setItem(storageKey, JSON.stringify(clean));
       } catch {
         // Ignore
       }
-      return;
-    }
-    const clean = sanitizeBrandThemeConfig(next);
-    setUserBrandOverrideState(clean);
-    try {
-      localStorage.setItem(BRAND_USER_PREF_KEY, JSON.stringify(clean));
-    } catch {
-      // Ignore
-    }
-  }, []);
+    },
+    [activeUserScopeId]
+  );
 
   const syncSchoolBrandContext = useCallback((next: SchoolBrandContextSync) => {
     if (next.brandTheme !== undefined) {
@@ -188,21 +177,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setPreference = (next: ThemePreference) => {
-    if (isWebAppEnvironment()) {
-      setPreferenceState('system');
-      return;
+  // No-op dark-mode setters kept for API compatibility
+  const setPreference = useCallback((_next: ThemePreference) => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.remove('dark');
     }
-    setPreferenceState(next);
-  };
-  const setTheme = (next: Theme) => {
-    if (isWebAppEnvironment()) return;
-    setPreferenceState(next);
-  };
-  const toggleTheme = () => {
-    if (isWebAppEnvironment()) return;
-    setPreferenceState(theme === 'dark' ? 'light' : 'dark');
-  };
+  }, []);
+  const setTheme = useCallback((_next: Theme) => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.remove('dark');
+    }
+  }, []);
+  const toggleTheme = useCallback(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.remove('dark');
+    }
+  }, []);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
@@ -217,20 +207,27 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       effectiveAppIconUrl,
       schoolBadgeUrl,
       schoolName,
+      activeUserScopeId,
       setUserBrandOverride,
       syncSchoolBrandContext,
+      syncUserThemeScope,
     }),
     [
       theme,
       preference,
+      toggleTheme,
+      setTheme,
+      setPreference,
       effectiveBrandConfig,
       schoolBrandConfig,
       userBrandOverride,
       effectiveAppIconUrl,
       schoolBadgeUrl,
       schoolName,
+      activeUserScopeId,
       setUserBrandOverride,
       syncSchoolBrandContext,
+      syncUserThemeScope,
     ]
   );
 

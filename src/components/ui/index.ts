@@ -17,5 +17,7 @@ export { StatGrid, StatTile } from './StatTile';
 export { SubjectRow } from './SubjectRow';
 export { Accordion, type AccordionItem } from './Accordion';
 export { DocumentPageViewer } from './DocumentPageViewer';
+export { FriendlyLoader } from './FriendlyLoader';
+export { GoalRing } from './GoalRing';
 export { PaginationBar, useResponsivePageSize } from './PaginationBar';
 export { TopHero } from './TopHero';

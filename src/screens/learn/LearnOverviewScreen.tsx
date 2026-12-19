@@ -6,7 +6,6 @@ import {
   Calendar,
   CalendarDays,
   ClipboardList,
-  Compass,
   Sparkles,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
@@ -15,6 +14,7 @@ import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import {
   EmptyState,
   GlassCard,
+  GoalRing,
   ListRow,
   ListStack,
   Pill,
@@ -29,6 +29,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLowData } from '../../context/LowDataContext';
 import { useDocs } from '../../hooks/useDocs';
 import { getSchoolBrand } from '../../lib/brand';
+import { MASCOT_ASSETS } from '../../lib/mascotAssets';
 import {
   extractTodayLessons,
   getDueLabel,
@@ -179,9 +180,22 @@ export function LearnOverviewScreen() {
       refetchLive(),
     ]);
 
+  const submittedDueCount = dueSoonAssignments.filter((doc) =>
+    submittedAssignmentIds.has(doc.path.replace(/^assignments\//, ''))
+  ).length;
+  const goalPercent =
+    dueSoonAssignments.length > 0
+      ? Math.round((submittedDueCount / dueSoonAssignments.length) * 100)
+      : completionStatus.pct;
+  const goalValueText =
+    dueSoonAssignments.length > 0
+      ? `${submittedDueCount}/${dueSoonAssignments.length}`
+      : `${completionStatus.pct}%`;
+  const goalCaption = dueSoonAssignments.length > 0 ? 'Tasks done' : 'Profile';
+
   return (
     <M3PullToRefresh onRefresh={refreshAll}>
-      <div className="pb-2">
+      <div className="pb-4">
         {/* [UX] No Offline / Saved indicator in TopHero */}
         <TopHero
           firstName={firstName}
@@ -192,9 +206,93 @@ export function LearnOverviewScreen() {
           unreadCount={unreadNotices.length}
           onBellClick={() => navigate('/learn/messages')}
           onMenuClick={openOverflowMenu}
+          ctaLabel={activeLiveClasses.length > 0 ? 'Join live class' : 'Continue learning'}
+          onCtaClick={() =>
+            navigate(activeLiveClasses.length > 0 ? '/learn/live' : '/learn/assignments')
+          }
         />
 
-        <div className="-mt-10 px-4 sm:px-6 max-w-6xl mx-auto space-y-5">
+        <div className="mt-5 px-3 sm:px-5 max-w-6xl mx-auto space-y-5">
+          {/* Friendly illustrated Continue Learning + GoalRing companion row */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 mh-pop-in">
+            <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
+              <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
+                <img
+                  src={MASCOT_ASSETS.studyBuddy}
+                  alt="Sunny school courtyard with open storybook"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover select-none"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-2 w-full">
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-primary)]">
+                    {todayLessons.length > 0 ? 'Up next today' : 'Continue learning'}
+                  </p>
+                  <p className="font-[var(--font-head)] text-[17px] font-extrabold text-[var(--mh-navy)] truncate">
+                    {todayLessons.length > 0
+                      ? todayLessons[0].subject
+                      : dueSoonAssignments.length > 0
+                      ? String(dueSoonAssignments[0].body?.title ?? 'Your assignments')
+                      : 'Explore your library & tasks'}
+                  </p>
+                  <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
+                    {todayLessons.length > 0
+                      ? [todayLessons[0].time, todayLessons[0].teacher].filter(Boolean).join(' · ')
+                      : `${dueSoonAssignments.length} upcoming ${
+                          dueSoonAssignments.length === 1 ? 'task' : 'tasks'
+                        }`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
+                      style={{ width: `${Math.max(8, goalPercent)}%` }}
+                    />
+                  </div>
+                  <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
+                    {goalPercent}%
+                  </span>
+                </div>
+              </div>
+              <Link
+                to={dueSoonAssignments.length > 0 ? '/learn/assignments' : '/learn/library'}
+                className="btn-primary !min-h-[44px] !rounded-full !px-5 !text-xs shrink-0 w-full sm:w-auto mh-bounce-tap"
+              >
+                <span>Open</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <GlassCard
+              padding="md"
+              className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
+            >
+              <GoalRing
+                percent={goalPercent}
+                size={96}
+                strokeWidth={9}
+                valueText={goalValueText}
+                caption={goalCaption}
+                icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
+                  Your Goal
+                </p>
+                <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
+                  {goalPercent >= 100
+                    ? 'Awesome job — all caught up!'
+                    : dueSoonAssignments.length > 0
+                    ? `${dueSoonAssignments.length - submittedDueCount} task${
+                        dueSoonAssignments.length - submittedDueCount === 1 ? '' : 's'
+                      } remaining`
+                    : `${completionStatus.pct}% profile complete`}
+                </p>
+              </div>
+            </GlassCard>
+          </div>
           {!loadingCompletion &&
             !loadingLearners &&
             !loadingSchool &&
@@ -377,30 +475,32 @@ export function LearnOverviewScreen() {
           {/* [11] Lively & Interactive Learning Pulse */}
           <LiveOverviewFunWidget />
 
-          {/* Direct Wafula Career Guidance access */}
-          <Link to="/learn/career" className="block min-w-0 rise" style={{ animationDelay: '90ms' }}>
-            <GlassCard
-              padding="md"
-              className="flex items-center justify-between gap-3 active:scale-[0.99] transition-transform border border-[var(--mh-primary)]/15"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="h-10 w-10 rounded-[14px] bg-[#d9a21b]/18 text-[#9a6e04] dark:bg-[#d9a21b]/25 dark:text-[#f6c445] inline-flex items-center justify-center shrink-0">
-                  <Compass className="h-5 w-5" aria-hidden="true" />
-                </span>
+          {/* Direct Wafula Career Guidance illustrated highlight card */}
+          <Link to="/learn/career" className="block min-w-0 mh-pop-in" style={{ animationDelay: '90ms' }}>
+            <div className="rounded-[26px] bg-gradient-to-r from-[#e0f0ff] via-[#eef6ff] to-[#f4f2ff] border border-white shadow-[0_12px_28px_-14px_rgba(30,64,145,0.16)] p-4 flex items-center justify-between gap-3 mh-card-lift">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-16 w-16 rounded-[20px] overflow-hidden shrink-0 bg-[#e4f2ff] border-2 border-white shadow-[0_8px_18px_-8px_rgba(30,64,145,0.22)] mh-float-slow">
+                  <img
+                    src={MASCOT_ASSETS.celebrateGift}
+                    alt="Colorful gift box with golden stars"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover select-none"
+                  />
+                </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate font-[var(--font-head)]">
+                  <p className="text-[15px] font-extrabold text-[var(--mh-navy)] truncate font-[var(--font-head)]">
                     Wafula Career Guidance
                   </p>
-                  <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
+                  <p className="text-xs font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
                     Explore CBC Senior School pathways &amp; career matches
                   </p>
                 </div>
               </div>
-              <span className="btn-tonal !min-h-[40px] !px-3.5 text-xs shrink-0 inline-flex items-center gap-1">
-                <span>Open</span>
+              <span className="btn-primary !min-h-[42px] !rounded-full !px-4 text-xs shrink-0 inline-flex items-center gap-1 mh-bounce-tap">
+                <span>Explore</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
-            </GlassCard>
+            </div>
           </Link>
 
           {/* 4. Assignments with deadline blink highlight when unsubmitted */}
