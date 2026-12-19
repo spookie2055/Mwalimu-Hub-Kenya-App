@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   Gift,
   LifeBuoy,
   LogIn,
@@ -59,6 +60,11 @@ import {
   type WalletStatusResponse,
   type WalletTxnRecord,
 } from '../../lib/walletBackend';
+import {
+  buildWalletStatementCsv,
+  generateWalletId,
+  triggerCsvDownload,
+} from '../../lib/walletStatements';
 import type { UserProfile } from '../../types/app';
 
 function getCouponStatusUi(status: string): { label: string; tone: PillTone } {
@@ -105,8 +111,11 @@ export function TeachWalletScreen() {
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [checkingTxnId, setCheckingTxnId] = useState<string | null>(null);
 
-  // Staff list for head teacher coupon recipient picker
+  // Staff list for head teacher coupon recipient picker & admin wallet selector
   const [staffList, setStaffList] = useState<UserProfile[]>([]);
+  // Admin target wallet selector: 'school' or teacher profile ID
+  const [adminSelectedTarget, setAdminSelectedTarget] = useState<string>('school');
+  const [copiedWalletId, setCopiedWalletId] = useState(false);
 
   // Head Teacher: Create Coupon form + one-time code reveal (ephemeral memory only)
   const [createCouponOpen, setCreateCouponOpen] = useState(false);
@@ -134,6 +143,47 @@ export function TeachWalletScreen() {
   const [redeemSuccessText, setRedeemSuccessText] = useState<string | null>(null);
 
   const isHead = statusData ? statusData.account === 'school' : defaultIsHead;
+  const adminTargetTeacher = useMemo(
+    () =>
+      isPlatformAdmin && adminSelectedTarget !== 'school'
+        ? staffList.find((m) => m.id === adminSelectedTarget) ?? null
+        : null,
+    [isPlatformAdmin, adminSelectedTarget, staffList]
+  );
+  const activeWalletId = useMemo(() => {
+    if (adminTargetTeacher) return generateWalletId('teacher', adminTargetTeacher.id);
+    if (isHead) return generateWalletId('school', effectiveSchoolId || 'school');
+    return generateWalletId('teacher', profile?.id || 'me');
+  }, [adminTargetTeacher, isHead, effectiveSchoolId, profile?.id]);
+  const activeWalletLabel = adminTargetTeacher
+    ? `${adminTargetTeacher.name || adminTargetTeacher.username} (Teacher Wallet)`
+    : isHead
+      ? `${activeSchool?.name || 'School'} Wallet`
+      : 'My Personal Wallet';
+
+  const handleCopyWalletId = async () => {
+    try {
+      await navigator.clipboard.writeText(activeWalletId);
+      setCopiedWalletId(true);
+      showSuccess(`Wallet ID ${activeWalletId} copied`);
+      window.setTimeout(() => setCopiedWalletId(false), 1800);
+    } catch {
+      showError('Could not copy automatically. Select the Wallet ID manually.');
+    }
+  };
+
+  const handleDownloadStatement = () => {
+    const csv = buildWalletStatementCsv({
+      walletId: activeWalletId,
+      walletLabel: activeWalletLabel,
+      schoolName: activeSchool?.name || 'Mwalimu Hub School',
+      balanceKes: statusData?.balance ?? 0,
+      transactions,
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerCsvDownload(`statement-${activeWalletId}-${stamp}.csv`, csv);
+    showSuccess(`Statement downloaded (${activeWalletId})`);
+  };
 
   const handleSignInClick = async () => {
     await signOut().catch(() => {});
@@ -153,6 +203,11 @@ export function TeachWalletScreen() {
       setErrorInfo(null);
       const res = await fetchWalletStatusWithResult({
         ...(chosenSchool ? { school: chosenSchool } : {}),
+        ...(adminTargetTeacher
+          ? { account: 'teacher' as const, targetUserId: adminTargetTeacher.id }
+          : isPlatformAdmin
+            ? { account: 'school' as const }
+            : {}),
         isPlatformAdmin,
       });
       setLoading(false);
@@ -165,7 +220,7 @@ export function TeachWalletScreen() {
       setErrorInfo(null);
       setStatusData(res.statusData);
     },
-    [isStudent, platformSchoolArg, isPlatformAdmin]
+    [isStudent, platformSchoolArg, isPlatformAdmin, adminTargetTeacher]
   );
 
   useEffect(() => {
@@ -575,6 +630,50 @@ export function TeachWalletScreen() {
           </GlassCard>
         )}
 
+        {/* Admin Target Wallet Selector: choose School Wallet or an individual teacher */}
+        {isPlatformAdmin && (
+          <GlassCard padding="md" className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="admin-wallet-target" className="mh-label">
+                Select wallet to view / top up
+              </label>
+              <span className="text-[11px] font-mono font-bold text-[var(--mh-muted)]">
+                ID: {activeWalletId}
+              </span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                id="admin-wallet-target"
+                value={adminSelectedTarget}
+                onChange={(e) => setAdminSelectedTarget(e.target.value)}
+                className="flex-1 !min-h-[44px] text-xs font-bold"
+              >
+                <option value="school">
+                  School Wallet ({generateWalletId('school', effectiveSchoolId || 'school')})
+                </option>
+                {staffList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Teacher: {t.name || t.username} ({generateWalletId('teacher', t.id)})
+                  </option>
+                ))}
+              </select>
+              {adminTargetTeacher && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCouponRecipientId(adminTargetTeacher.id);
+                    setCreateCouponOpen(true);
+                  }}
+                  className="btn-tonal !min-h-[44px] !px-3.5 text-xs whitespace-nowrap"
+                >
+                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Issue coupon</span>
+                </button>
+              )}
+            </div>
+          </GlassCard>
+        )}
+
         {/* Balance Hero Card — strictly from `data.balance` */}
         <GlassCard className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -583,14 +682,35 @@ export function TeachWalletScreen() {
                 <Wallet className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <p className="mh-label">{isHead ? 'School Wallet' : 'My Wallet'}</p>
+                <p className="mh-label">{adminTargetTeacher ? `${adminTargetTeacher.name || adminTargetTeacher.username} · Wallet` : isHead ? 'School Wallet' : 'My Wallet'}</p>
                 <p className="num text-2xl sm:text-3xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
                   {formatKes(statusData?.balance ?? 0)}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWalletId()}
+                  className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono font-bold text-[var(--mh-primary)] hover:underline"
+                >
+                  <span>ID: {activeWalletId}</span>
+                  {copiedWalletId ? (
+                    <Check className="h-3 w-3 text-[var(--mh-ee)]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadStatement}
+                className="btn-tonal !min-h-[44px] !px-3.5 text-xs inline-flex items-center gap-1.5"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Statement CSV</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => void loadWalletStatus()}
@@ -617,7 +737,11 @@ export function TeachWalletScreen() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--mh-muted)] border-t border-[var(--mh-line)] pt-3">
             <span>
-              {isHead ? 'Prepaid school balance' : 'Personal prepaid balance'}
+              {adminTargetTeacher
+                ? `Selected teacher wallet · ${adminTargetTeacher.name || adminTargetTeacher.username}`
+                : isHead
+                  ? 'Prepaid school balance'
+                  : 'Personal prepaid balance'}
             </span>
             <span className="num">
               {transactions.length} transaction{transactions.length === 1 ? '' : 's'}
@@ -1155,6 +1279,10 @@ export function TeachWalletScreen() {
         open={topUpOpen}
         onClose={() => setTopUpOpen(false)}
         schoolId={effectiveSchoolId}
+        targetLabel={activeWalletLabel}
+        targetWalletId={activeWalletId}
+        targetAccount={isPlatformAdmin ? (adminTargetTeacher ? 'teacher' : 'school') : undefined}
+        targetUserId={adminTargetTeacher?.id ?? null}
         onWalletUpdated={loadWalletStatus}
       />
 

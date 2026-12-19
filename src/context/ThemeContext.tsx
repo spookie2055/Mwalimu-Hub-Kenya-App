@@ -48,8 +48,18 @@ const BRAND_USER_PREF_KEY = 'mh_brand_user_pref';
 const META_LIGHT_KEY = 'mh_theme_color_light';
 const META_DARK_KEY = 'mh_theme_color_dark';
 
+export function isWebAppEnvironment(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location?.hostname ?? '';
+  const win = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+  const isNative =
+    host === 'app.mwalimuhub.hub' || Boolean(win.Capacitor?.isNativePlatform?.());
+  return !isNative;
+}
+
 function getInitialPreference(): ThemePreference {
   if (typeof window === 'undefined') return 'system';
+  if (isWebAppEnvironment()) return 'system';
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
@@ -94,7 +104,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
-  const theme: Theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
+  const isWeb = isWebAppEnvironment();
+  const effectivePref: ThemePreference = isWeb ? 'system' : preference;
+  const theme: Theme = effectivePref === 'system' ? (systemDark ? 'dark' : 'light') : effectivePref;
 
   const effectiveBrandConfig = useMemo<BrandThemeConfig>(() => {
     if (userBrandOverride) {
@@ -176,9 +188,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setPreference = (next: ThemePreference) => setPreferenceState(next);
-  const setTheme = (next: Theme) => setPreferenceState(next);
-  const toggleTheme = () => setPreferenceState(theme === 'dark' ? 'light' : 'dark');
+  const setPreference = (next: ThemePreference) => {
+    if (isWebAppEnvironment()) {
+      setPreferenceState('system');
+      return;
+    }
+    setPreferenceState(next);
+  };
+  const setTheme = (next: Theme) => {
+    if (isWebAppEnvironment()) return;
+    setPreferenceState(next);
+  };
+  const toggleTheme = () => {
+    if (isWebAppEnvironment()) return;
+    setPreferenceState(theme === 'dark' ? 'light' : 'dark');
+  };
 
   const value = useMemo<ThemeContextValue>(
     () => ({

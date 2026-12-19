@@ -17,6 +17,12 @@ export interface SchemeRow {
   sub: string;
   outcome: string;
   ex: string;
+  kiq?: string;
+  resources?: string;
+  assess?: string;
+  reflection?: string;
+  lessonSpan?: 1 | 2;
+  rowKind?: 'lesson' | 'double' | 'assessment' | 'revision' | 'buffer';
 }
 
 export interface SchemeSpecialItem {
@@ -46,9 +52,13 @@ export interface SchemeLibRef {
 
 export interface LessonPlanData {
   date?: string;
+  time?: string;
   duration?: string;
   roll?: string;
+  rollBoys?: string;
+  rollGirls?: string;
   resources?: string;
+  organisation?: string;
   competencies?: string;
   values?: string;
   pcis?: string;
@@ -62,8 +72,17 @@ export interface LessonPlanData {
   };
   intro?: string;
   dev?: string;
+  steps?: Array<{
+    id: string;
+    title: string;
+    minutes: number;
+    teacherActivity: string;
+    learnerActivity: string;
+  }>;
   conc?: string;
+  extendedActivity?: string;
   assess?: string;
+  assessmentTool?: string;
   refl?: string;
   updated?: number;
 }

@@ -23,13 +23,24 @@ import {
   EmptyState,
   Fab,
   GlassCard,
+  PaginationBar,
   Pill,
   SaveButton,
   Sheet,
   Skeleton,
   StatGrid,
   StatTile,
+  useResponsivePageSize,
 } from '../../components/ui';
+import { CurriculumLibraryModal } from '../../components/teach/CurriculumLibraryModal';
+import {
+  curriculumDocPath,
+  generateKicdSchemeRows,
+  getLessonsPerWeekForSubject,
+  isPracticalSubject,
+  missingCurriculumMessage,
+  type CurriculumDesignDoc,
+} from '../../lib/kicdCurriculum';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
@@ -353,6 +364,14 @@ export function TeachSchemesScreen() {
   const currentYear = String(new Date().getFullYear());
 
   // Lightweight fetch for schemes list: only path, body->created, and summary fields (NEVER rows or plans)
+  const { docs: rawCurriculumDocs } = useDocs<Record<string, unknown>>('curriculum');
+  const curriculumDocs = useMemo(
+    () => rawCurriculumDocs.map((d) => ({ ...d, body: d.body as unknown as CurriculumDesignDoc })),
+    [rawCurriculumDocs]
+  );
+  const [libraryModalOpen, setLibraryModalOpen] = useState(false);
+  const pageSize = useResponsivePageSize(10, 20);
+  const [schemePage, setSchemePage] = useState(1);
   const [schemes, setSchemes] = useState<SchemeSummary[]>([]);
   const [loadingSchemes, setLoadingSchemes] = useState(true);
   const [schemesError, setSchemesError] = useState<string | null>(null);
@@ -623,6 +642,58 @@ export function TeachSchemesScreen() {
           subj: ld.body?.subj ? String(ld.body.subj) : undefined,
         }));
 
+      const subjLabel = getSubjectDisplayName(effectiveSubj);
+      const expectedPath = curriculumDocPath(grade, subjLabel);
+      const loadedDesign =
+        curriculumDocs.find((d) => d.path === expectedPath)?.body ??
+        curriculumDocs.find(
+          (d) =>
+            gradesMatch(`Grade ${d.body.grade}`, grade) &&
+            d.body.learningArea.trim().toLowerCase() === subjLabel.trim().toLowerCase()
+        )?.body;
+
+      if (!loadedDesign || !loadedDesign.subStrands?.length) {
+        showError(missingCurriculumMessage(grade, subjLabel));
+        setGenerating(false);
+        return;
+      }
+
+      const allocCheck = getLessonsPerWeekForSubject(
+        grade,
+        subjLabel,
+        (settingsDoc?.body ?? null) as Record<string, unknown> | null
+      );
+      if (allocCheck.error) {
+        showError(allocCheck.error);
+        setGenerating(false);
+        return;
+      }
+
+      const effectiveLpw = allocCheck.lessonsPerWeek ?? lpw;
+      const calcWeeks = (() => {
+        if (selectedTermCal?.open && selectedTermCal?.close) {
+          const ms = Date.parse(selectedTermCal.close) - Date.parse(selectedTermCal.open);
+          if (Number.isFinite(ms) && ms > 0) {
+            return Math.max(1, Math.round(ms / (7 * 24 * 60 * 60 * 1000)));
+          }
+        }
+        return Number(weeksFallback) || 12;
+      })();
+      const totalTermWeeks = calcWeeks;
+      const kicdGen = generateKicdSchemeRows({
+        design: loadedDesign,
+        grade,
+        learningArea: subjLabel,
+        lessonsPerWeek: effectiveLpw,
+        totalWeeks: totalTermWeeks,
+        mergePracticalDoubles: isPracticalSubject(subjLabel, effectiveSubj),
+      });
+      if (kicdGen.error) {
+        showError(kicdGen.error);
+        setGenerating(false);
+        return;
+      }
+
       const generated = generateSchemeBody({
         owner: profile.id,
         ownerName: profile.name || profile.username,
@@ -630,14 +701,36 @@ export function TeachSchemesScreen() {
         subj: effectiveSubj,
         term,
         year,
-        lpw,
-        weeksFallback,
+        lpw: effectiveLpw,
+        weeksFallback: totalTermWeeks,
         books: booksList,
         noBook,
         libRefs,
         termCalendar: selectedTermCal,
         examDocs,
       });
+
+      generated.rows = kicdGen.rows.map((kr) => ({
+        w: kr.week,
+        l: kr.lesson,
+        strand: kr.strand,
+        sub: kr.subStrand,
+        outcome: kr.outcomes,
+        ex: kr.learningExperiences,
+        kiq: kr.keyInquiryQuestions,
+        resources: kr.learningResources,
+        assess: kr.assessmentMethods,
+        reflection: '',
+        lessonSpan: kr.lessonSpan,
+        rowKind: kr.rowKind,
+      }));
+      (generated as unknown as Record<string, unknown>).rowCount = generated.rows.length;
+      (generated as unknown as Record<string, unknown>).coverage = {
+        covered: kicdGen.coveredSubStrands,
+        total: kicdGen.totalSubStrands,
+        uncovered: kicdGen.uncoveredSubStrands,
+      };
+      (generated as unknown as Record<string, unknown>).warnings = kicdGen.warnings;
 
       const uid =
         typeof crypto !== 'undefined' && crypto.randomUUID
@@ -650,8 +743,8 @@ export function TeachSchemesScreen() {
 
       showSuccess(
         existingToDelete
-          ? 'Existing scheme replaced.'
-          : 'Scheme of work generated.'
+          ? `Existing scheme replaced (${kicdGen.coveredSubStrands} of ${kicdGen.totalSubStrands} sub-strands covered).`
+          : `Scheme generated (${kicdGen.coveredSubStrands} of ${kicdGen.totalSubStrands} sub-strands covered).`
       );
       setSingleOpen(false);
       setReplacePromptTarget(null);
@@ -861,6 +954,55 @@ export function TeachSchemesScreen() {
               ])
             );
 
+        const subjLabel = getSubjectDisplayName(target.subj);
+        const loadedDesign =
+          curriculumDocs.find((d) => d.path === curriculumDocPath(target.grade, subjLabel))?.body ??
+          curriculumDocs.find(
+            (d) =>
+              gradesMatch(`Grade ${d.body.grade}`, target.grade) &&
+              d.body.learningArea.trim().toLowerCase() === subjLabel.trim().toLowerCase()
+          )?.body;
+
+        if (!loadedDesign || !loadedDesign.subStrands?.length) {
+          showError(missingCurriculumMessage(target.grade, subjLabel));
+          continue;
+        }
+
+        const allocCheck = getLessonsPerWeekForSubject(
+          target.grade,
+          subjLabel,
+          (settingsDoc?.body ?? null) as Record<string, unknown> | null
+        );
+        if (allocCheck.error) {
+          showError(allocCheck.error);
+          continue;
+        }
+
+        const effectiveLpw = batchUseDefaultLpw
+          ? allocCheck.lessonsPerWeek ?? getDefaultLessonsPerWeek(target.subj)
+          : batchCustomLpw;
+        const totalTermWeeks = (() => {
+          if (termCal?.open && termCal?.close) {
+            const ms = Date.parse(termCal.close) - Date.parse(termCal.open);
+            if (Number.isFinite(ms) && ms > 0) {
+              return Math.max(1, Math.round(ms / (7 * 24 * 60 * 60 * 1000)));
+            }
+          }
+          return Number(batchWeeksFallback) || 12;
+        })();
+        const kicdGen = generateKicdSchemeRows({
+          design: loadedDesign,
+          grade: target.grade,
+          learningArea: subjLabel,
+          lessonsPerWeek: effectiveLpw,
+          totalWeeks: totalTermWeeks,
+          mergePracticalDoubles: isPracticalSubject(subjLabel, target.subj),
+        });
+        if (kicdGen.error) {
+          showError(kicdGen.error);
+          continue;
+        }
+
         const body = generateSchemeBody({
           owner: profile.id,
           ownerName: profile.name || profile.username,
@@ -868,16 +1010,34 @@ export function TeachSchemesScreen() {
           subj: target.subj,
           term: batchTerm,
           year: batchYear,
-          lpw: batchUseDefaultLpw
-            ? getDefaultLessonsPerWeek(target.subj)
-            : batchCustomLpw,
-          weeksFallback: batchWeeksFallback,
+          lpw: effectiveLpw,
+          weeksFallback: totalTermWeeks,
           books: booksList,
           noBook: batchNoBook,
           libRefs,
           termCalendar: termCal,
           examDocs,
         });
+        body.rows = kicdGen.rows.map((kr) => ({
+          w: kr.week,
+          l: kr.lesson,
+          strand: kr.strand,
+          sub: kr.subStrand,
+          outcome: kr.outcomes,
+          ex: kr.learningExperiences,
+          kiq: kr.keyInquiryQuestions,
+          resources: kr.learningResources,
+          assess: kr.assessmentMethods,
+          reflection: '',
+          lessonSpan: kr.lessonSpan,
+          rowKind: kr.rowKind,
+        }));
+        (body as unknown as Record<string, unknown>).rowCount = body.rows.length;
+        (body as unknown as Record<string, unknown>).coverage = {
+          covered: kicdGen.coveredSubStrands,
+          total: kicdGen.totalSubStrands,
+          uncovered: kicdGen.uncoveredSubStrands,
+        };
 
         const uid =
           typeof crypto !== 'undefined' && crypto.randomUUID
@@ -999,14 +1159,24 @@ export function TeachSchemesScreen() {
               <span />
             )}
 
-            <button
-              type="button"
-              onClick={openBatchModal}
-              className="btn-tonal !min-h-[46px] !px-4 text-xs sm:text-sm shrink-0"
-            >
-              <Layers className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
-              <span>Generate all my subjects</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLibraryModalOpen(true)}
+                className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm"
+              >
+                <BookMarked className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                <span>Curriculum library ({curriculumDocs.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={openBatchModal}
+                className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm shrink-0"
+              >
+                <Layers className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                <span>Generate all my subjects</span>
+              </button>
+            </div>
           </div>
 
           {/* Summary row */}
@@ -1034,16 +1204,29 @@ export function TeachSchemesScreen() {
             />
           ) : (
             <div className="space-y-3">
-              {filteredSchemes.map((item) => (
-                <SchemeCard
-                  key={item.path}
-                  item={item}
-                  currentUserId={profile?.id ?? ''}
-                  showOwner={canViewAll}
-                  onOpen={openSchemePage}
-                  onRequestDelete={setDeleteTarget}
-                />
-              ))}
+              {filteredSchemes
+                .slice(
+                  (Math.min(schemePage, Math.max(1, Math.ceil(filteredSchemes.length / pageSize))) - 1) * pageSize,
+                  Math.min(schemePage, Math.max(1, Math.ceil(filteredSchemes.length / pageSize))) * pageSize
+                )
+                .map((item) => (
+                  <SchemeCard
+                    key={item.path}
+                    item={item}
+                    currentUserId={profile?.id ?? ''}
+                    showOwner={canViewAll}
+                    onOpen={openSchemePage}
+                    onRequestDelete={setDeleteTarget}
+                  />
+                ))}
+              <PaginationBar
+                page={Math.min(schemePage, Math.max(1, Math.ceil(filteredSchemes.length / pageSize)))}
+                totalPages={Math.max(1, Math.ceil(filteredSchemes.length / pageSize))}
+                totalItems={filteredSchemes.length}
+                pageSize={pageSize}
+                onPageChange={setSchemePage}
+                itemLabel="schemes"
+              />
             </div>
           )}
         </div>
@@ -1721,6 +1904,13 @@ export function TeachSchemesScreen() {
               </form>
             )}
       </Sheet>
+
+      <CurriculumLibraryModal
+        open={libraryModalOpen}
+        onClose={() => setLibraryModalOpen(false)}
+        defaultGrade={grade || 'Grade 7'}
+        defaultLearningArea={effectiveSubj && effectiveSubj !== '__custom__' ? getSubjectDisplayName(effectiveSubj) : ''}
+      />
     </>
   );
 }

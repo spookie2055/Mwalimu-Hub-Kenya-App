@@ -1,6 +1,7 @@
 import {
   Activity,
   Award,
+  Banknote,
   BarChart3,
   BedDouble,
   BookMarked,
@@ -37,6 +38,7 @@ import { GlassCard, SectionHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useDocs } from '../../hooks/useDocs';
 import { PRODUCT_POWERED_BY } from '../../lib/brand';
+import { canAccessFees } from '../../lib/fees';
 import { canControlAcademic, isHeadTeacher } from '../../lib/teachHelpers';
 
 interface MoreTile {
@@ -133,14 +135,34 @@ const COMMUNICATE_TILES: MoreTile[] = [
 export function TeachMoreScreen() {
   const { profile, isPlatformAdmin, signOut } = useAuth();
   const { docs: schoolDocs } = useDocs('school');
+  const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const settingsDoc = useMemo(
     () => schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0] ?? null,
     [schoolDocs]
   );
   const isAdmin = isHeadTeacher(profile);
+  const allowFees = canAccessFees(profile, staffContactsDocs);
   const academicControl = canControlAcademic(profile, settingsDoc?.body);
 
   const manageTiles: MoreTile[] = [
+    ...(allowFees
+      ? [
+          {
+            to: '/teach/fees',
+            label: 'Fees & Invoicing',
+            subtitle: 'Balances, receipts & reminders',
+            icon: Banknote,
+            tone: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300',
+          },
+        ]
+      : []),
+    {
+      to: '/teach/projects',
+      label: 'Project Requests',
+      subtitle: 'Small-amount funds, approvals & SMS',
+      icon: Banknote,
+      tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300',
+    },
     {
       to: '/teach/wallet',
       label: isAdmin ? 'School Wallet' : 'My Wallet',
@@ -330,7 +352,7 @@ export function TeachMoreScreen() {
         <div className="grid grid-cols-2 min-[760px]:grid-cols-3 gap-3">
           {schoolTiles.map((tile) => renderTileCard(tile, 'school'))}
 
-          <AppUpdateButton variant="tile" />
+          {isPlatformAdmin && <AppUpdateButton variant="tile" />}
 
           <button
             type="button"

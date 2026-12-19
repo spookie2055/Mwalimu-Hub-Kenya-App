@@ -68,6 +68,7 @@ interface TeacherFormModalProps {
   initialPhone?: string;
   initialStaffCategory?: StaffRoleCategory;
   initialCustomRoleLabel?: string;
+  initialFeesOfficer?: boolean;
   allTeachers: ReadonlyArray<UserProfile>;
   markDocs: ReadonlyArray<DocRecord<Record<string, unknown>>>;
   onClose: () => void;
@@ -79,6 +80,7 @@ interface TeacherFormModalProps {
     trole: 'class' | 'subject';
     staffCategory: StaffRoleCategory;
     customRoleLabel?: string;
+    feesOfficer?: boolean;
     cgrade: string | null;
     assign: Record<string, string[]>;
   }) => Promise<void>;
@@ -90,6 +92,7 @@ interface TeacherFormModalProps {
     trole: 'class' | 'subject';
     staffCategory: StaffRoleCategory;
     customRoleLabel?: string;
+    feesOfficer?: boolean;
     cgrade: string | null;
     assign: Record<string, string[]>;
   }) => Promise<void>;
@@ -114,6 +117,7 @@ export function TeacherFormModal({
   initialPhone = '',
   initialStaffCategory,
   initialCustomRoleLabel = '',
+  initialFeesOfficer = false,
   allTeachers,
   markDocs,
   onClose,
@@ -151,6 +155,7 @@ export function TeacherFormModal({
   );
   const [staffCategory, setStaffCategory] = useState<StaffRoleCategory>(defaultCategory);
   const [customRoleLabel, setCustomRoleLabel] = useState(initialCustomRoleLabel);
+  const [feesOfficer, setFeesOfficer] = useState(initialFeesOfficer);
   const [cgrade, setCgrade] = useState(initialCgrade);
   const [assignMap, setAssignMap] = useState<Record<string, string[]>>(() =>
     buildInitialAssignMap(initialTeacher)
@@ -276,6 +281,7 @@ export function TeacherFormModal({
           staffCategory,
           customRoleLabel:
             staffCategory === 'other' ? customRoleLabel.trim() : undefined,
+          feesOfficer,
           cgrade: trole === 'class' ? formatGradeLabel(cgrade) : null,
           assign: cleanAssign,
         });
@@ -289,6 +295,7 @@ export function TeacherFormModal({
           staffCategory,
           customRoleLabel:
             staffCategory === 'other' ? customRoleLabel.trim() : undefined,
+          feesOfficer,
           cgrade: trole === 'class' ? formatGradeLabel(cgrade) : null,
           assign: cleanAssign,
         });
@@ -605,6 +612,25 @@ export function TeacherFormModal({
             </p>
           </GlassCard>
         )}
+
+        <GlassCard padding="md" className="border border-[var(--mh-line)]">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={feesOfficer}
+              onChange={(e) => setFeesOfficer(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#0d1b5e]"
+            />
+            <div>
+              <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                Fees officer
+              </p>
+              <p className="text-xs font-semibold text-[var(--mh-muted)]">
+                Allow this staff member to record fee payments, view balances, print receipts/statements, and send reminders (cannot approve waivers or reversals).
+              </p>
+            </div>
+          </label>
+        </GlassCard>
       </form>
     </M3FullScreenPage>
   );

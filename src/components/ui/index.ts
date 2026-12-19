@@ -15,4 +15,7 @@ export { SectionHeader } from './SectionHeader';
 export { Skeleton } from './Skeleton';
 export { StatGrid, StatTile } from './StatTile';
 export { SubjectRow } from './SubjectRow';
+export { Accordion, type AccordionItem } from './Accordion';
+export { DocumentPageViewer } from './DocumentPageViewer';
+export { PaginationBar, useResponsivePageSize } from './PaginationBar';
 export { TopHero } from './TopHero';

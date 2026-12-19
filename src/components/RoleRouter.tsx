@@ -31,6 +31,7 @@ import {
   clearProfileOnboardingFlags,
   isProfileOnboardingDismissed,
 } from '../lib/profileCompletion';
+import { StaffEmailPrompt } from './StaffEmailPrompt';
 import { WafulaTour } from './WafulaTour';
 import { WhatsNewModal } from './WhatsNewModal';
 import { ProductLogo } from './brand/ProductLogo';
@@ -69,6 +70,22 @@ const LearnMessagesScreen = lazy(() =>
 );
 const LearnResultsScreen = lazy(() =>
   import('../screens/learn/LearnResultsScreen').then((m) => ({ default: m.LearnResultsScreen }))
+);
+const LearnFeesScreen = lazy(() =>
+  import('../screens/learn/LearnFeesScreen').then((m) => ({ default: m.LearnFeesScreen }))
+);
+const TeachFeesScreen = lazy(() =>
+  import('../screens/teach/TeachFeesScreen').then((m) => ({ default: m.TeachFeesScreen }))
+);
+const TeachProjectRequestsScreen = lazy(() =>
+  import('../screens/teach/TeachProjectRequestsScreen').then((m) => ({
+    default: m.TeachProjectRequestsScreen,
+  }))
+);
+const ParentProjectPayScreen = lazy(() =>
+  import('../screens/ParentProjectPayScreen').then((m) => ({
+    default: m.ParentProjectPayScreen,
+  }))
 );
 
 const TeachActivityLogScreen = lazy(() =>
@@ -368,6 +385,7 @@ export function RoleRouter() {
               <Route path="/portal" element={<ParentResultsPortalScreen />} />
               <Route path="/results" element={<ParentResultsPortalScreen />} />
               <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+              <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
               <Route path="/change-password" element={<Navigate to="/login" replace />} />
               <Route path="/teach/*" element={<Navigate to="/login" replace />} />
               <Route path="/learn/*" element={<Navigate to="/login" replace />} />
@@ -420,7 +438,8 @@ export function RoleRouter() {
       <SplashOverlay visible={showSplash} />
       {/* Wafula Guided Tour (first visit only; replayable via More > Guide) */}
       <WafulaTour isDos={isDosUser} />
-      <WhatsNewModal />
+      {isPlatformAdmin && <WhatsNewModal />}
+      <StaffEmailPrompt />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Navigate to={homePath} replace />} />
@@ -430,6 +449,7 @@ export function RoleRouter() {
           <Route path="/portal" element={<ParentResultsPortalScreen />} />
           <Route path="/results" element={<ParentResultsPortalScreen />} />
           <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+          <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
 
           {/* Teacher & Admin Workspace */}
           {profile.role !== 'student' && (
@@ -458,6 +478,8 @@ export function RoleRouter() {
               <Route path="career" element={<CareerGuidanceScreen />} />
               <Route path="account" element={<TeachAccountScreen />} />
               <Route path="wallet" element={<TeachWalletScreen />} />
+              <Route path="fees" element={<TeachFeesScreen />} />
+              <Route path="projects" element={<TeachProjectRequestsScreen />} />
               {(profile.role === 'admin' || (profile.role as string) === 'head') && (
                 <>
                   <Route path="summary" element={<TeachSummaryScreen />} />
@@ -485,6 +507,7 @@ export function RoleRouter() {
             <Route path="/learn" element={<AppShell />}>
               <Route index element={<LearnOverviewScreen />} />
               <Route path="results" element={<LearnResultsScreen />} />
+              <Route path="fees" element={<LearnFeesScreen />} />
               <Route path="assignments" element={<LearnAssignmentsScreen />} />
               <Route path="library" element={<LearnLibraryScreen />} />
               <Route path="more" element={<LearnMoreScreen />} />

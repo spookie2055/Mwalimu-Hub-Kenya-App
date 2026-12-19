@@ -828,15 +828,39 @@ export function TeachResultsScreen() {
           ) : (
             <>
               {/* 1. FULL MERIT LIST */}
-              {activeTab === 'merit' && (
-                <MeritListSection
-                  rows={meritList}
-                  subjects={subjects}
-                  levelsOnly={levelsOnly}
-                  positionLast={positionLast}
-                  approval={approval}
-                />
-              )}
+              {activeTab === 'merit' && (() => {
+                const meritDisplayMode =
+                  (settingsDoc?.body?.examOpts as Record<string, unknown> | undefined)?.meritDisplayMode === 'adm'
+                    ? 'adm'
+                    : 'names';
+                const levelInfo = (() => {
+                  const m = String(selectedGrade ?? '').match(/\b(\d{1,2})\b/);
+                  const n = m ? Number(m[1]) : null;
+                  if (n === null || n < 1 || n > 12) return null;
+                  if (n <= 3) return 'Lower Primary (Grades 1-3)';
+                  if (n <= 6) return 'Upper Primary (Grades 4-6)';
+                  if (n <= 9) return 'Junior School (Grades 7-9)';
+                  return 'Senior School (Grades 10-12)';
+                })();
+                return (
+                  <div className="space-y-2.5">
+                    {levelInfo && (
+                      <p className="text-xs font-extrabold text-[var(--mh-muted)] px-1">
+                        Education level: <span className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">{levelInfo}</span> · {formatGradeLabel(selectedGrade)}
+                      </p>
+                    )}
+                    <MeritListSection
+                      rows={meritList}
+                      subjects={subjects}
+                      levelsOnly={levelsOnly}
+                      positionLast={positionLast}
+                      approval={approval}
+                      displayMode={meritDisplayMode}
+                      pageSize={15}
+                    />
+                  </div>
+                );
+              })()}
 
               {/* 2. SUBJECT RANKINGS */}
               {activeTab === 'subjects' && (

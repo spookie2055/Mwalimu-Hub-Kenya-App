@@ -17,10 +17,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLowData } from '../context/LowDataContext';
-import { useTheme, type ThemePreference } from '../context/ThemeContext';
+import { isWebAppEnvironment, useTheme, type ThemePreference } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { useDocs } from '../hooks/useDocs';
-import { callEdgeFunction } from '../lib/api';
+import { callEdgeFunction, callRecoverSave, callRecoverStatus, maskEmail } from '../lib/api';
 import {
   getMyNotificationPreferences,
   saveMyNotificationPreferences,
@@ -51,7 +51,8 @@ function getInitials(name: string): string {
 }
 
 export function AccountSettingsView() {
-  const { profile, activeSchoolId, updatePassword, refreshProfile, signOut } = useAuth();
+  const { profile, activeSchoolId, isPlatformAdmin, updatePassword, refreshProfile, signOut } = useAuth();
+  const isWeb = isWebAppEnvironment();
   const { theme, preference, setPreference } = useTheme();
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
   const { showError, showSuccess } = useToast();
@@ -92,6 +93,27 @@ export function AccountSettingsView() {
 
   // Recovery fields
   const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [maskedSavedEmail, setMaskedSavedEmail] = useState('');
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [currentEmailPassword, setCurrentEmailPassword] = useState('');
+  const [savingStaffEmail, setSavingStaffEmail] = useState(false);
+
+  const isStaffUser =
+    profile?.role === 'admin' || (profile?.role as string) === 'head' || profile?.role === 'teacher';
+
+  useEffect(() => {
+    if (!isStaffUser) return;
+    callRecoverStatus()
+      .then((res) => {
+        if (res.set) {
+          setMaskedSavedEmail(maskEmail(res.masked || res.email || ''));
+        }
+      })
+      .catch(() => {
+        // Ignore offline check
+      });
+  }, [isStaffUser]);
   const [question1, setQuestion1] = useState<string>(SECURITY_QUESTION_SUGGESTIONS[0]);
   const [answer1, setAnswer1] = useState('');
   const [question2, setQuestion2] = useState<string>(SECURITY_QUESTION_SUGGESTIONS[2]);
@@ -718,18 +740,85 @@ export function AccountSettingsView() {
         </p>
 
         <form onSubmit={handleSaveRecovery} className="space-y-4" noValidate>
-          <div className="space-y-1.5 max-w-md">
+          <div className="space-y-2 max-w-md">
             <label htmlFor="acct-recovery-email" className="mh-label block">
               Recovery email
             </label>
-            <input
-              id="acct-recovery-email"
-              type="email"
-              value={recoveryEmail}
-              onChange={(e) => setRecoveryEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full"
-            />
+            {isStaffUser ? (
+              <div className="space-y-2 rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-mono">
+                    {maskedSavedEmail || maskEmail(recoveryEmail) || 'Not added yet'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChangeEmailOpen((v) => !v)}
+                    className="btn-tonal !min-h-[34px] !px-3 text-xs"
+                  >
+                    {changeEmailOpen ? 'Cancel' : maskedSavedEmail || recoveryEmail ? 'Change email' : 'Add email'}
+                  </button>
+                </div>
+                {changeEmailOpen && (
+                  <div className="space-y-2 pt-2 border-t border-[var(--mh-line)]">
+                    <input
+                      type="email"
+                      value={newStaffEmail}
+                      onChange={(e) => setNewStaffEmail(e.target.value)}
+                      placeholder="New email address"
+                      className="w-full mh-input !min-h-[38px] text-xs"
+                    />
+                    <input
+                      type="password"
+                      value={currentEmailPassword}
+                      onChange={(e) => setCurrentEmailPassword(e.target.value)}
+                      placeholder="Current password (required)"
+                      className="w-full mh-input !min-h-[38px] text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingStaffEmail}
+                      onClick={async () => {
+                        const clean = newStaffEmail.trim();
+                        if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+                          showError('Enter a valid email address.');
+                          return;
+                        }
+                        if (!currentEmailPassword) {
+                          showError('Enter your current password to confirm.');
+                          return;
+                        }
+                        setSavingStaffEmail(true);
+                        try {
+                          const res = await callRecoverSave(clean, currentEmailPassword);
+                          setMaskedSavedEmail(maskEmail(res.masked || res.email || clean));
+                          setRecoveryEmail(clean);
+                          setNewStaffEmail('');
+                          setCurrentEmailPassword('');
+                          setChangeEmailOpen(false);
+                          showSuccess(res.message || 'Recovery email updated.');
+                        } catch (err) {
+                          showError(err instanceof Error ? err.message : 'Could not update email.');
+                        } finally {
+                          setSavingStaffEmail(false);
+                        }
+                      }}
+                      className="btn-primary !min-h-[38px] !px-4 text-xs"
+                    >
+                      {savingStaffEmail ? 'Saving...' : 'Save email'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <input
+                id="acct-recovery-email"
+                type="email"
+                value={recoveryEmail}
+                onChange={(e) => setRecoveryEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full"
+              />
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -969,38 +1058,40 @@ export function AccountSettingsView() {
 
       {/* Appearance, Install, Always-Visible Update Now & Sign Out */}
       <GlassCard as="section" padding="md" className="space-y-4">
-        <div className="space-y-2.5">
-          <div>
-            <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Theme
-            </p>
-            <p className="text-xs font-semibold text-[var(--mh-muted)] capitalize">
-              {preference === 'system' ? `Following phone (${theme})` : `${theme} mode active`}
-            </p>
+        {!isWeb && (
+          <div className="space-y-2.5">
+            <div>
+              <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                Theme
+              </p>
+              <p className="text-xs font-semibold text-[var(--mh-muted)] capitalize">
+                {preference === 'system' ? `Following device (${theme})` : `${theme} mode active`}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {themeOptions.map((opt) => {
+                const Icon = opt.icon;
+                const selected = preference === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setPreference(opt.value)}
+                    className={`${
+                      selected ? 'btn-primary !min-h-[48px]' : 'btn-tonal !min-h-[48px]'
+                    } min-w-0 !px-2 text-xs`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {themeOptions.map((opt) => {
-              const Icon = opt.icon;
-              const selected = preference === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setPreference(opt.value)}
-                  className={`${
-                    selected ? 'btn-primary !min-h-[48px]' : 'btn-tonal !min-h-[48px]'
-                  } min-w-0 !px-2 text-xs`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        )}
 
-        {/* [4] Always-visible Update now control in Settings */}
-        <AppUpdateButton variant="row" />
+        {/* Always-visible Update now control (Platform Admin only) */}
+        {isPlatformAdmin && <AppUpdateButton variant="row" />}
 
         <div className="border-t border-[var(--mh-line)] pt-3">
           <button

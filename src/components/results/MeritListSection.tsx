@@ -11,7 +11,7 @@ import {
 import { CBC_CATEGORY_CLASSES } from '../../lib/cbc';
 import type { ExamApprovalInfo, MeritRow } from '../../lib/resultsHelpers';
 import { formatGradeLabel } from '../../lib/teachHelpers';
-import { EmptyState, GlassCard, Pill, levelToPillTone } from '../ui';
+import { EmptyState, GlassCard, PaginationBar, Pill, levelToPillTone } from '../ui';
 
 interface MeritListSectionProps {
   rows: ReadonlyArray<MeritRow>;
@@ -20,6 +20,10 @@ interface MeritListSectionProps {
   positionLast?: boolean;
   approval?: ExamApprovalInfo | null;
   isOwnRow?: (row: MeritRow) => boolean;
+  pinnedRow?: MeritRow | null;
+  showGradeColumn?: boolean;
+  displayMode?: 'names' | 'adm';
+  pageSize?: number;
   emptyTitle?: string;
   emptyDescription?: string;
 }
@@ -100,6 +104,10 @@ export function MeritListSection({
   positionLast = false,
   approval,
   isOwnRow,
+  pinnedRow = null,
+  showGradeColumn = false,
+  displayMode = 'names',
+  pageSize = 15,
   emptyTitle = 'No learners in this merit list',
   emptyDescription = 'Results will appear once marks are recorded for this grade.',
 }: MeritListSectionProps) {
@@ -107,16 +115,32 @@ export function MeritListSection({
   const [mobileView, setMobileView] = useState<'cards' | 'table'>('cards');
   const [expandAllScores, setExpandAllScores] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [page, setPage] = useState(1);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter(
       (r) =>
-        r.learner.name.toLowerCase().includes(q) ||
+        (displayMode === 'names' && r.learner.name.toLowerCase().includes(q)) ||
         r.learner.adm.toLowerCase().includes(q)
     );
-  }, [rows, searchQuery]);
+  }, [rows, searchQuery, displayMode]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const pagedRows = useMemo(
+    () => filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredRows, safePage, pageSize]
+  );
+  const visibleRows = useMemo(() => {
+    if (!pinnedRow || searchQuery.trim()) return pagedRows;
+    const withoutPinned = pagedRows.filter((r) => r.learner.id !== pinnedRow.learner.id);
+    return [pinnedRow, ...withoutPinned];
+  }, [pagedRows, pinnedRow, searchQuery]);
+
+  const labelForRow = (row: MeritRow) =>
+    displayMode === 'adm' ? `Adm ${row.learner.adm}` : row.learner.name;
 
   const toggleExpanded = (id: string) => {
     if (expandAllScores) {
@@ -239,7 +263,7 @@ export function MeritListSection({
           {/* Mobile Phone Rank Cards (< 600px when mobileView === 'cards') */}
           {mobileView === 'cards' && (
             <div className="min-[600px]:hidden print:hidden space-y-2.5">
-              {filteredRows.map((row) => {
+              {visibleRows.map((row) => {
                 const own = isOwnRow ? isOwnRow(row) : false;
                 const { posBadge, cardBorder, cardBg } = getRowSurfaceClass(
                   row.position,
@@ -277,7 +301,7 @@ export function MeritListSection({
                                 : 'text-[var(--mh-navy)] dark:text-[var(--mh-text)]'
                             }`}
                           >
-                            {row.learner.name}
+                            {labelForRow(row)}
                           </p>
                           {own && (
                             <span className="px-2 py-0.5 rounded-full bg-[var(--mh-primary)] text-white text-[10px] font-extrabold shrink-0">
@@ -286,7 +310,8 @@ export function MeritListSection({
                           )}
                         </div>
                         <p className="text-xs font-semibold text-[var(--mh-muted)] mt-0.5 num truncate">
-                          Adm {row.learner.adm}
+                          {displayMode === 'names' ? `Adm ${row.learner.adm}` : ''}
+                          {showGradeColumn ? `${displayMode === 'names' ? ' · ' : ''}${formatGradeLabel(row.learner.grade)}` : ''}
                           {!levelsOnly && row.validCount > 0 && row.totalMarks > 0
                             ? ` · ${row.totalMarks} marks`
                             : ''}
@@ -416,7 +441,7 @@ export function MeritListSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--mh-line)] print:divide-[#0d1b5e]/15">
-                  {filteredRows.map((row) => {
+                  {visibleRows.map((row) => {
                     const own = isOwnRow ? isOwnRow(row) : false;
                     const { rowBg, stickyBg, posBadge } = getRowSurfaceClass(
                       row.position,
@@ -450,7 +475,7 @@ export function MeritListSection({
                                   : 'font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)] print:text-[#0d1b5e]'
                               }`}
                             >
-                              {row.learner.name}
+                              {labelForRow(row)}
                               {own && (
                                 <span className="ml-1.5 inline-block px-2 py-0.5 rounded-full bg-[var(--mh-primary)] text-white text-[10px] font-extrabold align-middle">
                                   You
@@ -458,7 +483,8 @@ export function MeritListSection({
                               )}
                             </p>
                             <p className="text-[11px] num font-bold text-[var(--mh-muted)] truncate">
-                              Adm {row.learner.adm}
+                              {displayMode === 'names' ? `Adm ${row.learner.adm}` : ''}
+                              {showGradeColumn ? `${displayMode === 'names' ? ' · ' : ''}${formatGradeLabel(row.learner.grade)}` : ''}
                             </p>
                           </div>
                         </td>
@@ -533,6 +559,17 @@ export function MeritListSection({
               </table>
             </div>
           </GlassCard>
+
+          {filteredRows.length > pageSize && (
+            <PaginationBar
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filteredRows.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              itemLabel="learners"
+            />
+          )}
         </>
       )}
 

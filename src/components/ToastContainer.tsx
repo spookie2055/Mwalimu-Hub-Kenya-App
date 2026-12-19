@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 
 export function ToastContainer() {
@@ -15,15 +15,18 @@ export function ToastContainer() {
     >
       {toasts.map((toast) => {
         const isError = toast.type === 'error';
+        const isWarning = toast.type === 'warning';
         const isSuccess = toast.type === 'success';
 
         return (
           <div
             key={toast.id}
-            role={isError ? 'alert' : 'status'}
+            role={isError || isWarning ? 'alert' : 'status'}
             className={`pointer-events-auto m3-toast-enter flex items-center gap-3 rounded-[16px] px-4 py-3 shadow-xl border backdrop-blur-md text-white ${
               isError
-                ? 'bg-[#7f1d1d]/95 border-[#fca5a5]/30'
+                ? 'bg-[#7f1d1d]/95 border-[#fca5a5]/35'
+                : isWarning
+                ? 'bg-[#78350f]/95 border-[#fcd34d]/35'
                 : isSuccess
                 ? 'bg-[#0b3b2e]/95 border-[#5eead4]/25'
                 : 'bg-[#0d1b5e]/95 border-white/15'
@@ -32,6 +35,8 @@ export function ToastContainer() {
             <span className="shrink-0">
               {isError ? (
                 <AlertCircle className="h-4 w-4 text-[#fca5a5]" aria-hidden="true" />
+              ) : isWarning ? (
+                <AlertTriangle className="h-4 w-4 text-[#fcd34d]" aria-hidden="true" />
               ) : isSuccess ? (
                 <CheckCircle2 className="h-4 w-4 text-[#5eead4]" aria-hidden="true" />
               ) : (

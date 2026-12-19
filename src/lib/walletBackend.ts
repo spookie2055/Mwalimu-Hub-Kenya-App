@@ -816,6 +816,8 @@ export function parseWalletStatusPayload(raw: Record<string, unknown>): WalletSt
 export async function fetchWalletStatusWithResult(options?: {
   txn?: string | null;
   school?: string | null;
+  account?: 'school' | 'teacher';
+  targetUserId?: string | null;
   isPlatformAdmin?: boolean;
 }): Promise<
   | { ok: true; statusData: WalletStatusResponse }
@@ -827,6 +829,12 @@ export async function fetchWalletStatusWithResult(options?: {
   }
   if (options?.school && options.school.trim()) {
     body.school = options.school.trim();
+  }
+  if (options?.account) {
+    body.account = options.account;
+  }
+  if (options?.targetUserId && options.targetUserId.trim()) {
+    body.target_user_id = options.targetUserId.trim();
   }
 
   const res = await callWallet<Record<string, unknown>>('wallet-status', body);
@@ -862,6 +870,8 @@ export async function invokeWalletTopup(payload: {
   amount: number;
   phone: string;
   school?: string | null;
+  account?: 'school' | 'teacher';
+  targetUserId?: string | null;
   isPlatformAdmin?: boolean;
 }): Promise<WalletTopupResponse> {
   const amountCheck = validateTopUpAmount(payload.amount);
@@ -896,6 +906,12 @@ export async function invokeWalletTopup(payload: {
   };
   if (payload.school && payload.school.trim()) {
     body.school = payload.school.trim();
+  }
+  if (payload.account) {
+    body.account = payload.account;
+  }
+  if (payload.targetUserId && payload.targetUserId.trim()) {
+    body.target_user_id = payload.targetUserId.trim();
   }
 
   const res = await callWallet<Record<string, unknown>>('wallet-topup', body);

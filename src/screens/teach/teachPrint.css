@@ -142,4 +142,107 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  @page scheme-landscape {
+    size: A4 landscape;
+    margin: 10mm 10mm 14mm 10mm;
+  }
+
+  @page plan-portrait {
+    size: A4 portrait;
+    margin: 12mm 12mm 16mm 12mm;
+  }
+
+  .kicd-print-scheme {
+    page: scheme-landscape;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    font-size: 11pt !important;
+    color: #000000 !important;
+  }
+
+  .kicd-print-plan,
+  .fees-print-doc {
+    page: plan-portrait;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    font-size: 11pt !important;
+    color: #000000 !important;
+  }
+
+  .kicd-print-scheme table,
+  .kicd-print-plan table,
+  .fees-print-doc table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    font-size: 11pt !important;
+    color: #000000 !important;
+  }
+
+  .kicd-print-scheme thead,
+  .kicd-print-plan thead,
+  .fees-print-doc thead {
+    display: table-header-group;
+  }
+
+  .kicd-print-scheme th,
+  .kicd-print-plan th,
+  .fees-print-doc th {
+    background: #e2e8f0 !important;
+    color: #000000 !important;
+    border: 0.75pt solid #1e293b !important;
+    padding: 4px 6px !important;
+    text-align: left;
+    font-weight: 700 !important;
+  }
+
+  .kicd-print-scheme td,
+  .kicd-print-plan td,
+  .fees-print-doc td {
+    border: 0.75pt solid #334155 !important;
+    padding: 4px 6px !important;
+    vertical-align: top;
+    text-align: left;
+    color: #000000 !important;
+  }
+
+  .kicd-print-scheme tr,
+  .kicd-print-plan tr,
+  .fees-print-doc tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .kicd-print-sign-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-top: 16px;
+  }
+}
+
+.kicd-formal-preview {
+  font-family: 'Times New Roman', Times, Georgia, serif;
+  font-size: 11pt;
+  color: #0f172a;
+}
+
+.kicd-formal-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5pt;
+}
+
+.kicd-formal-preview th {
+  background: #e2e8f0;
+  color: #0f172a;
+  border: 1px solid #334155;
+  padding: 6px 8px;
+  text-align: left;
+  font-weight: 700;
+}
+
+.kicd-formal-preview td {
+  border: 1px solid #475569;
+  padding: 6px 8px;
+  vertical-align: top;
+  text-align: left;
 }

@@ -58,6 +58,10 @@ import {
 import {
   buildMeritList,
   extractGradeLearners,
+  getEducationLevel,
+  groupAndRankByLevel,
+  isMeritListAllowedForLearner,
+  isOwnResultsAllowedForLearner,
   getExamApprovalInfo,
   getExamMarksMap,
   getExamTimestamp,
@@ -138,10 +142,10 @@ export function LearnResultsScreen() {
     }
   }, [schoolDocs.length, brand.examOpts.levelsOnly]);
 
-  // Learners see an exam ONLY when body.closed === true && body.vis === 'all'
+  // Learners see their own results whenever closed === true; merit list requires vis === 'all'
   const visibleExams = useMemo(() => {
     return examDocs
-      .filter((doc) => isExamVisibleToLearner(doc.body))
+      .filter((doc) => isOwnResultsAllowedForLearner(doc.body) || isExamVisibleToLearner(doc.body))
       .sort((a, b) => {
         const diff = getExamTimestamp(b) - getExamTimestamp(a);
         if (diff !== 0) return diff;
@@ -262,48 +266,64 @@ export function LearnResultsScreen() {
   const [loadingMerit, setLoadingMerit] = useState(false);
   const [meritError, setMeritError] = useState<string | null>(null);
 
+  const [meritScope, setMeritScope] = useState<'class' | 'level'>('class');
+  const [meritUnpublishedNote, setMeritUnpublishedNote] = useState<string | null>(null);
+
   const fetchMeritList = useCallback(
     async (examId: string, pathId: string, gradeStr: string) => {
-      const gradeNum = parseGradeNumber(gradeStr);
-      if (!examId || gradeNum === null) {
+      if (!examId) {
         setMeritData({ rows: [], subjects: [] });
         setLoadingMerit(false);
         setMeritError(null);
+        setMeritUnpublishedNote(null);
         return;
       }
 
       const seq = (rpcSeqRef.current += 1);
       setLoadingMerit(true);
       setMeritError(null);
+      setMeritUnpublishedNote(null);
 
       try {
         let normalized: { rows: MeritRow[]; subjects: string[] } = { rows: [], subjects: [] };
         let lastError: unknown = null;
+        let returnedNull = false;
 
         const candidateIds = Array.from(new Set([examId, pathId].filter(Boolean)));
         for (const candidateId of candidateIds) {
+          // Always call merit_list with NO grade so we can compute exact same-level rank safely
           const { data, error } = await supabase.rpc('merit_list', {
             p_exam: candidateId,
-            p_grade: gradeNum,
           });
           if (seq !== rpcSeqRef.current) return;
           if (error) {
             lastError = error;
             continue;
           }
+          if (data === null) {
+            returnedNull = true;
+            continue;
+          }
           const parsed = normalizeRpcMeritRows(data, gradeStr);
           if (parsed.rows.length > 0) {
             normalized = parsed;
+            returnedNull = false;
             break;
           }
         }
 
-        if (normalized.rows.length === 0) {
+        if (normalized.rows.length === 0 && !returnedNull) {
           const fallback = buildDocsMeritFallback(examId, pathId, gradeStr);
           if (fallback.rows.length > 0) {
             normalized = fallback;
             lastError = null;
           }
+        }
+
+        if (normalized.rows.length === 0 && returnedNull) {
+          setMeritData({ rows: [], subjects: [] });
+          setMeritUnpublishedNote('Results for this exam have not been published yet.');
+          return;
         }
 
         if (normalized.rows.length === 0 && lastError) {
@@ -639,23 +659,7 @@ export function LearnResultsScreen() {
               })}
             </div>
 
-            {activeTab === 'merit' && availableGrades.length > 0 && (
-              <div
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-                role="tablist"
-                aria-label="Grades"
-              >
-                {availableGrades.map((g) => (
-                  <Chip
-                    key={g}
-                    selected={gradesMatch(g, selectedGrade)}
-                    onClick={() => setSelectedGrade(g)}
-                  >
-                    {formatGradeLabel(g)}
-                  </Chip>
-                ))}
-              </div>
-            )}
+            {/* Grade filter removed: merit list strictly follows learner's own class & education level */}
 
             {/* Segmented Tab Control */}
             <div
@@ -738,62 +742,127 @@ export function LearnResultsScreen() {
             </div>
           </section>
 
-          {/* 1. FULL MERIT LIST TAB */}
-          {activeTab === 'merit' && (
-            <>
-              <StatGrid columns={3} className="no-print">
-                <StatTile
-                  variant="centered"
-                  icon={Users}
-                  label="Learners"
-                  value={meritData.rows.length}
-                  iconBgClass="bg-[#dce8fb] dark:bg-[#1d2e5c]"
-                  iconTextClass="text-[#0038c7] dark:text-[#8da2ff]"
-                />
+          {/* 1. FULL MERIT LIST TAB (Level-strict, Class vs Whole level tabs, pinned row, 15/page) */}
+          {activeTab === 'merit' && (() => {
+            const allowMerit = isMeritListAllowedForLearner(selectedExam?.body);
+            const ownGrade = profile?.cgrade || selectedGrade;
+            const grouped = groupAndRankByLevel(meritData.rows, ownGrade);
+            const levelLabel = grouped.levelInfo?.fullLabel ?? getEducationLevel(ownGrade)?.fullLabel ?? 'Your level';
+            const schoolSettingsBody = (schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0])?.body;
+            const displayMode =
+              ((schoolSettingsBody?.examOpts as Record<string, unknown> | undefined)?.meritDisplayMode === 'adm')
+                ? 'adm'
+                : 'names';
 
-                <StatTile
-                  variant="centered"
+            if (!allowMerit) {
+              return (
+                <EmptyState
                   icon={Medal}
-                  label="Your Pos"
-                  value={ownMeritRow?.position ? `#${ownMeritRow.position}` : '—'}
-                  iconBgClass="bg-[#fcecd0] dark:bg-[#3d2d0d]"
-                  iconTextClass="text-[#945900] dark:text-[#fcd34d]"
+                  title="Merit list is turned off for this exam"
+                  description="Your own results are available in the Report card tab."
                 />
+              );
+            }
 
-                <StatTile
-                  variant="centered"
-                  icon={Trophy}
-                  label="Top Pts"
-                  value={topPointsValue}
-                  iconBgClass="bg-[#12874b]"
-                  iconTextClass="text-white"
+            if (meritUnpublishedNote) {
+              return (
+                <EmptyState
+                  icon={Award}
+                  title={meritUnpublishedNote}
+                  description="Check back once your school publishes this exam."
                 />
-              </StatGrid>
+              );
+            }
 
-              {loadingMerit ? (
-                <Skeleton variant="listRow" count={6} />
-              ) : meritError ? (
-                <QueryErrorBanner
-                  error={meritError}
-                  title="Could not load merit list"
-                  onRetry={() =>
-                    void fetchMeritList(currentExamId, currentExamPathId, selectedGrade)
-                  }
-                />
-              ) : (
-                <MeritListSection
-                  rows={meritData.rows}
-                  subjects={meritData.subjects}
-                  levelsOnly={levelsOnly}
-                  positionLast={positionLast}
-                  approval={approval}
-                  isOwnRow={isOwnRow}
-                  emptyTitle="No merit list results for this grade"
-                  emptyDescription="No published marks were found for the selected exam and grade."
-                />
-              )}
-            </>
-          )}
+            const activeRows = meritScope === 'level' ? grouped.levelRows : grouped.classRows;
+            const activeRowsWithPos: MeritRow[] = activeRows.map((r) => ({
+              ...r,
+              position: meritScope === 'level' ? r.levelPosition : (r.classPosition ?? r.levelPosition),
+            }));
+            const ownEntry = grouped.levelRows.find((r) => (isOwnRow ? isOwnRow(r) : false)) ?? null;
+            const pinnedOwn: MeritRow | null = ownEntry
+              ? {
+                  ...ownEntry,
+                  position: meritScope === 'level' ? ownEntry.levelPosition : (ownEntry.classPosition ?? ownEntry.levelPosition),
+                }
+              : null;
+
+            return (
+              <div className="space-y-3.5">
+                {/* How you performed card */}
+                <GlassCard padding="md" className="no-print space-y-2">
+                  <h3 className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                    How you performed
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-[14px] bg-[var(--mh-bg)]/65 p-3">
+                      <p className="font-semibold text-[var(--mh-muted)]">Position in my class</p>
+                      <p className="text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] num mt-0.5">
+                        {ownEntry?.classPosition
+                          ? `${ownEntry.classPosition} of ${grouped.classRows.length}`
+                          : ownEntry
+                          ? `${ownEntry.levelPosition} of ${grouped.classRows.length}`
+                          : '—'}
+                      </p>
+                    </div>
+                    <div className="rounded-[14px] bg-[var(--mh-bg)]/65 p-3">
+                      <p className="font-semibold text-[var(--mh-muted)]">Position in my level</p>
+                      <p className="text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] num mt-0.5">
+                        {ownEntry
+                          ? `${ownEntry.levelPosition} of ${grouped.levelRows.length} (${levelLabel})`
+                          : `— (${levelLabel})`}
+                      </p>
+                    </div>
+                  </div>
+                </GlassCard>
+
+                {/* 2 Tabs: My class / Whole [level name] */}
+                <div className="no-print grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMeritScope('class')}
+                    className={meritScope === 'class' ? 'btn-primary !min-h-[40px] text-xs' : 'btn-tonal !min-h-[40px] text-xs'}
+                  >
+                    My class ({grouped.classRows.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMeritScope('level')}
+                    className={meritScope === 'level' ? 'btn-primary !min-h-[40px] text-xs' : 'btn-tonal !min-h-[40px] text-xs'}
+                  >
+                    Whole {grouped.levelInfo?.label ?? 'level'} ({grouped.levelRows.length})
+                  </button>
+                </div>
+
+                {loadingMerit ? (
+                  <Skeleton variant="listRow" count={6} />
+                ) : meritError ? (
+                  <QueryErrorBanner
+                    error={meritError}
+                    title="Could not load merit list"
+                    onRetry={() =>
+                      void fetchMeritList(currentExamId, currentExamPathId, selectedGrade)
+                    }
+                  />
+                ) : (
+                  <MeritListSection
+                    rows={activeRowsWithPos}
+                    subjects={meritData.subjects}
+                    levelsOnly={levelsOnly}
+                    positionLast={positionLast}
+                    approval={approval}
+                    isOwnRow={isOwnRow}
+                    pinnedRow={pinnedOwn}
+                    showGradeColumn={meritScope === 'level'}
+                    displayMode={displayMode}
+                    pageSize={15}
+                    emptyTitle={`No merit list results for ${levelLabel}`}
+                    emptyDescription="Results will appear once marks are published."
+                  />
+                )}
+              </div>
+            );
+          })()}
 
           {/* 2. MY REPORT CARD TAB */}
           {activeTab === 'report' && (

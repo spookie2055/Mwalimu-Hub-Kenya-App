@@ -10,18 +10,24 @@ import {
   Sun,
   User,
   Video,
+  Wallet,
 } from 'lucide-react';
 import { NavLink } from 'react-router';
-import { AppUpdateButton } from '../../components/PWAInstallButton';
 import { ProductLogo } from '../../components/brand/ProductLogo';
 import { GlassCard, SectionHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme, type ThemePreference } from '../../context/ThemeContext';
+import { isWebAppEnvironment, useTheme, type ThemePreference } from '../../context/ThemeContext';
+import { useDocs } from '../../hooks/useDocs';
 import { PRODUCT_POWERED_BY } from '../../lib/brand';
+import { canLearnersSeeFees } from '../../lib/fees';
 
 export function LearnMoreScreen() {
   const { signOut } = useAuth();
   const { preference, setPreference } = useTheme();
+  const isWeb = isWebAppEnvironment();
+  const { docs: schoolDocs } = useDocs('school');
+  const settingsDoc = schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0] ?? null;
+  const showFees = canLearnersSeeFees(settingsDoc?.body);
 
   const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
     { value: 'system', label: 'Phone', icon: Monitor },
@@ -56,6 +62,30 @@ export function LearnMoreScreen() {
               </div>
             </GlassCard>
           </NavLink>
+
+          {showFees && (
+            <NavLink to="/learn/fees" className="block min-w-0">
+              <GlassCard
+                padding="md"
+                className="h-full flex flex-col items-start justify-between gap-2.5 active:scale-[0.98] transition-transform"
+              >
+                <div className="w-full flex items-start justify-between gap-2">
+                  <span className="h-10 w-10 rounded-[14px] bg-emerald-500/12 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                    <Wallet className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[var(--mh-muted)] mt-1 shrink-0" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 w-full">
+                  <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 leading-tight font-[var(--font-head)]">
+                    My fees
+                  </p>
+                  <p className="text-[11px] font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
+                    Balance &amp; statement
+                  </p>
+                </div>
+              </GlassCard>
+            </NavLink>
+          )}
 
           <NavLink to="/learn/messages" className="block min-w-0">
             <GlassCard
@@ -167,7 +197,7 @@ export function LearnMoreScreen() {
             </GlassCard>
           </NavLink>
 
-          <AppUpdateButton variant="tile" />
+
 
           <button
             type="button"
@@ -194,30 +224,32 @@ export function LearnMoreScreen() {
         </div>
       </section>
 
-      <GlassCard as="section" padding="md" className="space-y-3">
-        <p className="mh-label">App theme</p>
-        <div className="grid grid-cols-3 gap-2">
-          {themeOptions.map((opt) => {
-            const Icon = opt.icon;
-            const selected = preference === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setPreference(opt.value)}
-                className={
-                  selected
-                    ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                    : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </GlassCard>
+      {!isWeb && (
+        <GlassCard as="section" padding="md" className="space-y-3">
+          <p className="mh-label">App theme</p>
+          <div className="grid grid-cols-3 gap-2">
+            {themeOptions.map((opt) => {
+              const Icon = opt.icon;
+              const selected = preference === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setPreference(opt.value)}
+                  className={
+                    selected
+                      ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
+                      : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </GlassCard>
+      )}
 
       <div className="pt-2 flex items-center justify-center gap-2.5">
         <ProductLogo

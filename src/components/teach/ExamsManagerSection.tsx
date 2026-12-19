@@ -916,7 +916,7 @@ export function ExamsManagerSection() {
                 {!isRenaming && (
                   <div className="pt-2.5 border-t border-[var(--mh-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label htmlFor={selectId} className="mh-label">
-                      Who can see results
+                      Learners can see
                     </label>
                     <select
                       id={selectId}
@@ -928,11 +928,11 @@ export function ExamsManagerSection() {
                           setPendingVisChange({ doc, nextVis });
                         }
                       }}
-                      className="w-full sm:w-auto sm:min-w-[230px] !min-h-[48px] !text-xs sm:!text-sm"
+                      className="w-full sm:w-auto sm:min-w-[260px] !min-h-[48px] !text-xs sm:!text-sm"
                     >
                       <option value="draft">Draft (hidden)</option>
-                      <option value="teachers">Teachers only</option>
-                      <option value="all">Learners and teachers</option>
+                      <option value="teachers">Own results only (merit list off)</option>
+                      <option value="all">Own results and merit list</option>
                     </select>
                   </div>
                 )}
@@ -1137,7 +1137,7 @@ export function ExamsManagerSection() {
 
             <div className="space-y-1.5">
               <label htmlFor="publish-visibility" className="mh-label block">
-                Who can see results after publishing
+                Learners can see
               </label>
               <select
                 id="publish-visibility"
@@ -1145,8 +1145,8 @@ export function ExamsManagerSection() {
                 onChange={(e) => setPublishVis(e.target.value as ExamVisibility)}
                 className="w-full"
               >
-                <option value="all">Learners and teachers (Recommended)</option>
-                <option value="teachers">Teachers only</option>
+                <option value="all">Own results and merit list (Recommended)</option>
+                <option value="teachers">Own results only (merit list off)</option>
                 <option value="draft">Draft (keep hidden for now)</option>
               </select>
             </div>

@@ -202,11 +202,13 @@ export function computeProfileCompletion(params: {
       (profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff')
   ).trim();
 
-  const contactDone = Boolean(phone && email);
+  const contactDone = Boolean(phone);
+  const emailDone = Boolean(email);
   const personalDone = Boolean(fullName && roleDetail);
   const photoDone = Boolean(photo);
 
   const checks = [
+    { id: 'email_added', label: 'Email added', done: emailDone },
     { id: 'contact', label: 'Contact details', done: contactDone },
     { id: 'personal', label: 'Personal profile', done: personalDone },
     { id: 'photo', label: 'Profile photo', done: photoDone },

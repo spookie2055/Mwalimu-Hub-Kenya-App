@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { CheckCircle2, GitBranch, RefreshCw } from 'lucide-react';
 import { useAppUpdate } from '../context/AppUpdateContext';
+import { useAuth } from '../context/AuthContext';
 import { AppUpdatesSheet } from './AppUpdatesSheet';
 
 export function MiniUpdateLoader() {
+  const { isPlatformAdmin } = useAuth();
   const {
     currentVersion,
     releaseInfo,
@@ -16,7 +18,7 @@ export function MiniUpdateLoader() {
   const isNativeBundledHost =
     typeof window !== 'undefined' && window.location?.hostname === 'app.mwalimuhub.hub';
 
-  if (isNativeBundledHost) return null;
+  if (isNativeBundledHost || !isPlatformAdmin) return null;
 
   const isBusy = autoUpdating || updateStage === 'checking' || updateStage === 'syncing' || updateStage === 'applying';
   const repoSlug = releaseInfo?.repo || '';

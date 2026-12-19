@@ -730,3 +730,135 @@ export function normalizeRpcMeritRows(
 
   return { rows, subjects };
 }
+
+export type EducationLevelKey = 'lower_primary' | 'upper_primary' | 'junior_school' | 'senior_school';
+
+export interface EducationLevelInfo {
+  key: EducationLevelKey;
+  label: string;
+  grades: string;
+  fullLabel: string;
+}
+
+export function getEducationLevel(grade: string | number | null | undefined): EducationLevelInfo | null {
+  const num =
+    typeof grade === 'number' && Number.isFinite(grade)
+      ? Math.round(grade)
+      : (() => {
+          const m = String(grade ?? '').match(/\b(\d{1,2})\b/);
+          return m ? Number(m[1]) : null;
+        })();
+  if (num === null || num < 1 || num > 12) return null;
+  if (num <= 3) {
+    return {
+      key: 'lower_primary',
+      label: 'Lower Primary',
+      grades: 'Grades 1-3',
+      fullLabel: 'Lower Primary (Grades 1-3)',
+    };
+  }
+  if (num <= 6) {
+    return {
+      key: 'upper_primary',
+      label: 'Upper Primary',
+      grades: 'Grades 4-6',
+      fullLabel: 'Upper Primary (Grades 4-6)',
+    };
+  }
+  if (num <= 9) {
+    return {
+      key: 'junior_school',
+      label: 'Junior School',
+      grades: 'Grades 7-9',
+      fullLabel: 'Junior School (Grades 7-9)',
+    };
+  }
+  return {
+    key: 'senior_school',
+    label: 'Senior School',
+    grades: 'Grades 10-12',
+    fullLabel: 'Senior School (Grades 10-12)',
+  };
+}
+
+export interface RankedMeritRow extends MeritRow {
+  classPosition: number | null;
+  levelPosition: number;
+}
+
+/**
+ * Filters rows strictly to the learner's education level (never mixes levels),
+ * preserves server `position` as `classPosition`, and computes `levelPosition`
+ * sorted by totalPoints desc, totalMarks desc (ties share position).
+ */
+export function groupAndRankByLevel(
+  allRows: MeritRow[],
+  learnerGrade: string | number
+): {
+  levelInfo: EducationLevelInfo | null;
+  levelRows: RankedMeritRow[];
+  classRows: RankedMeritRow[];
+} {
+  const levelInfo = getEducationLevel(learnerGrade);
+  const learnerGradeNum = (() => {
+    const m = String(learnerGrade ?? '').match(/\b(\d{1,2})\b/);
+    return m ? Number(m[1]) : null;
+  })();
+
+  const sameLevel = levelInfo
+    ? allRows.filter((r) => getEducationLevel(r.learner.grade)?.key === levelInfo.key)
+    : allRows;
+
+  const sorted = [...sameLevel].sort((a, b) => {
+    if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+    if (b.totalMarks !== a.totalMarks) return b.totalMarks - a.totalMarks;
+    return a.learner.name.localeCompare(b.learner.name);
+  });
+
+  const levelRows: RankedMeritRow[] = [];
+  let prevPts: number | null = null;
+  let prevMarks: number | null = null;
+  let prevRank = 0;
+
+  sorted.forEach((row, idx) => {
+    const isTie = prevPts === row.totalPoints && prevMarks === row.totalMarks;
+    const rank = isTie ? prevRank : idx + 1;
+    prevPts = row.totalPoints;
+    prevMarks = row.totalMarks;
+    prevRank = rank;
+    levelRows.push({
+      ...row,
+      classPosition: row.position,
+      levelPosition: rank,
+    });
+  });
+
+  const classRows = levelRows.filter((r) => {
+    const m = String(r.learner.grade ?? '').match(/\b(\d{1,2})\b/);
+    const gNum = m ? Number(m[1]) : null;
+    if (learnerGradeNum !== null && gNum !== null) return gNum === learnerGradeNum;
+    return r.learner.grade.trim().toLowerCase() === String(learnerGrade).trim().toLowerCase();
+  });
+
+  // Sort class rows by server position if present, else by level order
+  classRows.sort((a, b) => {
+    if (a.classPosition !== null && b.classPosition !== null) return a.classPosition - b.classPosition;
+    return a.levelPosition - b.levelPosition;
+  });
+
+  return { levelInfo, levelRows, classRows };
+}
+
+/**
+ * Own results are available whenever exam is published (closed === true).
+ * Merit list is allowed only when closed === true AND vis === 'all'.
+ */
+export function isMeritListAllowedForLearner(examBody: Record<string, unknown> | null | undefined): boolean {
+  if (!examBody) return false;
+  return examBody.closed === true && String(examBody.vis ?? '') === 'all';
+}
+
+export function isOwnResultsAllowedForLearner(examBody: Record<string, unknown> | null | undefined): boolean {
+  if (!examBody) return false;
+  return examBody.closed === true;
+}

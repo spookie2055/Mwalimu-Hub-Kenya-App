@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { AppShellContext } from '../context/AppShellContext';
 import { useAuth } from '../context/AuthContext';
-import { useTheme, type ThemePreference } from '../context/ThemeContext';
+import { isWebAppEnvironment, useTheme, type ThemePreference } from '../context/ThemeContext';
 import { useDocs } from '../hooks/useDocs';
 import { PRODUCT_ATTRIBUTION, getSchoolBrand } from '../lib/brand';
 import { initScrollMotion } from '../lib/scrollMotion';
@@ -43,6 +43,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/teach/summary': 'Summary',
   '/teach/insights': 'Finance Insights',
   '/teach/wallet': 'School Wallet',
+  '/teach/fees': 'Fees & Invoicing',
   '/teach/exams': 'Exams',
   '/teach/assignments': 'Assignments',
   '/teach/schemes': 'Schemes of work',
@@ -66,6 +67,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/teach/account': 'My account',
   '/learn': 'Home',
   '/learn/results': 'My results',
+  '/learn/fees': 'My fees',
   '/learn/assignments': 'Work',
   '/learn/library': 'Library',
   '/learn/more': 'More',
@@ -103,13 +105,17 @@ function getPageTitle(pathname: string, isHead = true): string {
   if (pathname === '/teach/wallet') {
     return isHead ? 'School Wallet' : 'My Wallet';
   }
+  if (pathname === '/teach/projects') {
+    return 'Project Requests';
+  }
   if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
   if (pathname.startsWith('/teach/schemes/')) return 'Scheme details';
   return 'Mwalimu Hub';
 }
 
 export function AppShell() {
-  const { profile, activeSchool, signOut } = useAuth();
+  const { profile, activeSchool, isPlatformAdmin, signOut } = useAuth();
+  const isWeb = isWebAppEnvironment();
   const { preference, setPreference, syncSchoolBrandContext } = useTheme();
   const { docs: schoolDocs } = useDocs('school');
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
@@ -119,7 +125,8 @@ export function AppShell() {
 
   useEffect(() => {
     setMenuOpen(false);
-  }, [location.pathname]);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     return initScrollMotion();
@@ -276,33 +283,35 @@ export function AppShell() {
 
             {!isStudent && <AdminSchoolPicker variant="embedded" />}
 
-            <div className="space-y-2">
-              <p className="mh-label px-1">Theme</p>
-              <div className="grid grid-cols-3 gap-2">
-                {themeOptions.map((opt) => {
-                  const Icon = opt.icon;
-                  const selected = preference === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setPreference(opt.value)}
-                      className={
-                        selected
-                          ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                          : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
-                      }
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{opt.label}</span>
-                    </button>
-                  );
-                })}
+            {!isWeb && (
+              <div className="space-y-2">
+                <p className="mh-label px-1">Theme</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {themeOptions.map((opt) => {
+                    const Icon = opt.icon;
+                    const selected = preference === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setPreference(opt.value)}
+                        className={
+                          selected
+                            ? 'btn-primary !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
+                            : 'btn-tonal !min-h-[46px] !px-2 !text-xs !rounded-[14px]'
+                        }
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="space-y-2">
-              <AppUpdateButton variant="row" />
+              {isPlatformAdmin && <AppUpdateButton variant="row" />}
 
               {!isStudent && isHeadTeacher(profile) && (
                 <button

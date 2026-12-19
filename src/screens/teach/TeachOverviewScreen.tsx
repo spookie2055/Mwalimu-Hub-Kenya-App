@@ -20,7 +20,10 @@ import {
 import { Link, useNavigate } from 'react-router';
 import { LiveOverviewFunWidget } from '../../components/LiveOverviewFunWidget';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
+import { StaffEmailBanner } from '../../components/StaffEmailPrompt';
+import { ProjectRequestNoticeCard } from '../../components/teach/ProjectRequestNoticeCard';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
+import { getEducationLevel } from '../../lib/resultsHelpers';
 import {
   Chip,
   EmptyState,
@@ -907,30 +910,49 @@ export function TeachOverviewScreen() {
             </GlassCard>
           )}
 
-          {/* 1. Horizontal scroll row of class Chips */}
-          {classOptions.length > 0 && (
-            <div
-              className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar rise"
-              role="tablist"
-              aria-label="Filter home dashboard by class"
-            >
-              <Chip
-                selected={activeClassFilter === 'all'}
-                onClick={() => setSelectedClass('all')}
-              >
-                All classes
-              </Chip>
-              {classOptions.map((grade) => (
-                <Chip
-                  key={grade}
-                  selected={gradesMatch(grade, activeClassFilter)}
-                  onClick={() => setSelectedClass(grade)}
-                >
-                  {formatGradeLabel(grade)}
-                </Chip>
-              ))}
-            </div>
-          )}
+          <StaffEmailBanner />
+          <ProjectRequestNoticeCard />
+
+          {/* Home grade filter removed: Head teacher sees whole school grouped by education level cards */}
+          {headTeacher && activeLearners.length > 0 && (() => {
+            const levelBuckets = [
+              { key: 'lower_primary', label: 'Lower Primary', range: 'Grades 1-3', count: 0, grades: new Set<string>() },
+              { key: 'upper_primary', label: 'Upper Primary', range: 'Grades 4-6', count: 0, grades: new Set<string>() },
+              { key: 'junior_school', label: 'Junior School', range: 'Grades 7-9', count: 0, grades: new Set<string>() },
+              { key: 'senior_school', label: 'Senior School', range: 'Grades 10-12', count: 0, grades: new Set<string>() },
+            ];
+            activeLearners.forEach((doc) => {
+              const g = String(doc.body?.grade ?? '');
+              const lvl = getEducationLevel(g);
+              const bucket = levelBuckets.find((b) => b.key === lvl?.key);
+              if (bucket) {
+                bucket.count += 1;
+                if (g) bucket.grades.add(formatGradeLabel(g));
+              }
+            });
+            const nonEmpty = levelBuckets.filter((b) => b.count > 0);
+            if (nonEmpty.length === 0) return null;
+            return (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 rise">
+                {nonEmpty.map((bucket) => (
+                  <GlassCard key={bucket.key} padding="sm" className="space-y-1">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-muted)]">
+                      {bucket.range}
+                    </p>
+                    <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                      {bucket.label}
+                    </p>
+                    <p className="text-lg font-extrabold text-[var(--mh-primary)] num leading-tight">
+                      {bucket.count} <span className="text-xs font-semibold text-[var(--mh-muted)]">learners</span>
+                    </p>
+                    <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">
+                      {Array.from(bucket.grades).sort().join(', ')}
+                    </p>
+                  </GlassCard>
+                ))}
+              </div>
+            );
+          })()}
 
           {/* 2. 2x2 StatTiles */}
           <StatGrid className="rise">

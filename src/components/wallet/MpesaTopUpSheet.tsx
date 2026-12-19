@@ -72,6 +72,10 @@ interface MpesaTopUpSheetProps {
   onClose: () => void;
   schoolId?: string | null;
   initialAmountKes?: number;
+  targetLabel?: string;
+  targetWalletId?: string;
+  targetAccount?: 'school' | 'teacher';
+  targetUserId?: string | null;
   onWalletUpdated?: () => Promise<void> | void;
   onPendingStarted?: (txn: WalletTxnRecord) => void;
 }
@@ -83,6 +87,10 @@ export function MpesaTopUpSheet({
   onClose,
   schoolId,
   initialAmountKes,
+  targetLabel,
+  targetWalletId,
+  targetAccount,
+  targetUserId,
   onWalletUpdated,
   onPendingStarted,
 }: MpesaTopUpSheetProps) {
@@ -348,6 +356,8 @@ export function MpesaTopUpSheet({
       amount: amountCheck.amount,
       phone: phoneCheck.phone,
       ...(isPlatformAdmin && chosenSchool ? { school: chosenSchool } : {}),
+      ...(isPlatformAdmin && targetAccount ? { account: targetAccount } : {}),
+      ...(isPlatformAdmin && targetUserId ? { targetUserId } : {}),
       isPlatformAdmin,
     });
 
@@ -384,11 +394,13 @@ export function MpesaTopUpSheet({
     setManualChecking(false);
   };
 
-  const sheetSubtitle = isHead
-    ? activeSchool?.name
-      ? `M-Pesa STK Push · ${activeSchool.name} · KES 1 to KES 250,000`
-      : 'School Wallet · M-Pesa STK Push · KES 1 to KES 250,000'
-    : 'My Wallet · M-Pesa STK Push · KES 1 to KES 250,000';
+  const sheetSubtitle = targetLabel
+    ? `${targetLabel}${targetWalletId ? ` · ID: ${targetWalletId}` : ''} · M-Pesa STK Push`
+    : isHead
+      ? activeSchool?.name
+        ? `M-Pesa STK Push · ${activeSchool.name} · KES 1 to KES 250,000`
+        : 'School Wallet · M-Pesa STK Push · KES 1 to KES 250,000'
+      : 'My Wallet · M-Pesa STK Push · KES 1 to KES 250,000';
 
   return (
     <Sheet

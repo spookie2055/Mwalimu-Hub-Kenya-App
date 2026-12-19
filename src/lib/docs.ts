@@ -260,3 +260,33 @@ export async function saveDoc<T extends Record<string, unknown> = Record<string,
     return null;
   }
 }
+
+/**
+ * Deletes a single document from `docs` scoped strictly to the active school.
+ */
+export async function deleteDoc(path: string): Promise<void> {
+  const normalizedPath = path.trim().replace(/^\/+/, '');
+  const coll = getCollFromPath(normalizedPath);
+  if (!normalizedPath || !coll) {
+    throw new Error('Document path must include a collection segment.');
+  }
+
+  const schoolId = await resolveSchoolId();
+  const { error } = await supabase
+    .from('docs')
+    .delete()
+    .eq('school', schoolId)
+    .eq('path', normalizedPath);
+
+  if (error) {
+    if (isSessionExpiredError(error)) {
+      notifySessionExpired();
+    } else if (isForbiddenError(error)) {
+      emitErrorToast(error);
+    }
+    throw error;
+  }
+
+  notifyCollection(coll);
+}
+

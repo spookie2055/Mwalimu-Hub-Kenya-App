@@ -176,6 +176,17 @@ export function TeachTeachersScreen() {
     [staffContactDocs]
   );
 
+  const feesOfficersMap = useMemo(() => {
+    const doc =
+      staffContactDocs.find((d) => d.path === 'staff_contacts/main') ??
+      staffContactDocs[0];
+    const raw = doc?.body?.feesOfficers;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return raw as Record<string, boolean>;
+    }
+    return {};
+  }, [staffContactDocs]);
+
   const headTeacher = isHeadTeacher(profile);
 
   const settingsDoc = useMemo(
@@ -392,6 +403,12 @@ export function TeachTeachersScreen() {
             ...(payload.customRoleLabel ? { label: payload.customRoleLabel } : {}),
           },
         };
+        if (typeof (payload as { feesOfficer?: boolean }).feesOfficer === 'boolean') {
+          contactPatch.feesOfficers = {
+            ...feesOfficersMap,
+            [createdId]: Boolean((payload as { feesOfficer?: boolean }).feesOfficer),
+          };
+        }
         await saveDoc('staff_contacts/main', contactPatch);
         await refetchStaffContacts();
       }
@@ -418,6 +435,7 @@ export function TeachTeachersScreen() {
     trole: 'class' | 'subject';
     staffCategory: StaffRoleCategory;
     customRoleLabel?: string;
+    feesOfficer?: boolean;
     cgrade: string | null;
     assign: Record<string, string[]>;
   }) => {
@@ -446,6 +464,10 @@ export function TeachTeachersScreen() {
             category: payload.staffCategory,
             ...(payload.customRoleLabel ? { label: payload.customRoleLabel } : {}),
           },
+        },
+        feesOfficers: {
+          ...feesOfficersMap,
+          [payload.id]: Boolean(payload.feesOfficer),
         },
       });
       await refetchStaffContacts();
@@ -952,6 +974,11 @@ export function TeachTeachersScreen() {
               modalMode === 'edit' && editingTeacher
                 ? (staffRolesMap[editingTeacher.id] ?? staffRolesMap[editingTeacher.username])?.label ?? ''
                 : ''
+            }
+            initialFeesOfficer={
+              modalMode === 'edit' && editingTeacher
+                ? Boolean(feesOfficersMap[editingTeacher.id] ?? feesOfficersMap[editingTeacher.username])
+                : false
             }
             allTeachers={teachers}
             markDocs={markDocs}

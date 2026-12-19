@@ -1,8 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
-import { ThemeToggle } from '../components/ThemeToggle';
-import { ProductLogo } from '../components/brand/ProductLogo';
-import { GlassCard, SaveButton } from '../components/ui';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
@@ -17,6 +14,30 @@ import { isSupabaseConfigured } from '../lib/supabase';
 function isRealEmailAddress(val: string): boolean {
   const trimmed = val.trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) && !trimmed.endsWith('@mwalimuhub.app');
+}
+
+/**
+ * Transparent-background Mwalimu Hub monogram mark for dark surfaces.
+ * Matches the official geometric MH emblem with zero white box or padding.
+ */
+function MwalimuTransparentLogo({ className = 'h-12 w-auto' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 120 96"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Mwalimu Hub logo"
+      className={className}
+    >
+      {/* Left vertical + diagonal (M left wing — crisp ice-white on dark teal) */}
+      <path d="M4 4L50 42V60L18 33V92H4V4Z" fill="#FFFFFF" />
+      {/* Center gold interlocking chevron */}
+      <path d="M36 92V47L90 4V23L50 55V92H36Z" fill="#F0B429" />
+      {/* Right cobalt/sky H leg */}
+      <path d="M102 4H116V92H102V54H72V92H58V54L74 41H102V4Z" fill="#3B82F6" />
+    </svg>
+  );
 }
 
 export function SignInScreen() {
@@ -95,7 +116,6 @@ export function SignInScreen() {
 
     setSubmitting(true);
     try {
-      // Direct Supabase Auth email OTP when email input or supabase_email mode is chosen
       if (otpFlow === 'supabase_email' || isRealEmailAddress(ident)) {
         const cleanEmail = ident.toLowerCase();
         await sendSupabaseEmailRecoveryOtp(cleanEmail);
@@ -211,80 +231,225 @@ export function SignInScreen() {
   };
 
   return (
-    <div className="min-h-dvh text-[var(--mh-text)] flex flex-col pb-[env(safe-area-inset-bottom,0px)]">
-      {/* Blue Hero Top Section across phones, tablets & desktop */}
-      <div className="hero !rounded-none min-[600px]:!rounded-b-[38px] !px-4 sm:!px-6 !pt-[max(14px,env(safe-area-inset-top))] min-[600px]:!pt-5 !pb-14 min-[600px]:!pb-20">
-        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-1" />
-        <span aria-hidden="true" className="mh-hero-orb mh-hero-orb-2" />
-        <div className="mh-hero-content max-w-4xl mx-auto">
-          <header className="flex items-center justify-end w-full">
-            <ThemeToggle className="!bg-white/95 dark:!bg-[#141c2f]/95 !border-white/50 dark:!border-white/20 !shadow-[0_6px_20px_-4px_rgba(6,12,36,0.45)]" />
-          </header>
-
-          <div className="max-w-md mx-auto pt-1 min-[600px]:pt-2 flex flex-col items-center">
-            <ProductLogo
-              variant="stacked"
-              imgClassName="h-24 min-[600px]:h-28 w-auto object-contain select-none"
-              className="px-5 py-3 border-[1.5px] border-white/65 shadow-[0_16px_38px_-10px_rgba(6,12,36,0.55),0_0_24px_-6px_rgba(255,255,255,0.28)]"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Rising Bottom Sheet (phones) / Centred Overlapping Card (tablets & desktop) */}
-      <main className="-mt-8 min-[600px]:-mt-12 flex-1 min-[600px]:flex-initial w-full max-w-md mx-auto min-[600px]:px-4 min-[600px]:pb-10 flex flex-col rise relative z-10">
-        <GlassCard
-          padding="lg"
-          className="flex-1 min-[600px]:flex-initial !rounded-t-[28px] !rounded-b-none min-[600px]:!rounded-[24px] p-5 sm:p-7 pb-[max(24px,env(safe-area-inset-bottom))] border-[1.5px] border-[rgba(13,27,94,0.16)] dark:border-white/15 shadow-[0_20px_48px_-14px_rgba(13,27,94,0.26),0_4px_14px_-2px_rgba(13,27,94,0.12)] flex flex-col justify-between space-y-5"
+    <div className="min-h-dvh w-full flex items-center justify-center px-4 py-6 bg-[#071117] text-white">
+      <main className="w-full max-w-[390px] sm:max-w-[400px] rise">
+        {/* Compact Dark-Teal Diagonal Split Login Card matching reference */}
+        <section
+          className="relative w-full rounded-[22px] px-6 py-7 sm:px-9 sm:py-9 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] border border-white/10"
+          style={{
+            background: 'linear-gradient(135deg, #00312d 0%, #00312d 50%, #002133 50%, #002133 100%)',
+          }}
         >
-          <div className="space-y-4">
-            <div
-              aria-hidden="true"
-              className="w-10 h-1 rounded-full bg-[var(--mh-muted)]/30 mx-auto -mt-1 min-[600px]:hidden"
-            />
-
-            {!isSupabaseConfigured && (
-              <div className="rounded-[16px] bg-[var(--mh-ae-bg)] px-4 py-3 text-sm font-semibold text-[var(--mh-ae)]">
-                Set <code className="text-xs font-extrabold">VITE_SUPABASE_ANON_KEY</code> in your environment configuration to connect to the live school server.
-              </div>
-            )}
-
-            {returnToPath && mode === 'signin' && (
-              <div
-                role="status"
-                className="rounded-[16px] bg-[var(--mh-me-bg)] px-4 py-3 text-sm font-semibold text-[var(--mh-me)]"
-              >
-                Sign in again to return to your previous page.
-              </div>
-            )}
-
-            {otpResetNotice && mode === 'signin' && (
-              <div
-                role="status"
-                className="rounded-[16px] bg-[var(--mh-ee-bg)] px-4 py-3 text-sm font-bold text-[var(--mh-ee)]"
-              >
-                {otpResetNotice}
-              </div>
-            )}
-
+          {/* Transparent-background Mwalimu Hub logo */}
+          <div className="flex flex-col items-center gap-2 mb-5">
+            <MwalimuTransparentLogo className="h-11 sm:h-12 w-auto select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.35)]" />
             {mode === 'signin' ? (
-              <div>
-                <div className="space-y-1 mb-5">
-                  <h1 className="text-2xl font-extrabold tracking-tight text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                    Sign in
-                  </h1>
-                  <p className="text-sm font-semibold text-[var(--mh-muted)]">
-                    Use your school username and password to continue.
-                  </p>
-                </div>
+              <h1 className="font-[var(--font-head)] text-[22px] sm:text-[26px] font-extrabold tracking-wide text-white text-center leading-tight">
+                USER LOGIN
+              </h1>
+            ) : (
+              <h1 className="font-[var(--font-head)] text-[20px] sm:text-[22px] font-extrabold tracking-wide text-white text-center leading-tight">
+                RESET PASSWORD
+              </h1>
+            )}
+          </div>
 
-                <form onSubmit={handleSignIn} className="space-y-4" noValidate>
-                  <div className="space-y-1.5">
-                    <label htmlFor="signin-username" className="mh-label block">
-                      Username
-                    </label>
+          {!isSupabaseConfigured && (
+            <div className="mb-4 rounded-xl bg-amber-400/15 border border-amber-300/30 px-3 py-2 text-xs font-semibold text-amber-100 text-center">
+              Set <code className="font-bold">VITE_SUPABASE_ANON_KEY</code> to connect to the live server.
+            </div>
+          )}
+
+          {returnToPath && mode === 'signin' && (
+            <div
+              role="status"
+              className="mb-4 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white/90 text-center"
+            >
+              Sign in again to return to your previous page.
+            </div>
+          )}
+
+          {otpResetNotice && mode === 'signin' && (
+            <div
+              role="status"
+              className="mb-4 rounded-xl bg-emerald-400/20 border border-emerald-300/35 px-3 py-2 text-xs font-bold text-emerald-100 text-center"
+            >
+              {otpResetNotice}
+            </div>
+          )}
+
+          {mode === 'signin' ? (
+            <form onSubmit={handleSignIn} className="space-y-4" noValidate>
+              {/* Username pill input with overlapping white circle badge on the LEFT */}
+              <div className="relative flex items-center h-[48px] sm:h-[52px]">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 z-10 h-[52px] w-[52px] sm:h-[56px] sm:w-[56px] rounded-full bg-white text-[#002831] flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.3)] pointer-events-none"
+                >
+                  <User className="h-5 w-5 sm:h-6 sm:w-6 stroke-[2]" />
+                </span>
+                <input
+                  id="signin-username"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-label="Username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Username"
+                  className="w-full h-full !rounded-full !border-0 !bg-white/25 hover:!bg-white/30 focus:!bg-white/32 !text-white placeholder:!text-[#06181e]/75 !font-semibold !text-sm sm:!text-[15px] !pl-[64px] sm:!pl-[68px] !pr-5 !shadow-none focus:!ring-2 focus:!ring-white/55 transition-colors"
+                />
+              </div>
+
+              {/* Password pill input with overlapping white circle badge on the RIGHT */}
+              <div className="relative flex items-center h-[48px] sm:h-[52px]">
+                <input
+                  id="signin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  aria-label="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full h-full !rounded-full !border-0 !bg-white/25 hover:!bg-white/30 focus:!bg-white/32 !text-white placeholder:!text-[#06181e]/75 !font-semibold !text-sm sm:!text-[15px] !pl-5 !pr-[92px] sm:!pr-[96px] !shadow-none focus:!ring-2 focus:!ring-white/55 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-[54px] sm:right-[58px] z-10 h-9 w-9 rounded-full inline-flex items-center justify-center text-white/80 hover:text-white transition-colors"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+                <span
+                  aria-hidden="true"
+                  className="absolute right-0 z-10 h-[52px] w-[52px] sm:h-[56px] sm:w-[56px] rounded-full bg-white text-[#002831] flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.3)] pointer-events-none"
+                >
+                  <Lock className="h-5 w-5 sm:h-6 sm:w-6 stroke-[2]" />
+                </span>
+              </div>
+
+              {formError && (
+                <p role="alert" className="text-xs sm:text-sm text-rose-200 font-bold text-center px-2">
+                  {formError}
+                </p>
+              )}
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full h-[48px] sm:h-[52px] rounded-full bg-white hover:bg-slate-100 active:scale-[0.98] disabled:opacity-70 text-[#002831] font-[var(--font-head)] font-extrabold text-sm sm:text-base tracking-wider shadow-[0_10px_28px_rgba(0,0,0,0.35)] transition-all"
+                >
+                  {submitting ? 'SIGNING IN...' : 'LOGIN'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => switchMode('forgot')}
+                  className="text-xs font-semibold text-white/75 hover:text-white underline-offset-4 hover:underline min-h-[36px] px-3"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-white/80 hover:text-white min-h-[36px]"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back to login</span>
+              </button>
+
+              <p className="text-xs font-medium text-white/75 leading-relaxed">
+                {otpSent || otpChallengeId
+                  ? 'Enter the 6-digit OTP code sent from noreply@mwalimuhubkenya.co.ke.'
+                  : 'Enter your registered email for a 6-digit OTP, or your school username.'}
+              </p>
+
+              {contactHeadNotice ? (
+                <div className="space-y-3">
+                  <div
+                    role="status"
+                    className="rounded-xl bg-white/15 px-3.5 py-3 text-xs text-white font-semibold leading-relaxed"
+                  >
+                    {contactHeadNotice}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setContactHeadNotice(null)}
+                      className="flex-1 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                    >
+                      Try again
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signin')}
+                      className="flex-1 h-11 rounded-full bg-white text-[#002831] text-xs font-extrabold"
+                    >
+                      LOGIN
+                    </button>
+                  </div>
+                </div>
+              ) : !otpSent && !otpChallengeId ? (
+                <form onSubmit={handleUnifiedForgotDetect} className="space-y-3.5" noValidate>
+                  <div className="grid grid-cols-2 gap-1 rounded-full bg-black/25 p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpFlow('supabase_email');
+                        setFormError(null);
+                      }}
+                      className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        otpFlow === 'supabase_email' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Email OTP</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpFlow('username');
+                        setFormError(null);
+                      }}
+                      className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        otpFlow === 'username' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Username</span>
+                    </button>
+                  </div>
+
+                  {otpFlow === 'supabase_email' ? (
                     <input
-                      id="signin-username"
+                      id="reset-email"
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={otpEmail}
+                      onChange={(e) => setOtpEmail(e.target.value)}
+                      placeholder="name@school.ac.ke"
+                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                    />
+                  ) : (
+                    <input
+                      id="reset-username"
                       type="text"
                       autoComplete="username"
                       autoCapitalize="none"
@@ -293,323 +458,124 @@ export function SignInScreen() {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="e.g. wanjiku.m"
-                      className="w-full"
+                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
                     />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="signin-password" className="mh-label block">
-                        Password
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => switchMode('forgot')}
-                        className="min-h-[44px] px-2 -my-2 text-xs font-extrabold text-[var(--mh-primary)] whitespace-nowrap"
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                    <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line-strong)] bg-[#f5f8fd] dark:bg-[#0e1730]/78 pl-3.5 pr-1 flex items-center gap-1 shadow-[inset_0_1px_2px_rgba(13,27,94,0.06)] focus-within:bg-white dark:focus-within:bg-[#121d3a]/92 focus-within:border-[var(--mh-primary)] focus-within:shadow-[0_0_0_4px_rgba(var(--mh-primary-rgb),.18)]">
-                      <input
-                        id="signin-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter your password"
-                        className="!min-h-[46px] flex-1 min-w-0 !border-0 !bg-transparent !px-0 !shadow-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-full text-[var(--mh-muted)] active:opacity-70"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-5 w-5" aria-hidden="true" />
-                        ) : (
-                          <Eye className="h-5 w-5" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
                   {formError && (
-                    <p role="alert" className="text-sm text-[var(--mh-be)] font-bold">
+                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
                       {formError}
                     </p>
                   )}
 
-                  <SaveButton
+                  <button
                     type="submit"
-                    saving={submitting}
-                    idleLabel="Sign in"
-                    savingLabel="Signing in..."
-                    icon={<LogIn className="h-4 w-4" aria-hidden="true" />}
-                    className="w-full"
-                  />
+                    disabled={submitting}
+                    className="w-full h-[46px] rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] font-extrabold text-xs tracking-wide uppercase"
+                  >
+                    {submitting
+                      ? 'Please wait...'
+                      : otpFlow === 'supabase_email'
+                        ? 'Send 6-digit OTP'
+                        : 'Continue'}
+                  </button>
                 </form>
-              </div>
-            ) : (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => switchMode('signin')}
-                  className="btn-tonal !min-h-[44px] mb-3 -ml-1"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>Back to sign in</span>
-                </button>
-
-                <div className="space-y-1 mb-4">
-                  <h1 className="text-2xl font-extrabold tracking-tight text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                    Reset password
-                  </h1>
-                  <p className="text-sm font-semibold text-[var(--mh-muted)]">
-                    {otpSent || otpChallengeId
-                      ? 'Enter the 6-digit OTP code sent from noreply@mwalimuhubkenya.co.ke.'
-                      : 'Enter your registered email address for a 6-digit OTP, or your school username.'}
-                  </p>
-                </div>
-
-                {contactHeadNotice ? (
-                  <div className="space-y-4">
-                    <div
-                      role="status"
-                      className="rounded-[16px] bg-[var(--mh-me-bg)] px-4 py-3.5 text-sm text-[var(--mh-me)] font-bold leading-relaxed"
+              ) : (
+                <form onSubmit={handleVerifyOtpReset} className="space-y-3" noValidate>
+                  <div className="rounded-xl bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90 flex items-center justify-between gap-2">
+                    <span className="truncate">Code sent to {otpMaskedEmail}</span>
+                    <button
+                      type="button"
+                      disabled={submitting || resendCooldown > 0}
+                      onClick={() => void handleUnifiedForgotDetect()}
+                      className="underline font-bold shrink-0 inline-flex items-center gap-1 disabled:opacity-50"
                     >
-                      {contactHeadNotice}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setContactHeadNotice(null)}
-                        className="btn-tonal !min-h-[46px] !px-4 text-xs"
-                      >
-                        Try another account
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchMode('signin')}
-                        className="btn-primary flex-1 !min-h-[46px] text-xs"
-                      >
-                        Return to sign in
-                      </button>
-                    </div>
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      <span>{resendCooldown > 0 ? `${resendCooldown}s` : 'Resend'}</span>
+                    </button>
                   </div>
-                ) : !otpSent && !otpChallengeId ? (
-                  <form onSubmit={handleUnifiedForgotDetect} className="space-y-4" noValidate>
-                    <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[var(--mh-bg)] p-1 border border-[var(--mh-line)]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpFlow('supabase_email');
-                          setFormError(null);
-                        }}
-                        className={`min-h-[40px] rounded-[10px] px-2.5 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 ${
-                          otpFlow === 'supabase_email'
-                            ? 'bg-[var(--mh-surface-solid)] text-[var(--mh-primary)] shadow-sm'
-                            : 'text-[var(--mh-muted)]'
-                        }`}
-                      >
-                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Email OTP</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpFlow('username');
-                          setFormError(null);
-                        }}
-                        className={`min-h-[40px] rounded-[10px] px-2.5 text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 ${
-                          otpFlow === 'username'
-                            ? 'bg-[var(--mh-surface-solid)] text-[var(--mh-primary)] shadow-sm'
-                            : 'text-[var(--mh-muted)]'
-                        }`}
-                      >
-                        <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>School username</span>
-                      </button>
-                    </div>
 
-                    {otpFlow === 'supabase_email' ? (
-                      <div className="space-y-1.5">
-                        <label htmlFor="reset-email" className="mh-label block">
-                          Account email address
-                        </label>
-                        <input
-                          id="reset-email"
-                          type="email"
-                          autoComplete="email"
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                          value={otpEmail}
-                          onChange={(e) => setOtpEmail(e.target.value)}
-                          placeholder="e.g. name@school.ac.ke"
-                          className="w-full"
-                        />
-                        <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
-                          Verification codes are sent from noreply@mwalimuhubkenya.co.ke via Supabase Auth.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5">
-                        <label htmlFor="reset-username" className="mh-label block">
-                          Username or recovery email
-                        </label>
-                        <input
-                          id="reset-username"
-                          type="text"
-                          autoComplete="username"
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                          placeholder="e.g. wanjiku.m or headteacher"
-                          className="w-full"
-                        />
-                      </div>
-                    )}
+                  <input
+                    id="signin-otp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/50 text-center tracking-[0.35em] !font-extrabold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                  />
 
-                    {formError && (
-                      <p role="alert" className="text-sm text-[var(--mh-be)] font-bold">
-                        {formError}
-                      </p>
-                    )}
-
-                    <SaveButton
-                      type="submit"
-                      saving={submitting}
-                      idleLabel={otpFlow === 'supabase_email' ? 'Send 6-digit OTP' : 'Continue'}
-                      savingLabel={otpFlow === 'supabase_email' ? 'Sending OTP...' : 'Checking account...'}
-                      icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
-                      className="w-full"
+                  <div className="relative flex items-center">
+                    <input
+                      id="signin-otp-pw"
+                      type={showOtpPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={otpNewPassword}
+                      onChange={(e) => setOtpNewPassword(e.target.value)}
+                      placeholder="New password (min 6 chars)"
+                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !pl-5 !pr-11 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
                     />
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyOtpReset} className="space-y-3.5" noValidate>
-                    <div className="rounded-[14px] bg-[var(--mh-me-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--mh-me)] flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate">Code requested for {otpMaskedEmail}</p>
-                        <p className="text-[10px] opacity-80">Sender: noreply@mwalimuhubkenya.co.ke</p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={submitting || resendCooldown > 0}
-                        onClick={() => void handleUnifiedForgotDetect()}
-                        className="underline font-extrabold shrink-0 inline-flex items-center gap-1 disabled:opacity-60"
-                      >
-                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                        <span>{resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowOtpPassword((p) => !p)}
+                      aria-label={showOtpPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 h-9 w-9 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white"
+                    >
+                      {showOtpPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="signin-otp-code" className="mh-label block">
-                        6-digit email OTP
-                      </label>
-                      <input
-                        id="signin-otp-code"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="123456"
-                        className="w-full num text-center tracking-[0.35em] font-extrabold"
-                      />
-                    </div>
+                  <input
+                    id="signin-otp-confirm"
+                    type={showOtpPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={otpConfirmPassword}
+                    onChange={(e) => setOtpConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                  />
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="signin-otp-pw" className="mh-label block">
-                        New password
-                      </label>
-                      <div className="min-h-[52px] rounded-[14px] border-[1.5px] border-[var(--mh-line-strong)] bg-[#f5f8fd] dark:bg-[#0e1730]/78 pl-3.5 pr-1 flex items-center gap-1 shadow-[inset_0_1px_2px_rgba(13,27,94,0.06)] focus-within:bg-white dark:focus-within:bg-[#121d3a]/92 focus-within:border-[var(--mh-primary)] focus-within:shadow-[0_0_0_4px_rgba(var(--mh-primary-rgb),.18)]">
-                        <input
-                          id="signin-otp-pw"
-                          type={showOtpPassword ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={otpNewPassword}
-                          onChange={(e) => setOtpNewPassword(e.target.value)}
-                          placeholder="At least 6 characters"
-                          className="!min-h-[46px] flex-1 min-w-0 !border-0 !bg-transparent !px-0 !shadow-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowOtpPassword((p) => !p)}
-                          aria-label={showOtpPassword ? 'Hide password' : 'Show password'}
-                          className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-full text-[var(--mh-muted)]"
-                        >
-                          {showOtpPassword ? (
-                            <EyeOff className="h-5 w-5" aria-hidden="true" />
-                          ) : (
-                            <Eye className="h-5 w-5" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
+                  {formError && (
+                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
+                      {formError}
+                    </p>
+                  )}
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="signin-otp-confirm" className="mh-label block">
-                        Confirm new password
-                      </label>
-                      <input
-                        id="signin-otp-confirm"
-                        type={showOtpPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={otpConfirmPassword}
-                        onChange={(e) => setOtpConfirmPassword(e.target.value)}
-                        placeholder="Repeat new password"
-                        className="w-full"
-                      />
-                    </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        setOtpChallengeId(null);
+                        setOtpSent(false);
+                        setOtpCode('');
+                        setFormError(null);
+                        setResendCooldown(0);
+                      }}
+                      className="h-[44px] px-4 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex-1 h-[44px] rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                      <span>{submitting ? 'Resetting...' : 'Verify & reset'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
 
-                    {formError && (
-                      <p role="alert" className="text-sm text-[var(--mh-be)] font-bold">
-                        {formError}
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => {
-                          setOtpChallengeId(null);
-                          setOtpSent(false);
-                          setOtpCode('');
-                          setFormError(null);
-                          setResendCooldown(0);
-                        }}
-                        className="btn-tonal !min-h-[48px] !px-4 text-xs"
-                      >
-                        Change account
-                      </button>
-                      <SaveButton
-                        type="submit"
-                        saving={submitting}
-                        idleLabel="Verify & reset"
-                        savingLabel="Resetting..."
-                        icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
-                        className="flex-1"
-                      />
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-col items-center gap-3 pt-2 border-t border-[var(--mh-line)]">
-            <p className="text-center text-xs font-bold text-[var(--mh-muted)]">
-              {PRODUCT_POWERED_BY}
-            </p>
-          </div>
-        </GlassCard>
+          <p className="mt-6 text-center text-[11px] font-semibold text-white/50">
+            {PRODUCT_POWERED_BY}
+          </p>
+        </section>
       </main>
     </div>
   );

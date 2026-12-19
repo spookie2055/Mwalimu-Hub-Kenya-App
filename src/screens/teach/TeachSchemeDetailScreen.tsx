@@ -935,25 +935,30 @@ export function TeachSchemeDetailScreen() {
       {/* PRINT SHELL: Watermark, Letterhead & Footer */}
       <SchoolPrintWatermark schoolName={brand.schoolName} badgeUrl={brand.badgeUrl} />
 
-      <div className="hidden print-only print-page-body space-y-4 text-slate-900">
+      <div
+        className={`hidden print-only print-page-body space-y-4 text-slate-900 ${
+          printTarget ? 'kicd-print-plan' : 'kicd-print-scheme'
+        }`}
+      >
         <SchoolPrintLetterhead
           brand={brand}
           reportTitle={
             printTarget?.mode === 'single'
-              ? 'CBC Lesson Plan'
+              ? `LESSON PLAN - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()} - ${term.toUpperCase()} ${year}`
               : printTarget?.mode === 'week'
-              ? `CBC Lesson Plans — Week ${printTarget.week}`
+              ? `LESSON PLANS - WEEK ${printTarget.week} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
               : printTarget?.mode === 'term'
-              ? 'CBC Lesson Plans — Whole Term'
-              : 'Scheme of Work'
+              ? `LESSON PLANS - ${term.toUpperCase()} ${year} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
+              : `SCHEME OF WORK - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()} - ${term.toUpperCase()} ${year}`
           }
-          subtitle={`${formatGradeLabel(grade)} · ${subjName}${
+          subtitle={`${brand.schoolName} · ${formatGradeLabel(grade)} · ${subjName}${
             subj && subjName.toUpperCase() !== subj.toUpperCase() ? ` (${subj})` : ''
           } · ${term} ${year}`.trim()}
           rightMeta={[
             ownerName ? `Teacher: ${ownerName}` : null,
+            profile?.tsc ? `TSC No: ${profile.tsc}` : null,
             status === 'approved'
-              ? `DOS Approved${dosApprovedName ? ` (${dosApprovedName})` : ''}`
+              ? `Checked by: ${dosApprovedName || 'Head Teacher'}`
               : 'Draft',
           ]
             .filter(Boolean)
@@ -1089,38 +1094,54 @@ export function TeachSchemeDetailScreen() {
               )}
             </div>
 
-            <table className="w-full text-left text-[11px] border border-slate-300">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-100 border-b border-slate-300">
-                  <th className="p-1.5 font-semibold w-10">Wk</th>
-                  <th className="p-1.5 font-semibold w-10">Lsn</th>
-                  <th className="p-1.5 font-semibold w-32">Strand</th>
-                  <th className="p-1.5 font-semibold w-36">Sub-strand</th>
-                  <th className="p-1.5 font-semibold">Specific Learning Outcome</th>
-                  <th className="p-1.5 font-semibold w-44">Learning Experiences / Ref</th>
-                  <th className="p-1.5 font-semibold w-20">Plan</th>
+                <tr>
+                  <th style={{ width: '4%', textAlign: 'center' }}>Week</th>
+                  <th style={{ width: '4%', textAlign: 'center' }}>Lesson</th>
+                  <th style={{ width: '10%' }}>Strand</th>
+                  <th style={{ width: '10%' }}>Sub-strand</th>
+                  <th style={{ width: '18%' }}>Specific Learning Outcomes</th>
+                  <th style={{ width: '12%' }}>Key Inquiry Question(s)</th>
+                  <th style={{ width: '16%' }}>Learning Experiences</th>
+                  <th style={{ width: '10%' }}>Learning Resources</th>
+                  <th style={{ width: '9%' }}>Assessment Methods</th>
+                  <th style={{ width: '7%' }}>Reflection / Remarks</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody>
                 {sortedRows.map(({ row, idx }) => {
-                  const p = getLessonPlan(plans, row.w, row.l);
-                  const planned = hasLessonPlanContent(p);
+                  const isAssessmentOrRev = row.rowKind === 'assessment' || row.rowKind === 'revision';
                   return (
                     <tr key={`print-${row.w}-${row.l}-${idx}`}>
-                      <td className="p-1.5 font-mono tabular-nums align-top">{row.w}</td>
-                      <td className="p-1.5 font-mono tabular-nums align-top">{row.l}</td>
-                      <td className="p-1.5 font-medium align-top">{row.strand}</td>
-                      <td className="p-1.5 align-top">{row.sub}</td>
-                      <td className="p-1.5 align-top">{row.outcome}</td>
-                      <td className="p-1.5 align-top text-slate-700">{row.ex || '—'}</td>
-                      <td className="p-1.5 align-top text-slate-600">
-                        {planned ? (p?.date ? formatShortDate(p.date) : 'Prepared') : '—'}
+                      <td style={{ textAlign: 'center' }}>{row.w}</td>
+                      <td style={{ textAlign: 'center' }}>
+                        {isAssessmentOrRev ? '—' : row.lessonSpan === 2 ? `${row.l}-${row.l + 1}` : row.l}
                       </td>
+                      <td>{row.strand || (isAssessmentOrRev ? 'Assessment' : '—')}</td>
+                      <td>{row.sub || '—'}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{row.outcome || '—'}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{row.kiq || '—'}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{row.ex || '—'}</td>
+                      <td>{row.resources || (books.length > 0 ? books.join(', ') : '—')}</td>
+                      <td>{row.assess || '—'}</td>
+                      <td>{row.reflection || ''}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+
+            <div className="kicd-print-sign-block grid grid-cols-2 gap-8 pt-6 text-[11pt]">
+              <div>
+                <p><strong>Prepared by (Teacher):</strong> {ownerName || '_______________________'}</p>
+                <p className="mt-4">Signature: ________________________ &nbsp;&nbsp; Date: ____________</p>
+              </div>
+              <div>
+                <p><strong>Checked by (Head Teacher):</strong> {dosApprovedName || '_______________________'}</p>
+                <p className="mt-4">Signature: ________________________ &nbsp;&nbsp; Date: ____________</p>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -2056,6 +2077,7 @@ export function TeachSchemeDetailScreen() {
           term={term}
           year={year}
           classRollCount={classRollCount}
+          schoolSettings={(settingsDoc?.body ?? null) as Record<string, unknown> | null}
           canEdit={canEdit}
           saving={savingPlan}
           onSelectLesson={(r) => setPlanTarget(r)}

@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
+  Plus,
   Printer,
+  Trash2,
 } from 'lucide-react';
-import { parseGradeNumber } from '../../lib/cbc';
+import { useToast } from '../../context/ToastContext';
+import {
+  buildDefaultLessonPlanSteps,
+  getLevelLessonMinutes,
+  validateLessonPlanMinutes,
+  type LessonPlanStep,
+} from '../../lib/kicdCurriculum';
 import {
   CBC_CORE_COMPETENCIES,
   CBC_PCIS,
@@ -29,6 +39,7 @@ interface SchemeLessonPlanModalProps {
   term: string;
   year: string;
   classRollCount?: number;
+  schoolSettings?: Record<string, unknown> | null;
   canEdit: boolean;
   saving: boolean;
   onSelectLesson: (row: SchemeRow) => void;
@@ -50,6 +61,15 @@ function appendCommaToken(current: string, token: string): string {
   return [...parts, token].join(', ');
 }
 
+function formatStepsToDevText(steps: LessonPlanStep[]): string {
+  return steps
+    .map(
+      (s, i) =>
+        `${i + 1}. ${s.title} (${s.minutes} min)\nTeacher: ${s.teacherActivity}\nLearner: ${s.learnerActivity}`
+    )
+    .join('\n\n');
+}
+
 export function SchemeLessonPlanModal({
   rows,
   activeRow,
@@ -59,6 +79,7 @@ export function SchemeLessonPlanModal({
   term,
   year,
   classRollCount,
+  schoolSettings,
   canEdit,
   saving,
   onSelectLesson,
@@ -68,8 +89,9 @@ export function SchemeLessonPlanModal({
   onPrintWeek,
   onPrintTerm,
 }: SchemeLessonPlanModalProps) {
-  const gradeNum = parseGradeNumber(grade);
-  const defaultDuration = gradeNum !== null && gradeNum <= 3 ? '35 mins' : '40 mins';
+  const { showError } = useToast();
+  const baseLessonMinutes = getLevelLessonMinutes(grade, schoolSettings);
+  const expectedMinutes = activeRow.lessonSpan === 2 ? baseLessonMinutes * 2 : baseLessonMinutes;
   const autoRollStr =
     typeof classRollCount === 'number' && classRollCount > 0 ? String(classRollCount) : '';
 
@@ -79,72 +101,94 @@ export function SchemeLessonPlanModal({
   );
 
   const [date, setDate] = useState(initialPlan?.date ?? '');
-  const [duration, setDuration] = useState(initialPlan?.duration ?? defaultDuration);
+  const [time, setTime] = useState(initialPlan?.time ?? '');
+  const [rollBoys, setRollBoys] = useState(initialPlan?.rollBoys ?? '');
+  const [rollGirls, setRollGirls] = useState(initialPlan?.rollGirls ?? '');
   const [roll, setRoll] = useState(initialPlan?.roll || autoRollStr);
-  const [resources, setResources] = useState(initialPlan?.resources ?? '');
+  const [resources, setResources] = useState(initialPlan?.resources ?? activeRow.resources ?? '');
+  const [organisation, setOrganisation] = useState(
+    initialPlan?.organisation ?? 'Whole class introduction, small group collaboration, individual practice.'
+  );
   const [competencies, setCompetencies] = useState(initialPlan?.competencies ?? '');
   const [values, setValues] = useState(initialPlan?.values ?? '');
   const [pcis, setPcis] = useState(initialPlan?.pcis ?? '');
-  const [diffSupport, setDiffSupport] = useState(
-    initialPlan?.diffSupport ?? initialPlan?.diff?.support ?? ''
+  const [steps, setSteps] = useState<LessonPlanStep[]>(() =>
+    initialPlan?.steps && initialPlan.steps.length > 0
+      ? initialPlan.steps
+      : buildDefaultLessonPlanSteps(expectedMinutes)
   );
-  const [diffCore, setDiffCore] = useState(
-    initialPlan?.diffCore ?? initialPlan?.diff?.core ?? ''
-  );
-  const [diffEnrichment, setDiffEnrichment] = useState(
-    initialPlan?.diffEnrichment ?? initialPlan?.diff?.enrichment ?? ''
-  );
-  const [intro, setIntro] = useState(initialPlan?.intro ?? '');
-  const [dev, setDev] = useState(initialPlan?.dev ?? '');
-  const [conc, setConc] = useState(initialPlan?.conc ?? '');
-  const [assess, setAssess] = useState(initialPlan?.assess ?? '');
+  const [extendedActivity, setExtendedActivity] = useState(initialPlan?.extendedActivity ?? '');
+  const [assess, setAssess] = useState(initialPlan?.assess ?? activeRow.assess ?? '');
+  const [assessmentTool, setAssessmentTool] = useState(initialPlan?.assessmentTool ?? '');
   const [refl, setRefl] = useState(initialPlan?.refl ?? '');
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     const p = getLessonPlan(plans, activeRow.w, activeRow.l);
     setDate(p?.date ?? '');
-    setDuration(p?.duration ?? defaultDuration);
+    setTime(p?.time ?? '');
+    setRollBoys(p?.rollBoys ?? '');
+    setRollGirls(p?.rollGirls ?? '');
     setRoll(p?.roll || autoRollStr);
-    setResources(p?.resources ?? '');
+    setResources(p?.resources ?? activeRow.resources ?? '');
+    setOrganisation(
+      p?.organisation ?? 'Whole class introduction, small group collaboration, individual practice.'
+    );
     setCompetencies(p?.competencies ?? '');
     setValues(p?.values ?? '');
     setPcis(p?.pcis ?? '');
-    setDiffSupport(p?.diffSupport ?? p?.diff?.support ?? '');
-    setDiffCore(p?.diffCore ?? p?.diff?.core ?? '');
-    setDiffEnrichment(p?.diffEnrichment ?? p?.diff?.enrichment ?? '');
-    setIntro(p?.intro ?? '');
-    setDev(p?.dev ?? '');
-    setConc(p?.conc ?? '');
-    setAssess(p?.assess ?? '');
+    setSteps(
+      p?.steps && p.steps.length > 0 ? p.steps : buildDefaultLessonPlanSteps(expectedMinutes)
+    );
+    setExtendedActivity(p?.extendedActivity ?? '');
+    setAssess(p?.assess ?? activeRow.assess ?? '');
+    setAssessmentTool(p?.assessmentTool ?? '');
     setRefl(p?.refl ?? '');
     setDirty(false);
-  }, [activeRow.w, activeRow.l, plans, defaultDuration, autoRollStr]);
+  }, [activeRow.w, activeRow.l, activeRow.resources, activeRow.assess, plans, expectedMinutes, autoRollStr]);
+
+  // Auto-sum boys + girls into total roll when both provided
+  const computedTotalRoll = useMemo(() => {
+    const b = Number.parseInt(rollBoys, 10);
+    const g = Number.parseInt(rollGirls, 10);
+    if (Number.isFinite(b) && Number.isFinite(g) && b >= 0 && g >= 0 && (rollBoys !== '' || rollGirls !== '')) {
+      return String((Number.isFinite(b) ? b : 0) + (Number.isFinite(g) ? g : 0));
+    }
+    return roll;
+  }, [rollBoys, rollGirls, roll]);
+
+  const minuteCheck = useMemo(
+    () => validateLessonPlanMinutes(steps, expectedMinutes),
+    [steps, expectedMinutes]
+  );
 
   const buildDraft = (): LessonPlanData => {
-    const cleanSupport = diffSupport.trim();
-    const cleanCore = diffCore.trim();
-    const cleanEnrichment = diffEnrichment.trim();
+    const introStep = steps[0];
+    const concStep = steps[steps.length - 1];
+    const devSteps = steps.length > 2 ? steps.slice(1, -1) : steps;
     return {
       date: date.trim(),
-      duration: duration.trim(),
-      roll: roll.trim(),
+      time: time.trim(),
+      duration: `${expectedMinutes} mins`,
+      roll: computedTotalRoll.trim(),
+      rollBoys: rollBoys.trim(),
+      rollGirls: rollGirls.trim(),
       resources: resources.trim(),
+      organisation: organisation.trim(),
       competencies: competencies.trim(),
       values: values.trim(),
       pcis: pcis.trim(),
-      diffSupport: cleanSupport,
-      diffCore: cleanCore,
-      diffEnrichment: cleanEnrichment,
-      diff: {
-        support: cleanSupport,
-        core: cleanCore,
-        enrichment: cleanEnrichment,
-      },
-      intro: intro.trim(),
-      dev: dev.trim(),
-      conc: conc.trim(),
+      intro: introStep
+        ? `${introStep.title} (${introStep.minutes} min) — Teacher: ${introStep.teacherActivity} | Learner: ${introStep.learnerActivity}`
+        : '',
+      dev: formatStepsToDevText(devSteps),
+      conc: concStep
+        ? `${concStep.title} (${concStep.minutes} min) — Teacher: ${concStep.teacherActivity} | Learner: ${concStep.learnerActivity}`
+        : '',
+      steps,
+      extendedActivity: extendedActivity.trim(),
       assess: assess.trim(),
+      assessmentTool: assessmentTool.trim(),
       refl: refl.trim(),
       updated: Date.now(),
     };
@@ -169,30 +213,45 @@ export function SchemeLessonPlanModal({
   const nextRow =
     currentIdx >= 0 && currentIdx < rows.length - 1 ? rows[currentIdx + 1] : null;
 
+  const updateStep = (id: string, patch: Partial<LessonPlanStep>) => {
+    setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setDirty(true);
+  };
+
+  const addDevStep = () => {
+    const insertAt = Math.max(1, steps.length - 1);
+    const devNum = Math.max(1, steps.length - 1);
+    const newStep: LessonPlanStep = {
+      id: `dev-${Date.now()}`,
+      title: `Step ${devNum}: Learning Activity`,
+      minutes: 5,
+      teacherActivity: '',
+      learnerActivity: '',
+    };
+    setSteps((prev) => [...prev.slice(0, insertAt), newStep, ...prev.slice(insertAt)]);
+    setDirty(true);
+  };
+
+  const removeStep = (id: string) => {
+    if (steps.length <= 2) return;
+    setSteps((prev) => prev.filter((s) => s.id !== id));
+    setDirty(true);
+  };
+
   const switchToRow = async (target: SchemeRow | null) => {
     if (!target) return;
-    if (dirty && canEdit) {
+    if (dirty && canEdit && minuteCheck.valid) {
       await onSave(getLessonPlanKey(activeRow.w, activeRow.l), buildDraft(), true);
     }
     onSelectLesson(target);
   };
 
-  const handleWeekSelect = async (nextW: number) => {
-    const firstInWeek = rows.find((r) => r.w === nextW);
-    if (firstInWeek) {
-      await switchToRow(firstInWeek);
-    }
-  };
-
-  const handleLessonSelect = async (nextL: number) => {
-    const target = rows.find((r) => r.w === activeRow.w && r.l === nextL);
-    if (target) {
-      await switchToRow(target);
-    }
-  };
-
   const saveExplicit = async () => {
     if (!canEdit) return;
+    if (!minuteCheck.valid) {
+      showError(minuteCheck.message);
+      return;
+    }
     await onSave(getLessonPlanKey(activeRow.w, activeRow.l), buildDraft(), false);
     setDirty(false);
   };
@@ -203,7 +262,7 @@ export function SchemeLessonPlanModal({
   };
 
   const handleClose = async () => {
-    if (dirty && canEdit) {
+    if (dirty && canEdit && minuteCheck.valid) {
       await onSave(getLessonPlanKey(activeRow.w, activeRow.l), buildDraft(), true);
     }
     onClose();
@@ -215,14 +274,14 @@ export function SchemeLessonPlanModal({
     <M3FullScreenPage
       open
       onClose={() => void handleClose()}
-      title={`Lesson plan — Wk ${activeRow.w}, L${activeRow.l}`}
-      subtitle={`${formatGradeLabel(grade)} · ${subjName} · ${term} ${year}`}
+      title={`KICD Lesson Plan — Wk ${activeRow.w}, L${activeRow.l}`}
+      subtitle={`${formatGradeLabel(grade)} · ${subjName} · ${term} ${year} · ${expectedMinutes} min`}
       onSave={canEdit ? () => void saveExplicit() : undefined}
-      saveLabel="Save"
+      saveLabel={minuteCheck.valid ? 'Save plan' : 'Fix minutes'}
       saving={saving}
     >
       <div className="space-y-4">
-        {/* Week & Lesson Picker + Previous / Next Controls */}
+        {/* Week & Lesson Picker + Previous / Next */}
         <GlassCard padding="md" className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
             <label className="flex items-center gap-1.5 mh-label min-w-0">
@@ -231,8 +290,11 @@ export function SchemeLessonPlanModal({
                 aria-label="Select week"
                 disabled={saving}
                 value={activeRow.w}
-                onChange={(e) => void handleWeekSelect(Number(e.target.value))}
-                className="!min-h-[46px] min-w-0 !text-xs font-mono tabular-nums"
+                onChange={(e) => {
+                  const firstInWeek = rows.find((r) => r.w === Number(e.target.value));
+                  if (firstInWeek) void switchToRow(firstInWeek);
+                }}
+                className="!min-h-[42px] min-w-0 !text-xs font-mono tabular-nums"
               >
                 {weekOptions.map((w) => (
                   <option key={w} value={w}>
@@ -248,8 +310,13 @@ export function SchemeLessonPlanModal({
                 aria-label="Select lesson"
                 disabled={saving}
                 value={activeRow.l}
-                onChange={(e) => void handleLessonSelect(Number(e.target.value))}
-                className="!min-h-[46px] min-w-0 max-w-full sm:max-w-[220px] !text-xs"
+                onChange={(e) => {
+                  const target = rows.find(
+                    (r) => r.w === activeRow.w && r.l === Number(e.target.value)
+                  );
+                  if (target) void switchToRow(target);
+                }}
+                className="!min-h-[42px] min-w-0 max-w-full sm:max-w-[240px] !text-xs"
               >
                 {lessonsInSelectedWeek.map((r) => {
                   const planned = hasLessonPlanContent(getLessonPlan(plans, r.w, r.l));
@@ -268,16 +335,16 @@ export function SchemeLessonPlanModal({
               type="button"
               disabled={!prevRow || saving}
               onClick={() => void switchToRow(prevRow)}
-              className="btn-tonal !min-h-[46px] !px-3.5 !text-xs"
+              className="btn-tonal !min-h-[40px] !px-3 !text-xs"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Previous</span>
+              <span>Prev</span>
             </button>
             <button
               type="button"
               disabled={!nextRow || saving}
               onClick={() => void switchToRow(nextRow)}
-              className="btn-tonal !min-h-[46px] !px-3.5 !text-xs"
+              className="btn-tonal !min-h-[40px] !px-3 !text-xs"
             >
               <span>Next</span>
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -285,151 +352,177 @@ export function SchemeLessonPlanModal({
           </div>
         </GlassCard>
 
-        {/* PDF Action Buttons */}
+        {/* Running total banner */}
+        <div
+          role={minuteCheck.valid ? 'status' : 'alert'}
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-[16px] px-4 py-3 border text-xs sm:text-sm font-bold ${
+            minuteCheck.valid
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-red-50 border-red-300 text-red-900'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            {minuteCheck.valid ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            {minuteCheck.message}
+          </span>
+          {!minuteCheck.valid && canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setSteps(buildDefaultLessonPlanSteps(expectedMinutes));
+                setDirty(true);
+              }}
+              className="rounded-full bg-white border border-red-300 px-3 py-1 text-xs font-extrabold text-red-800 hover:bg-red-100"
+            >
+              Reset to {expectedMinutes} min
+            </button>
+          )}
+        </div>
+
+        {/* Print controls */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onPrintSingle(activeRow, buildDraft())}
-            className="btn-tonal !min-h-[46px] !text-xs"
+            className="btn-tonal !min-h-[40px] !px-3 !text-xs"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Download this lesson plan</span>
+            <span>Print lesson plan (A4 Portrait)</span>
           </button>
-
           <button
             type="button"
             onClick={() => onPrintWeek(activeRow.w, activeRow, buildDraft())}
-            className="btn-tonal !min-h-[46px] !text-xs"
+            className="btn-tonal !min-h-[40px] !px-3 !text-xs"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />
-            <span>Plans for this week (Wk {activeRow.w})</span>
+            <span>Week {activeRow.w} plans</span>
           </button>
-
           <button
             type="button"
             onClick={() => onPrintTerm(activeRow, buildDraft())}
-            className="btn-tonal !min-h-[46px] !text-xs"
+            className="btn-tonal !min-h-[40px] !px-3 !text-xs"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />
-            <span>Plans for the whole term</span>
+            <span>Whole term plans</span>
           </button>
         </div>
 
-        {/* Scheme Context */}
-        <GlassCard padding="sm" className="px-4 py-3.5 text-xs text-[var(--mh-muted)] space-y-1">
+        {/* Section 2, 3, 4: Strand/Sub-strand, Outcomes, KIQ */}
+        <GlassCard padding="sm" className="px-4 py-3.5 text-xs text-[var(--mh-muted)] space-y-1.5">
           <p>
-            <span className="font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Strand & Sub-strand:{' '}
-            </span>
-            {activeRow.strand || '—'}
-            {activeRow.sub ? ` — ${activeRow.sub}` : ''}
+            <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              2. Strand &amp; Sub-strand:{' '}
+            </strong>
+            {activeRow.strand || '—'} {activeRow.sub ? `— ${activeRow.sub}` : ''}
           </p>
-          <p>
-            <span className="font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Specific learning outcome:{' '}
-            </span>
+          <p className="whitespace-pre-line">
+            <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              3. Specific Learning Outcomes:{' '}
+            </strong>
             {activeRow.outcome || 'Not specified'}
           </p>
-          {activeRow.ex && (
-            <p>
-              <span className="font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                Learning experiences / Ref:{' '}
-              </span>
-              {activeRow.ex}
-            </p>
-          )}
+          <p className="whitespace-pre-line">
+            <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              4. Key Inquiry Question(s):{' '}
+            </strong>
+            {activeRow.kiq || 'From curriculum design'}
+          </p>
         </GlassCard>
 
         <GlassCard as="form" padding="md" onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="mh-label block">
-                Date
-              </label>
-              <input
-                type="date"
-                disabled={!canEdit}
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  setDirty(true);
-                }}
-                className={inputClass}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="mh-label block">
-                Duration
-              </label>
-              <input
-                type="text"
-                disabled={!canEdit}
-                value={duration}
-                onChange={(e) => {
-                  setDuration(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder="e.g. 40 mins"
-                className={inputClass}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <label className="mh-label block">
-                  Roll / Class size
-                </label>
-                {canEdit && autoRollStr && roll !== autoRollStr && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRoll(autoRollStr);
-                      setDirty(true);
-                    }}
-                    className="text-[11px] font-bold text-[var(--mh-primary)] hover:underline"
-                  >
-                    Use class roll ({autoRollStr})
-                  </button>
-                )}
+          {/* Section 1: Header (Date, Time, Roll Boys/Girls/Total) */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              1. Header &amp; Class Roll ({expectedMinutes} min level duration)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+              <div>
+                <label className="mh-label block mb-1">Date</label>
+                <input
+                  type="date"
+                  disabled={!canEdit}
+                  value={date}
+                  onChange={(e) => {
+                    setDate(e.target.value);
+                    setDirty(true);
+                  }}
+                  className={inputClass}
+                />
               </div>
-              <input
-                type="text"
-                disabled={!canEdit}
-                value={roll}
-                onChange={(e) => {
-                  setRoll(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder={autoRollStr ? `Auto: ${autoRollStr}` : 'e.g. 42'}
-                className={inputClass}
-              />
+              <div>
+                <label className="mh-label block mb-1">Time (timetable)</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={time}
+                  onChange={(e) => {
+                    setTime(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder="08:00 – 08:40"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mh-label block mb-1">Boys</label>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={!canEdit}
+                  value={rollBoys}
+                  onChange={(e) => {
+                    setRollBoys(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder="22"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mh-label block mb-1">Girls</label>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={!canEdit}
+                  value={rollGirls}
+                  onChange={(e) => {
+                    setRollGirls(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder="20"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mh-label block mb-1">Total Roll</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={computedTotalRoll}
+                  onChange={(e) => {
+                    setRoll(e.target.value);
+                    setRollBoys('');
+                    setRollGirls('');
+                    setDirty(true);
+                  }}
+                  placeholder={autoRollStr || '42'}
+                  className={inputClass}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="mh-label block">
-              Learning resources
-            </label>
-            <input
-              type="text"
-              disabled={!canEdit}
-              value={resources}
-              onChange={(e) => {
-                setResources(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="e.g. KLB Learner's Book p.14, counters, place value chart"
-              className={inputClass}
-            />
-          </div>
-
-          {/* Core competencies, Values, PCIs */}
-          <div className="space-y-3 rounded-[18px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-4">
-            <div className="space-y-1.5">
-              <label className="mh-label block">
-                Core competencies
-              </label>
+          {/* Section 5: Core Competencies, Values, PCIs */}
+          <div className="space-y-3 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/45 p-3.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              5. Core Competencies, Values &amp; PCIs
+            </h3>
+            <div className="space-y-1">
+              <label className="mh-label block">Core competencies</label>
               <input
                 type="text"
                 disabled={!canEdit}
@@ -438,11 +531,10 @@ export function SchemeLessonPlanModal({
                   setCompetencies(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="e.g. Communication & collaboration, Critical thinking & problem solving"
                 className={inputClass}
               />
               {canEdit && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1">
                   {CBC_CORE_COMPETENCIES.map((item) => (
                     <button
                       key={item}
@@ -451,7 +543,7 @@ export function SchemeLessonPlanModal({
                         setCompetencies((prev) => appendCommaToken(prev, item));
                         setDirty(true);
                       }}
-                      className="btn-tonal !min-h-[38px] !px-3 !rounded-[12px] !text-xs"
+                      className="rounded-full bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] px-2.5 py-1 text-[11px] font-semibold"
                     >
                       + {item}
                     </button>
@@ -459,11 +551,8 @@ export function SchemeLessonPlanModal({
                 </div>
               )}
             </div>
-
-            <div className="space-y-1.5">
-              <label className="mh-label block">
-                Values
-              </label>
+            <div className="space-y-1">
+              <label className="mh-label block">Values</label>
               <input
                 type="text"
                 disabled={!canEdit}
@@ -472,11 +561,10 @@ export function SchemeLessonPlanModal({
                   setValues(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="e.g. Respect, Responsibility, Unity"
                 className={inputClass}
               />
               {canEdit && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1">
                   {CBC_VALUES.map((item) => (
                     <button
                       key={item}
@@ -485,7 +573,7 @@ export function SchemeLessonPlanModal({
                         setValues((prev) => appendCommaToken(prev, item));
                         setDirty(true);
                       }}
-                      className="btn-tonal !min-h-[38px] !px-3 !rounded-[12px] !text-xs"
+                      className="rounded-full bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] px-2.5 py-1 text-[11px] font-semibold"
                     >
                       + {item}
                     </button>
@@ -493,11 +581,8 @@ export function SchemeLessonPlanModal({
                 </div>
               )}
             </div>
-
-            <div className="space-y-1.5">
-              <label className="mh-label block">
-                Pertinent and contemporary issues (PCIs)
-              </label>
+            <div className="space-y-1">
+              <label className="mh-label block">PCIs</label>
               <input
                 type="text"
                 disabled={!canEdit}
@@ -506,11 +591,10 @@ export function SchemeLessonPlanModal({
                   setPcis(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="e.g. Environmental conservation, Health & hygiene"
                 className={inputClass}
               />
               {canEdit && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1">
                   {CBC_PCIS.map((item) => (
                     <button
                       key={item}
@@ -519,7 +603,7 @@ export function SchemeLessonPlanModal({
                         setPcis((prev) => appendCommaToken(prev, item));
                         setDirty(true);
                       }}
-                      className="btn-tonal !min-h-[38px] !px-3 !rounded-[12px] !text-xs"
+                      className="rounded-full bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] px-2.5 py-1 text-[11px] font-semibold"
                     >
                       + {item}
                     </button>
@@ -529,139 +613,165 @@ export function SchemeLessonPlanModal({
             </div>
           </div>
 
-          {/* Differentiation */}
-          <div className="space-y-2">
-            <p className="mh-label">
-              Differentiation
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-[var(--mh-muted)]">
-                  Support
-                </label>
-                <textarea
-                  rows={2}
-                  disabled={!canEdit}
-                  value={diffSupport}
-                  onChange={(e) => {
-                    setDiffSupport(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder="Guided scaffolding for learners needing extra help..."
-                  className="w-full disabled:opacity-70 !text-sm"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="mh-label block">
-                  Core
-                </label>
-                <textarea
-                  rows={2}
-                  disabled={!canEdit}
-                  value={diffCore}
-                  onChange={(e) => {
-                    setDiffCore(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder="Standard learning activity for the class..."
-                  className="w-full disabled:opacity-70 !text-sm"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="mh-label block">
-                  Enrichment
-                </label>
-                <textarea
-                  rows={2}
-                  disabled={!canEdit}
-                  value={diffEnrichment}
-                  onChange={(e) => {
-                    setDiffEnrichment(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder="Extension task for fast-finishing learners..."
-                  className="w-full disabled:opacity-70 !text-sm"
-                />
-              </div>
+          {/* Section 6 & 7 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="mh-label block mb-1">6. Learning Resources</label>
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={resources}
+                onChange={(e) => {
+                  setResources(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder="Approved KICD textbook, charts, realia..."
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="mh-label block mb-1">7. Organisation of Learning</label>
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={organisation}
+                onChange={(e) => {
+                  setOrganisation(e.target.value);
+                  setDirty(true);
+                }}
+                className={inputClass}
+              />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="mh-label block">
-              Introduction
-            </label>
-            <textarea
-              rows={2}
-              disabled={!canEdit}
-              value={intro}
-              onChange={(e) => {
-                setIntro(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Warm-up, link to prior knowledge, key inquiry question..."
-              className="w-full disabled:opacity-70 !text-sm"
-            />
+          {/* Sections 8, 9, 10: Timed Steps */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                8–10. Introduction, Lesson Development &amp; Conclusion (must equal {expectedMinutes} min)
+              </h3>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={addDevStep}
+                  className="btn-tonal !min-h-[34px] !px-3 text-xs inline-flex items-center gap-1"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add step
+                </button>
+              )}
+            </div>
+
+            {steps.map((step, idx) => (
+              <div
+                key={step.id}
+                className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/40 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-[var(--mh-primary)] shrink-0">
+                    #{idx + 1}
+                  </span>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={step.title}
+                    onChange={(e) => updateStep(step.id, { title: e.target.value })}
+                    className="flex-1 min-w-[160px] !text-xs font-bold"
+                  />
+                  <label className="flex items-center gap-1 text-xs font-bold shrink-0">
+                    <input
+                      type="number"
+                      min={1}
+                      max={expectedMinutes}
+                      disabled={!canEdit}
+                      value={step.minutes}
+                      onChange={(e) =>
+                        updateStep(step.id, {
+                          minutes: Math.max(0, Number.parseInt(e.target.value || '0', 10) || 0),
+                        })
+                      }
+                      className="w-16 text-center !text-xs font-mono"
+                    />
+                    <span>min</span>
+                  </label>
+                  {canEdit && steps.length > 2 && idx > 0 && idx < steps.length - 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${step.title}`}
+                      onClick={() => removeStep(step.id)}
+                      className="p-1.5 rounded-full text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <textarea
+                    rows={2}
+                    disabled={!canEdit}
+                    value={step.teacherActivity}
+                    onChange={(e) => updateStep(step.id, { teacherActivity: e.target.value })}
+                    placeholder="Teacher activity..."
+                    className="w-full !text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    disabled={!canEdit}
+                    value={step.learnerActivity}
+                    onChange={(e) => updateStep(step.id, { learnerActivity: e.target.value })}
+                    placeholder="Learner activity..."
+                    className="w-full !text-xs"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div className="space-y-1">
-            <label className="mh-label block">
-              Lesson development steps
-            </label>
-            <textarea
-              rows={4}
-              disabled={!canEdit}
-              value={dev}
-              onChange={(e) => {
-                setDev(e.target.value);
-                setDirty(true);
-              }}
-              placeholder="Step 1: ...\nStep 2: ...\nStep 3: ..."
-              className="w-full disabled:opacity-70 !text-sm"
-            />
-          </div>
-
+          {/* Section 11, 12, 13 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="mh-label block">
-                Conclusion
-              </label>
+            <div>
+              <label className="mh-label block mb-1">11. Extended Activity / Homework</label>
               <textarea
                 rows={2}
                 disabled={!canEdit}
-                value={conc}
+                value={extendedActivity}
                 onChange={(e) => {
-                  setConc(e.target.value);
+                  setExtendedActivity(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="Summary, wrap-up, or extended activity..."
-                className="w-full disabled:opacity-70 !text-sm"
+                placeholder="Take-home practice or community link..."
+                className="w-full !text-sm"
               />
             </div>
-
-            <div className="space-y-1">
-              <label className="mh-label block">
-                Assessment
-              </label>
-              <textarea
-                rows={2}
+            <div>
+              <label className="mh-label block mb-1">12. Assessment Method &amp; Tool</label>
+              <input
+                type="text"
                 disabled={!canEdit}
                 value={assess}
                 onChange={(e) => {
                   setAssess(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="Observation checklist, oral questions, written exercise..."
-                className="w-full disabled:opacity-70 !text-sm"
+                placeholder="Method: Oral questions, observation, written quiz"
+                className={`${inputClass} mb-2`}
+              />
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={assessmentTool}
+                onChange={(e) => {
+                  setAssessmentTool(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder="Tool: Checklist, rubric, marking scheme"
+                className={inputClass}
               />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="mh-label block">
-              Reflection
-            </label>
+          <div>
+            <label className="mh-label block mb-1">13. Reflection</label>
             <textarea
               rows={2}
               disabled={!canEdit}
@@ -670,18 +780,29 @@ export function SchemeLessonPlanModal({
                 setRefl(e.target.value);
                 setDirty(true);
               }}
-              placeholder="Notes after delivering the lesson..."
-              className="w-full disabled:opacity-70 !text-sm"
+              placeholder="Post-lesson reflection (strengths, learners needing support, next action)..."
+              className="w-full !text-sm"
             />
           </div>
 
-          <p className="text-xs font-semibold text-[var(--mh-muted)]">
-            {canEdit
-              ? dirty
-                ? 'Unsaved edits (saved automatically when switching lessons)'
-                : 'Saved'
-              : 'Read-only view'}
-          </p>
+          {canEdit && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--mh-line)]">
+              <span className="text-xs font-semibold text-[var(--mh-muted)]">
+                {minuteCheck.valid
+                  ? dirty
+                    ? 'Ready to save'
+                    : 'Saved'
+                  : 'Saving is blocked until step minutes equal the exact lesson length.'}
+              </span>
+              <button
+                type="submit"
+                disabled={saving || !minuteCheck.valid}
+                className="btn-primary !min-h-[42px] !px-5 text-xs disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : 'Save lesson plan'}
+              </button>
+            </div>
+          )}
         </GlassCard>
       </div>
     </M3FullScreenPage>

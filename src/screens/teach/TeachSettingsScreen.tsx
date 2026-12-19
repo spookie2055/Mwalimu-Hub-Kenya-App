@@ -14,6 +14,7 @@ import { AppUpdateButton } from '../../components/PWAInstallButton';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { SchoolBadge } from '../../components/brand/SchoolBadge';
 import { ExamsManagerSection } from '../../components/teach/ExamsManagerSection';
+import { ExtraSchoolSettingsCard } from '../../components/teach/ExtraSchoolSettingsCard';
 import { PromoteLearnersSection } from '../../components/teach/PromoteLearnersSection';
 import { TermDatesSettingsSection } from '../../components/teach/TermDatesSettingsSection';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
@@ -101,7 +102,7 @@ function resizeLogoUnder150Kb(file: File): Promise<string> {
 }
 
 export function TeachSettingsScreen() {
-  const { profile, activeSchoolId, activeSchool, reloadSchools } = useAuth();
+  const { profile, activeSchoolId, activeSchool, isPlatformAdmin, reloadSchools } = useAuth();
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
   const { syncSchoolBrandContext } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -785,10 +786,15 @@ export function TeachSettingsScreen() {
             </button>
           </div>
 
-          <div className="pt-1">
-            <AppUpdateButton variant="tile" className="w-full sm:max-w-[260px]" />
-          </div>
+          {isPlatformAdmin && (
+            <div className="pt-1">
+              <AppUpdateButton variant="tile" className="w-full sm:max-w-[260px]" />
+            </div>
+          )}
         </GlassCard>
+
+        {/* KICD lessons/week, merit display mode & learner fee visibility */}
+        <ExtraSchoolSettingsCard settingsBody={settingsDoc?.body} />
 
         {/* Term dates quick card */}
         <TermDatesSettingsSection />

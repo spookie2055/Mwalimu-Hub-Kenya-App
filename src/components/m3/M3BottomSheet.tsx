@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { SaveButton } from '../ui/SaveButton';
@@ -22,17 +22,49 @@ export function M3BottomSheet({
   footer,
   maxWidthClass = 'min-[600px]:max-w-xl',
 }: M3BottomSheetProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = 'hidden';
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      panelRef.current?.focus({ preventScroll: true });
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      if (prevFocused && document.contains(prevFocused)) {
+        prevFocused.focus({ preventScroll: true });
+      }
     };
   }, [open, onClose]);
 
@@ -40,28 +72,25 @@ export function M3BottomSheet({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[95] flex items-end min-[600px]:items-center justify-center print:hidden"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={title || 'Sheet dialog'}
+      aria-label={title || 'Dialog'}
     >
       <button
         type="button"
         onClick={onClose}
-        aria-label="Close sheet"
-        className="m3-backdrop-enter absolute inset-0 bg-slate-950/55 backdrop-blur-md"
+        aria-label="Close dialog"
+        className="m3-backdrop-enter absolute inset-0 bg-slate-950/60 backdrop-blur-md"
       />
 
       <div
-        className={`m3-sheet-enter glass relative w-full ${maxWidthClass} max-h-[90dvh] flex flex-col !rounded-t-[28px] !rounded-b-none min-[600px]:!rounded-[28px] overflow-hidden pb-safe shadow-2xl`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`m3-dialog-enter relative w-full ${maxWidthClass} max-h-[88dvh] flex flex-col rounded-[28px] bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] overflow-hidden shadow-2xl outline-none`}
       >
-        {/* Drag handle (40x4) */}
-        <div className="pt-3 pb-1 flex justify-center shrink-0">
-          <div className="h-[4px] w-[40px] rounded-full bg-[var(--mh-muted)]/35" aria-hidden="true" />
-        </div>
-
         {(title || subtitle) && (
-          <div className="px-4 pb-3 pt-1 flex items-start justify-between gap-3 border-b border-[var(--mh-line)] shrink-0">
+          <div className="sticky top-0 z-10 px-4 py-3 flex items-start justify-between gap-3 border-b border-[var(--mh-line)] bg-[var(--mh-surface-solid)] shrink-0">
             <div className="min-w-0 flex-1 pt-0.5">
               {title && (
                 <h2 className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] leading-snug break-words">
@@ -76,17 +105,19 @@ export function M3BottomSheet({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="min-h-[44px] min-w-[44px] -mr-2 -my-1 inline-flex items-center justify-center rounded-full text-[var(--mh-muted)] active:opacity-70 shrink-0"
+              className="min-h-[42px] min-w-[42px] -mr-1.5 -my-1 inline-flex items-center justify-center rounded-full text-[var(--mh-muted)] hover:bg-black/5 active:opacity-70 shrink-0"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-4">{children}</div>
+        <div ref={bodyRef} className="flex-1 overflow-y-auto overscroll-contain p-4">
+          {children}
+        </div>
 
         {footer && (
-          <div className="px-4 py-3 border-t border-[var(--mh-line)] bg-[var(--mh-bg)]/60 shrink-0">
+          <div className="sticky bottom-0 z-10 px-4 py-3 border-t border-[var(--mh-line)] bg-[var(--mh-surface-solid)] shrink-0 pb-safe">
             {footer}
           </div>
         )}
@@ -123,17 +154,29 @@ export function M3ConfirmSheet({
   destructive = false,
   busy = false,
 }: M3ConfirmSheetProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = 'hidden';
+
+    const rafId = window.requestAnimationFrame(() => {
+      panelRef.current?.focus({ preventScroll: true });
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      if (prevFocused && document.contains(prevFocused)) {
+        prevFocused.focus({ preventScroll: true });
+      }
     };
   }, [open, busy, onClose]);
 
@@ -156,7 +199,11 @@ export function M3ConfirmSheet({
         className="m3-backdrop-enter absolute inset-0 bg-slate-950/60 backdrop-blur-md"
       />
 
-      <div className="m3-dialog-enter relative w-full max-w-sm rounded-[26px] bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="m3-dialog-enter relative w-full max-w-sm rounded-[26px] bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] shadow-2xl overflow-hidden flex flex-col max-h-[85dvh] outline-none"
+      >
         <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 shrink-0">
           <h2
             id="m3-confirm-title"

@@ -14,6 +14,7 @@ interface ToastContextValue {
   showToast: (message: string, typeOrOptions?: ToastItem['type'] | ShowToastOptions) => void;
   showSnackbar: (message: string, options?: ShowToastOptions) => void;
   showError: (err: unknown) => void;
+  showWarning: (message: string, options?: Omit<ShowToastOptions, 'type'>) => void;
   showSuccess: (message: string, options?: Omit<ShowToastOptions, 'type'>) => void;
   dismissToast: (id: string) => void;
 }
@@ -53,15 +54,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const opts: ShowToastOptions =
         typeof typeOrOptions === 'string' ? { type: typeOrOptions } : typeOrOptions;
       const type = opts.type ?? 'info';
-      const durationMs = opts.durationMs ?? (opts.actionLabel ? 6500 : 4500);
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setToasts((prev) => [
-        ...prev.slice(-1),
+        ...prev.slice(-2),
         { id, type, message, actionLabel: opts.actionLabel, onAction: opts.onAction },
       ]);
-      window.setTimeout(() => {
-        dismissToast(id);
-      }, durationMs);
+      // Errors stay visible until manually dismissed unless caller explicitly passes a finite durationMs.
+      if (type === 'error' && opts.durationMs === undefined) {
+        return;
+      }
+      const defaultDuration =
+        type === 'success'
+          ? 4000
+          : type === 'warning'
+          ? 6000
+          : opts.actionLabel
+          ? 6500
+          : 4500;
+      const durationMs = opts.durationMs ?? defaultDuration;
+      if (durationMs > 0) {
+        window.setTimeout(() => {
+          dismissToast(id);
+        }, durationMs);
+      }
     },
     [dismissToast]
   );
@@ -76,6 +91,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showError = useCallback(
     (err: unknown) => {
       showToast(formatServerError(err), 'error');
+    },
+    [showToast]
+  );
+
+  const showWarning = useCallback(
+    (message: string, options?: Omit<ShowToastOptions, 'type'>) => {
+      showToast(message, { ...options, type: 'warning' });
     },
     [showToast]
   );
@@ -98,7 +120,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider
-      value={{ toasts, showToast, showSnackbar, showError, showSuccess, dismissToast }}
+      value={{ toasts, showToast, showSnackbar, showError, showWarning, showSuccess, dismissToast }}
     >
       {children}
     </ToastContext.Provider>
