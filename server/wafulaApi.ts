@@ -54,7 +54,7 @@ const DEFAULT_FEATURE_FLAGS: WafulaFeatureFlags = {
   learnerModeEnabled: true,
   teacherModeEnabled: true,
   researchModeEnabled: true,
-  voiceEnabled: true,
+  voiceEnabled: false,
   documentUploadEnabled: true,
   careerExplorerEnabled: true,
   libraryNoLoginEnabled: true,
@@ -70,10 +70,13 @@ function loadPlatformConfig(): StoredPlatformConfig {
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) as Partial<StoredPlatformConfig>;
+      const filteredProviders = Array.isArray(parsed.providers)
+        ? parsed.providers.filter((p) => (p as { providerKey?: string }).providerKey !== 'anthropic')
+        : [];
       return {
         providers:
-          Array.isArray(parsed.providers) && parsed.providers.length > 0
-            ? parsed.providers
+          filteredProviders.length > 0
+            ? filteredProviders
             : buildDefaultProviderConfigs(),
         features: { ...DEFAULT_FEATURE_FLAGS, ...(parsed.features ?? {}) },
         safeguardingPolicies:
@@ -494,7 +497,9 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     };
 
     const abortController = new AbortController();
-    req.on('close', () => abortController.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
+    });
 
     const schoolPolicy = (user.schoolId && cfg.safeguardingPolicies[user.schoolId]) || DEFAULT_SAFEGUARDING_POLICY;
     const safeguarding = schoolPolicy.enabled
@@ -1241,7 +1246,7 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     }
     const body = (req.body ?? {}) as { providerKey?: unknown; defaultModel?: unknown; baseUrl?: unknown; isEnabled?: unknown; isActive?: unknown; isFallback?: unknown };
     const providerKey = cleanStr(body.providerKey, 30) as WafulaProviderKey;
-    if (!['gemini', 'anthropic', 'openai_compatible'].includes(providerKey)) {
+    if (!['gemini', 'openai_compatible'].includes(providerKey)) {
       return void res.status(400).json({ error: 'Invalid provider key.' });
     }
     const cfg = loadPlatformConfig();
@@ -1291,7 +1296,6 @@ export function registerWafulaPlatformRoutes(app: Express): void {
         databaseMigrationApplied: probeDb.ok,
         databaseMessage: probeDb.ok ? 'All Wafula tables accessible.' : probeDb.error || 'Migration pending.',
         geminiConfigured: isProviderSecretPresent('gemini'),
-        anthropicConfigured: isProviderSecretPresent('anthropic'),
         openaiConfigured: isProviderSecretPresent('openai_compatible'),
         serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
         searchConfigured: Boolean(

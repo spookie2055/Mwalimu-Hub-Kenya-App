@@ -4,7 +4,13 @@ import type {
   MonetisationInvoice,
   PricingChangeAudit,
   ServicePricingConfig,
+  SmsDeliveryStatus,
+  SmsExemptCategoryConfig,
+  SmsExemptionAuditRecord,
   SmsProviderConfig,
+  SmsReportsSummary,
+  TexinLiveTestResult,
+  TexinTestSequenceResult,
 } from './monetisation';
 
 export interface OperatingExpenseItem {
@@ -72,6 +78,7 @@ export interface FinancialControlCentreSummary {
   recentLedger: LedgerEntryItem[];
   expenses: OperatingExpenseItem[];
   callbackCount: number;
+  smsBilling?: SmsReportsSummary;
 }
 
 async function getAuthHeaders(schoolId?: string | null): Promise<Record<string, string>> {
@@ -197,5 +204,133 @@ export async function chargePaidService(payload: {
     method: 'POST',
     body: payload,
     schoolId: payload.schoolId,
+  });
+}
+
+export interface SmsReportQueryFilters {
+  from?: string;
+  to?: string;
+  schoolId?: string;
+  providerKey?: string;
+}
+
+export async function fetchSmsBillingReports(
+  filters: SmsReportQueryFilters = {}
+): Promise<SmsReportsSummary> {
+  const params = new URLSearchParams();
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  if (filters.schoolId) params.set('schoolId', filters.schoolId);
+  if (filters.providerKey) params.set('providerKey', filters.providerKey);
+  const qs = params.toString();
+  return requestJson(`/api/monetisation/sms-reports${qs ? `?${qs}` : ''}`);
+}
+
+export async function runTexinConnectionTest(): Promise<TexinTestSequenceResult> {
+  return requestJson('/api/monetisation/providers/texin/test-connection', {
+    method: 'POST',
+  });
+}
+
+export async function refreshTexinBalance(): Promise<{
+  ok: boolean;
+  balanceKes: number | null;
+  currency: string;
+  message: string;
+  provider?: SmsProviderConfig;
+}> {
+  return requestJson('/api/monetisation/providers/texin/balance', {
+    method: 'POST',
+  });
+}
+
+export async function runTexinLiveTest(payload: {
+  confirmed: boolean;
+  recipient: string;
+  message?: string;
+  senderId?: string;
+}): Promise<TexinLiveTestResult> {
+  return requestJson('/api/monetisation/providers/texin/live-test', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function runBeepConnectionTest(): Promise<TexinTestSequenceResult> {
+  return requestJson('/api/monetisation/providers/beep_africa/test-connection', {
+    method: 'POST',
+  });
+}
+
+export async function refreshBeepBalance(): Promise<{
+  ok: boolean;
+  balanceKes: number | null;
+  currency: string;
+  message: string;
+  provider?: SmsProviderConfig;
+}> {
+  return requestJson('/api/monetisation/providers/beep_africa/balance', {
+    method: 'POST',
+  });
+}
+
+export async function runBeepLiveTest(payload: {
+  confirmed: boolean;
+  recipient: string;
+  message?: string;
+  senderId?: string;
+}): Promise<TexinLiveTestResult> {
+  return requestJson('/api/monetisation/providers/beep_africa/live-test', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function checkSmsDeliveryStatus(
+  providerKey: string,
+  messageId: string
+): Promise<{
+  ok: boolean;
+  providerKey: string;
+  messageId: string;
+  status: SmsDeliveryStatus | 'unknown';
+  providerStatusText: string;
+  unitsUsed: number | null;
+  costKes: number | null;
+  simulationMode: boolean;
+  message: string;
+}> {
+  return requestJson(`/api/monetisation/providers/${encodeURIComponent(providerKey)}/check-status`, {
+    method: 'POST',
+    body: { messageId },
+  });
+}
+
+export async function approveSmsProvider(
+  providerKey: string,
+  enableImmediately = true
+): Promise<{ provider: SmsProviderConfig; providers: SmsProviderConfig[] }> {
+  return requestJson(`/api/monetisation/providers/${encodeURIComponent(providerKey)}/approve-production`, {
+    method: 'POST',
+    body: { enableImmediately },
+  });
+}
+
+export async function updateSmsExemptionRule(
+  categoryKey: string,
+  patch: Partial<
+    Pick<
+      SmsExemptCategoryConfig,
+      'isExempt' | 'maxPerRecipientPer15Min' | 'maxPerRecipientPerHour' | 'maxGlobalPerHour' | 'description'
+    >
+  > & { reason: string }
+): Promise<{
+  category: SmsExemptCategoryConfig;
+  audit: SmsExemptionAuditRecord;
+  smsBilling: SmsReportsSummary;
+}> {
+  return requestJson(`/api/monetisation/sms-exemptions/${encodeURIComponent(categoryKey)}`, {
+    method: 'PUT',
+    body: patch,
   });
 }

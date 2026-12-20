@@ -22,3 +22,10 @@ export { GoalRing } from './GoalRing';
 export { PaginationBar, useResponsivePageSize } from './PaginationBar';
 export { TopHero } from './TopHero';
 export { WafulaAvatar } from './WafulaAvatar';
+export {
+  WafulaHeroAnimation,
+  WAFULA_HERO_MEDIA,
+  type WafulaHeroMood,
+  type WafulaHeroMoment,
+  type WafulaHeroAnimationProps,
+} from './WafulaHeroAnimation';

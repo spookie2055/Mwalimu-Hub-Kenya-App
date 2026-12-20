@@ -17,9 +17,9 @@ import {
 
 test('initial approved pricing catalogue matches specification exactly', () => {
   const byKey = new Map(INITIAL_PRICING_CATALOGUE.map((p) => [p.serviceKey, p]));
-  assert.equal(byKey.get('sms_segment')?.customerPriceKes, 1);
+  assert.equal(byKey.get('sms_segment')?.customerPriceKes, 0.8);
   assert.equal(byKey.get('sms_segment')?.providerCostKes, 0.8);
-  assert.equal(byKey.get('sms_segment')?.platformFeeKes, 0.2);
+  assert.equal(byKey.get('sms_segment')?.platformFeeKes, 0);
   assert.equal(byKey.get('scheme_of_work')?.customerPriceKes, 20);
   assert.equal(byKey.get('timetable_generation')?.customerPriceKes, 50);
   assert.equal(byKey.get('lesson_plan')?.customerPriceKes, 10);
@@ -35,10 +35,10 @@ test('initial approved pricing catalogue matches specification exactly', () => {
 
 test('SMS breakdown keeps external provider cost and PLATFORM FEES strictly inside total charge', () => {
   const sms = INITIAL_PRICING_CATALOGUE.find((p) => p.serviceKey === 'sms_segment')!;
-  const breakdown = calculateServiceChargeBreakdown(sms, 1000, 0.8);
-  assert.equal(breakdown.totalDeductedKes, 1000);
-  assert.equal(breakdown.externalProviderCostKes, 800);
-  assert.equal(breakdown.platformFeesKes, 200);
+  const breakdown = calculateServiceChargeBreakdown(sms, 1000, 0.72);
+  assert.equal(breakdown.totalDeductedKes, 800);
+  assert.equal(breakdown.externalProviderCostKes, 720);
+  assert.equal(breakdown.platformFeesKes, 80);
   assert.equal(breakdown.externalProviderCostKes + breakdown.platformFeesKes, breakdown.totalDeductedKes);
 });
 

@@ -10,8 +10,6 @@ import {
   HeartHandshake,
   Home,
   MessageSquare,
-  Mic,
-  MicOff,
   Paperclip,
   Pencil,
   Plus,
@@ -23,8 +21,6 @@ import {
   Square,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -140,8 +136,6 @@ export function WafulaWorkspace() {
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toastMsg, setToastMsg] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WafulaConversationSummary | null>(null);
   const [renameTarget, setRenameTarget] = useState<WafulaConversationSummary | null>(null);
@@ -168,7 +162,6 @@ export function WafulaWorkspace() {
   const abortRef = useRef<AbortController | null>(null);
   const submitLockRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -380,62 +373,6 @@ export function WafulaWorkspace() {
     }
   };
 
-  const toggleVoiceInput = () => {
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void } }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void } }).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      showToast('Voice typing is not supported in this browser.');
-      return;
-    }
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      setMascotState('idle');
-      return;
-    }
-    const rec = new SpeechRec();
-    rec.lang = language === 'sw' ? 'sw-KE' : 'en-KE';
-    rec.interimResults = false;
-    rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? '';
-      if (transcript) setComposer((prev) => (prev ? `${prev} ${transcript}` : transcript));
-    };
-    rec.onend = () => {
-      setIsListening(false);
-      setMascotState('idle');
-    };
-    rec.onerror = () => {
-      setIsListening(false);
-      setMascotState('idle');
-      showToast('Could not hear voice input. Check microphone permissions.');
-    };
-    recognitionRef.current = rec;
-    setIsListening(true);
-    setMascotState('listening');
-    rec.start();
-  };
-
-  const toggleReadAloud = (msg: WafulaChatMessage) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      showToast('Read-aloud is not available in this browser.');
-      return;
-    }
-    if (speakingMsgId === msg.id) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(msg.content.replace(/[*#`]/g, ''));
-    utter.lang = language === 'sw' ? 'sw-KE' : 'en-KE';
-    utter.onend = () => setSpeakingMsgId(null);
-    utter.onerror = () => setSpeakingMsgId(null);
-    setSpeakingMsgId(msg.id);
-    window.speechSynthesis.speak(utter);
-  };
-
   const handleAttachmentSelect = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
@@ -573,7 +510,7 @@ export function WafulaWorkspace() {
         {overview && !overview.providerStatus.configured && (
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
             <ShieldAlert className="h-4 w-4 shrink-0" />
-            No AI API key is configured on the server yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
+            No AI API key is configured on the server yet. Add GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
           </div>
         )}
         {overview?.migrationRequired && (
@@ -738,12 +675,6 @@ export function WafulaWorkspace() {
                   Research grounding:{' '}
                   <span className="text-[var(--mh-navy)] font-bold">
                     {overview?.providerStatus.liveSearchConfigured ? 'Live web + School KB' : 'AI knowledge + School KB'}
-                  </span>
-                </p>
-                <p>
-                  Voice:{' '}
-                  <span className="text-[var(--mh-navy)] font-bold">
-                    {overview?.voice.sttExternalConfigured ? overview.voice.sttProvider : 'Browser speech fallback'}
                   </span>
                 </p>
               </div>
@@ -932,14 +863,6 @@ export function WafulaWorkspace() {
                         >
                           <Bookmark className="h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleReadAloud(msg)}
-                          className="p-1 rounded hover:bg-sky-50"
-                          title={speakingMsgId === msg.id ? 'Stop reading' : 'Read aloud'}
-                        >
-                          {speakingMsgId === msg.id ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                        </button>
                         {isStaff && (
                           <button
                             type="button"
@@ -1015,18 +938,6 @@ export function WafulaWorkspace() {
                   onChange={(e) => void handleAttachmentSelect(e.target.files?.[0])}
                 />
               </label>
-              <button
-                type="button"
-                onClick={toggleVoiceInput}
-                aria-label="Voice input"
-                className={`rounded-xl border p-2.5 ${
-                  isListening
-                    ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
-                    : 'border-[var(--mh-line)] bg-white text-[var(--mh-navy)] hover:bg-sky-50'
-                }`}
-              >
-                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              </button>
               <textarea
                 rows={2}
                 value={composer}

@@ -210,6 +210,13 @@ export function LearnOverviewScreen() {
           onCtaClick={() =>
             navigate(activeLiveClasses.length > 0 ? '/learn/live' : '/learn/assignments')
           }
+          moment={
+            loadingSchool && loadingNotices
+              ? 'loading'
+              : unreadNotices.length > 0
+              ? 'notification'
+              : 'idle'
+          }
         />
 
         <div className="mt-5 px-3 sm:px-5 max-w-6xl mx-auto space-y-5">

@@ -1,7 +1,14 @@
 import 'dotenv/config';
-import { GoogleGenAI, Type } from '@google/genai';
+import {
+  DEFAULT_GEMINI_MODEL,
+  diagnoseGeminiError,
+  extractInteractionText,
+  getSharedGeminiClient,
+  resolveGeminiKey,
+} from './server/geminiClient.ts';
 import { registerWafulaAssistantRoutes } from './server/wafulaAssistant.ts';
 import { registerWafulaPlatformRoutes } from './server/wafulaApi.ts';
+import { describeOpenAiEndpointHosts, getConfiguredProviderSummary } from './server/wafulaProviders.ts';
 import compression from 'compression';
 import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
@@ -17,25 +24,62 @@ import {
   parseDarajaJson,
 } from './server/daraja.ts';
 import {
+  approveSmsProviderForProduction,
   buildFinancialControlCentreSummary,
+  buildSmsBillingReports,
   checkIdempotencyReservation,
+  checkSystemSmsRateLimit,
+  createSmsReservation,
   getActiveSmsProvider,
   getPricingCatalogue,
   getServicePricing,
+  getSmsProviderByKey,
+  listSmsExemptCategories,
   listSmsProvidersSanitized,
   loadMonetisationStore,
+  recordBillableSmsEvent,
   recordCallbackIfNew,
   recordCompletedServiceCharge,
+  recordExemptSystemSmsEvent,
+  recordFailedSmsEvent,
   recordOperatingExpense,
+  recordSmsProviderTransaction,
   recordWalletDepositLiability,
+  resolveTrustedSmsCategory,
+  updateSmsExemptCategory,
+  updateSmsProviderHealth,
+  updateSmsRecordDeliveryStatus,
+  updateSmsReservationStatus,
   upsertPricingConfig,
   upsertSmsProviderConfig,
   withWalletLock,
 } from './server/monetisation.ts';
 import {
+  beepGetBalance,
+  beepTestConnection,
+  detectKenyanNetwork,
+  dispatchSmsViaProvider,
+  estimateSmsSegmentsDetail,
+  generateSmsIdempotencyKey,
+  getBeepAfricaEnvConfig,
+  getTexinConfig,
+  normalizePhoneE164,
+  selectCheapestEligibleProvider,
+  texinCheckStatus,
+  texinCheckTopupStatus,
+  texinGetBalance,
+  texinGetSenderIds,
+  texinInitiateTopup,
+  texinTestConnection,
+  toTexinRecipient,
+} from './server/smsProviders.ts';
+import {
+  SYSTEM_EXEMPT_CATEGORY_KEYS,
   calculateServiceChargeBreakdown,
   resolveProviderTariffKes,
   roundMoney,
+  type SmsSystemExemptCategoryKey,
+  type TexinConnectionTestStep,
 } from './src/lib/monetisation.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1304,7 +1348,13 @@ async function startServer() {
         .sort((a, b) => b.ts - a.ts);
 
       const smsPricing = getServicePricing('sms_segment');
-      const activeSmsProvider = getActiveSmsProvider();
+      const allProviders = listSmsProvidersSanitized();
+      const { selected: routedSmsProvider } = selectCheapestEligibleProvider({
+        providers: allProviders,
+        estimatedSegments: 1,
+        networks: ['safaricom'],
+      });
+      const activeSmsProvider = routedSmsProvider ?? getActiveSmsProvider();
       const effectiveSmsUnitCost = smsPricing
         ? calculateServiceChargeBreakdown(smsPricing, 1, activeSmsProvider.defaultTariffKes).unitPriceKes
         : getSmsUnitCostKes();
@@ -1318,7 +1368,11 @@ async function startServer() {
           ? calculateServiceChargeBreakdown(smsPricing, 1, activeSmsProvider.defaultTariffKes)
           : null,
         currency: 'KES',
+        activeProviderKey: activeSmsProvider.providerKey,
+        activeProviderName: activeSmsProvider.displayName,
         providerName: `${activeSmsProvider.displayName} (Prepaid)`,
+        smsRoutingStrategy: 'cheapest_eligible',
+        texinConfigured: getTexinConfig().configured,
         africasTalkingConfigured: Boolean(
           getAfricasTalkingConfig().username && getAfricasTalkingConfig().apiKey
         ),
@@ -1378,7 +1432,8 @@ async function startServer() {
 
     const phoneSet = new Set<string>();
     for (const item of raw.recipients) {
-      const phone = normalizeServerPhone((item as { phone?: unknown })?.phone);
+      const phone = normalizePhoneE164((item as { phone?: unknown })?.phone) ??
+        normalizeServerPhone((item as { phone?: unknown })?.phone);
       if (phone) phoneSet.add(phone);
     }
     const phones = Array.from(phoneSet);
@@ -1387,10 +1442,20 @@ async function startServer() {
       return;
     }
 
-    const segments = estimateSmsSegmentsServer(message);
+    const segmentDetail = estimateSmsSegmentsDetail(message);
+    const segments = segmentDetail.segments;
+    const targetNetworks = Array.from(new Set(phones.map((p) => detectKenyanNetwork(p))));
+    // Security: NEVER accept client-submitted exemption flags (isExempt, exempt, billingCategory, skipBilling).
+    // All user-initiated /api/sms/send calls are strictly classified as billable by the server.
+    const trustedCategory = resolveTrustedSmsCategory({ origin: 'user_request' });
     const idempotencyKey =
       cleanInput((req.body as { idempotencyKey?: unknown })?.idempotencyKey, 120) ||
-      `sms_${s.schoolId}_${s.userId}_${crypto.createHash('sha256').update(`${phones.join(',')}|${message}`).digest('hex').slice(0, 16)}`;
+      generateSmsIdempotencyKey({
+        schoolId: s.schoolId,
+        userId: s.userId,
+        recipients: phones,
+        message,
+      });
 
     const existingReservation = checkIdempotencyReservation(idempotencyKey);
     if (existingReservation && existingReservation.status === 'settled' && existingReservation.txId) {
@@ -1402,11 +1467,30 @@ async function startServer() {
       });
       return;
     }
+    if (existingReservation && existingReservation.status === 'pending_reconciliation') {
+      res.status(409).json({
+        error: 'A previous attempt for this exact SMS batch is pending reconciliation. Please do not retry automatically to avoid duplicate messages.',
+        txId: existingReservation.txId,
+        acceptanceUncertain: true,
+      });
+      return;
+    }
 
     const smsConfig = getServicePricing('sms_segment');
-    const activeProvider = getActiveSmsProvider();
+    if (smsConfig && !smsConfig.isActive) {
+      res.status(503).json({ error: 'SMS messaging is currently paused by the Platform Admin.' });
+      return;
+    }
+
+    const allProviders = listSmsProvidersSanitized();
     const estimatedTotalSegments = phones.length * segments;
-    const providerUnitTariff = resolveProviderTariffKes(activeProvider, estimatedTotalSegments);
+    const initialSelection = selectCheapestEligibleProvider({
+      providers: allProviders,
+      estimatedSegments: estimatedTotalSegments,
+      networks: targetNetworks,
+    });
+    const primaryProvider = initialSelection.selected ?? getActiveSmsProvider();
+    const providerUnitTariff = resolveProviderTariffKes(primaryProvider, estimatedTotalSegments);
     const reservedBreakdown = smsConfig
       ? calculateServiceChargeBreakdown(smsConfig, estimatedTotalSegments, providerUnitTariff)
       : null;
@@ -1415,10 +1499,7 @@ async function startServer() {
       ? reservedBreakdown.totalDeductedKes
       : roundMoney(estimatedTotalSegments * unitCost);
 
-    if (smsConfig && !smsConfig.isActive) {
-      res.status(503).json({ error: 'SMS messaging is currently paused by the Platform Admin.' });
-      return;
-    }
+    let lastAttemptedProvider = primaryProvider;
 
     try {
       const responsePayload = await withWalletLock(`school:${s.schoolId}`, async () => {
@@ -1433,106 +1514,101 @@ async function startServer() {
           );
         }
 
-        const { username: atUser, apiKey: atKey, senderId: envSenderId } = getAfricasTalkingConfig();
-        if (!atUser || !atKey) {
-          const missingMsg =
-            !atKey && !atUser
-              ? "Africa's Talking prepaid SMS credentials (AT_API_KEY and AT_USERNAME) are not configured on the server yet. Add them in Settings > Secrets."
-              : !atKey
-              ? "Africa's Talking AT_API_KEY is missing on the server. Add it in Settings > Secrets."
-              : "Africa's Talking AT_USERNAME is missing on the server. Set AT_USERNAME to your app username (or 'sandbox' for sandbox keys) in Settings > Secrets.";
-          throw Object.assign(new Error(missingMsg), { httpStatus: 503 });
+        if (!initialSelection.selected) {
+          const reasons = initialSelection.evaluations
+            .filter((e) => e.provider.isActive || e.provider.providerKey === 'texin')
+            .map((e) => `${e.provider.displayName}: ${e.reason}`)
+            .join(' • ');
+          throw Object.assign(
+            new Error(
+              reasons
+                ? `No eligible SMS provider is currently ready (${reasons}).`
+                : 'No SMS provider is currently configured and approved on the server.'
+            ),
+            { httpStatus: 503 }
+          );
         }
 
-        const effectiveSenderId = activeProvider.senderId || envSenderId;
-        const endpoint =
-          atUser === 'sandbox'
-            ? 'https://api.sandbox.africastalking.com/version1/messaging'
-            : 'https://api.africastalking.com/version1/messaging';
-
-        const form = new URLSearchParams();
-        form.set('username', atUser);
-        form.set('to', phones.join(','));
-        form.set('message', message);
-        if (effectiveSenderId) {
-          form.set('from', effectiveSenderId);
-        }
-
-        const atRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            apiKey: atKey,
-          },
-          body: form.toString(),
+        createSmsReservation({
+          idempotencyKey,
+          schoolId: s.schoolId,
+          userId: s.userId,
+          reservedKes: estimatedMaxCost,
+          providerKey: initialSelection.selected.providerKey,
         });
 
-        const atText = await atRes.text();
-        let atJson: {
-          SMSMessageData?: {
-            Message?: string;
-            Recipients?: Array<{ statusCode?: number; status?: string; number?: string }>;
-          };
-        } = {};
-        try {
-          atJson = JSON.parse(atText);
-        } catch {
-          // Non-JSON upstream error
+        const attemptedKeys: string[] = [];
+        let activeProvider = initialSelection.selected;
+        let dispatchResult = null as Awaited<ReturnType<typeof dispatchSmsViaProvider>> | null;
+
+        // Safe failover: ONLY retry another eligible provider if the current provider
+        // definitively rejected BEFORE acceptance (never on timeout_uncertain!).
+        const maxAttempts = Math.min(3, allProviders.length);
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          lastAttemptedProvider = activeProvider;
+          attemptedKeys.push(activeProvider.providerKey);
+          const result = await dispatchSmsViaProvider({
+            provider: activeProvider,
+            recipients: phones,
+            message,
+            senderId: activeProvider.senderId || undefined,
+          });
+          dispatchResult = result;
+
+          recordSmsProviderTransaction({
+            providerKey: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            operation: phones.length > 1 ? 'send_bulk_sms' : 'send_sms',
+            ok: result.ok && !result.simulationMode,
+            providerMessageId: result.messageId,
+            unitsUsed: result.unitsUsed,
+            costKes: result.costKes,
+            balanceAfterKes: result.newBalanceKes,
+            simulationMode: result.simulationMode,
+            acceptanceUncertain: result.acceptanceUncertain,
+            errorClass: result.errorClass ?? undefined,
+            summary: result.message,
+          });
+
+          if (result.newBalanceKes !== null) {
+            updateSmsProviderHealth({
+              providerKey: activeProvider.providerKey,
+              lastBalanceKes: result.newBalanceKes,
+              apiHealth: 'healthy',
+              connectionStatus: 'connected',
+            });
+          }
+
+          if (result.ok || result.simulationMode || result.acceptanceUncertain) {
+            break;
+          }
+
+          const canFailover =
+            result.errorClass === 'rejected_before_accept' ||
+            result.errorClass === 'auth_error' ||
+            result.errorClass === 'insufficient_credit' ||
+            result.errorClass === 'not_configured';
+          if (!canFailover) break;
+
+          const nextSelection = selectCheapestEligibleProvider({
+            providers: allProviders,
+            estimatedSegments: estimatedTotalSegments,
+            networks: targetNetworks,
+            excludeProviderKeys: attemptedKeys,
+            forFailover: true,
+          });
+          if (!nextSelection.selected) break;
+          activeProvider = nextSelection.selected;
         }
 
-        if (!atRes.ok || !atJson.SMSMessageData) {
-          throw Object.assign(
-            new Error(
-              atJson.SMSMessageData?.Message ||
-                atText ||
-                `Africa's Talking gateway rejected the request (${atRes.status}).`
-            ),
-            { httpStatus: 502 }
-          );
+        if (!dispatchResult) {
+          updateSmsReservationStatus({
+            idempotencyKey,
+            status: 'refunded',
+            note: 'No dispatch attempt completed',
+          });
+          throw Object.assign(new Error('Could not dispatch SMS batch.'), { httpStatus: 502 });
         }
-
-        const results = atJson.SMSMessageData.Recipients ?? [];
-        const acceptedCount = results.filter((r) => {
-          const code = Number(r.statusCode);
-          const st = String(r.status || '').toLowerCase();
-          return (
-            code === 100 ||
-            code === 101 ||
-            code === 102 ||
-            st.includes('success') ||
-            st.includes('sent') ||
-            st.includes('queued')
-          );
-        }).length;
-
-        const effectiveSent = acceptedCount > 0 ? acceptedCount : 0;
-        const failedCount = Math.max(0, phones.length - effectiveSent);
-
-        if (effectiveSent === 0) {
-          throw Object.assign(
-            new Error(
-              atJson.SMSMessageData.Message ||
-                'SMS gateway could not deliver to any recipient. Your wallet was not charged.'
-            ),
-            { httpStatus: 502 }
-          );
-        }
-
-        const acceptedSegments = effectiveSent * segments;
-        const finalProviderTariff = resolveProviderTariffKes(activeProvider, acceptedSegments);
-        const finalBreakdown = smsConfig
-          ? calculateServiceChargeBreakdown(smsConfig, acceptedSegments, finalProviderTariff)
-          : {
-              totalDeductedKes: roundMoney(acceptedSegments * unitCost),
-              externalProviderCostKes: roundMoney(acceptedSegments * 0.8),
-              platformFeesKes: roundMoney(Math.max(0, acceptedSegments * (unitCost - 0.8))),
-              taxKes: 0,
-            };
-
-        const chargedKes = finalBreakdown.totalDeductedKes;
-        const refundedReservedKes = roundMoney(Math.max(0, estimatedMaxCost - chargedKes));
-        const newBalance = await adjustWalletBalanceKes(s.schoolId, -chargedKes, s.token, s.anonKey);
 
         const txId = newTxId();
         const audienceDesc =
@@ -1545,6 +1621,155 @@ async function startServer() {
             : 'All (Parents & Teachers)';
         const desc = `Bulk SMS to ${audienceDesc}: "${message.slice(0, 80)}${message.length > 80 ? '…' : ''}"`;
 
+        // CRITICAL: Uncertain acceptance -> do NOT charge wallet again, do NOT auto-retry, mark pending_reconciliation.
+        if (dispatchResult.acceptanceUncertain) {
+          updateSmsReservationStatus({
+            idempotencyKey,
+            status: 'pending_reconciliation',
+            txId,
+            providerMessageId: dispatchResult.messageId,
+            note: dispatchResult.message,
+          });
+          recordFailedSmsEvent({
+            txId,
+            reference: txId,
+            origin: 'user_request',
+            schoolId: s.schoolId,
+            userId: s.userId,
+            recipientSummary: `${phones.length} ${audienceDesc}`,
+            recipientCount: phones.length,
+            providerKey: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            segments: estimatedTotalSegments,
+            providerMessageId: dispatchResult.messageId,
+            acceptanceUncertain: true,
+            failureReason: dispatchResult.message,
+          });
+          return {
+            ok: false,
+            pendingReconciliation: true,
+            acceptanceUncertain: true,
+            sentCount: 0,
+            failedCount: 0,
+            pendingCount: phones.length,
+            segments,
+            totalSegments: estimatedTotalSegments,
+            encoding: segmentDetail.encoding,
+            billingCategory: trustedCategory.category,
+            isExempt: false,
+            chargedKes: 0,
+            refundedReservedKes: 0,
+            balanceKes,
+            providerKey: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            messageId: dispatchResult.messageId,
+            deliveryStatus: 'pending_reconciliation',
+            message: dispatchResult.message,
+            txId,
+            httpStatusOverride: 504,
+          };
+        }
+
+        // CRITICAL: Never interpret simulation_mode as a real delivery or charge customers!
+        if (dispatchResult.simulationMode) {
+          updateSmsProviderHealth({
+            providerKey: activeProvider.providerKey,
+            simulationModeDetected: true,
+          });
+          updateSmsReservationStatus({
+            idempotencyKey,
+            status: 'refunded',
+            txId,
+            providerMessageId: dispatchResult.messageId,
+            note: 'Simulation mode response — customer wallet not charged',
+          });
+          recordBillableSmsEvent({
+            txId,
+            reference: `SIM-${txId}`,
+            schoolId: s.schoolId,
+            userId: s.userId,
+            recipientSummary: `${phones.length} ${audienceDesc} (SIMULATION)`,
+            recipientCount: dispatchResult.acceptedCount || phones.length,
+            failedCount: dispatchResult.failedCount,
+            providerKey: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            segments: estimatedTotalSegments,
+            customerUnitRateKes: 0,
+            providerUnitTariffKes: 0,
+            providerMessageId: dispatchResult.messageId,
+            unitsReportedByProvider: dispatchResult.unitsUsed,
+            actualProviderCostKes: 0,
+            deliveryStatus: 'simulation',
+            simulationMode: true,
+            failureReason: 'Provider returned simulation_mode: true; not billed or counted as real delivery.',
+          });
+          return {
+            ok: false,
+            simulationMode: true,
+            sentCount: 0,
+            failedCount: 0,
+            segments,
+            totalSegments: estimatedTotalSegments,
+            encoding: segmentDetail.encoding,
+            billingCategory: trustedCategory.category,
+            isExempt: false,
+            chargedKes: 0,
+            refundedReservedKes: estimatedMaxCost,
+            balanceKes,
+            providerKey: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            messageId: dispatchResult.messageId,
+            deliveryStatus: 'simulation',
+            message: `${activeProvider.displayName} responded in simulation mode. No real SMS was sent and your wallet was not charged.`,
+            txId,
+            httpStatusOverride: 409,
+          };
+        }
+
+        const effectiveSent = dispatchResult.acceptedCount;
+        const failedCount = Math.max(0, phones.length - effectiveSent);
+        if (effectiveSent === 0) {
+          updateSmsReservationStatus({
+            idempotencyKey,
+            status: 'refunded',
+            txId,
+            note: dispatchResult.message,
+          });
+          throw Object.assign(
+            new Error(
+              dispatchResult.message ||
+                'SMS gateway could not accept any recipient. Your wallet was not charged.'
+            ),
+            { httpStatus: 502 }
+          );
+        }
+
+        const acceptedSegments = effectiveSent * segments;
+        const actualUnits =
+          dispatchResult.unitsUsed !== null && dispatchResult.unitsUsed > 0
+            ? dispatchResult.unitsUsed
+            : acceptedSegments;
+        const finalProviderTariff = resolveProviderTariffKes(activeProvider, actualUnits);
+        const actualProviderCostKes =
+          dispatchResult.costKes !== null && dispatchResult.costKes >= 0
+            ? roundMoney(dispatchResult.costKes)
+            : roundMoney(actualUnits * finalProviderTariff);
+        const effectiveTariffForBreakdown =
+          actualUnits > 0 ? roundMoney(actualProviderCostKes / actualUnits) : finalProviderTariff;
+
+        const finalBreakdown = smsConfig
+          ? calculateServiceChargeBreakdown(smsConfig, actualUnits, effectiveTariffForBreakdown)
+          : {
+              totalDeductedKes: roundMoney(actualUnits * unitCost),
+              externalProviderCostKes: actualProviderCostKes,
+              platformFeesKes: roundMoney(Math.max(0, actualUnits * unitCost - actualProviderCostKes)),
+              taxKes: 0,
+            };
+
+        const chargedKes = Math.min(balanceKes, finalBreakdown.totalDeductedKes);
+        const refundedReservedKes = roundMoney(Math.max(0, estimatedMaxCost - chargedKes));
+        const newBalance = await adjustWalletBalanceKes(s.schoolId, -chargedKes, s.token, s.anonKey);
+
         let invoice = null;
         if (smsConfig) {
           const recorded = recordCompletedServiceCharge({
@@ -1556,13 +1781,46 @@ async function startServer() {
             userId: s.userId,
             customerName: s.name,
             serviceKey: 'sms_segment',
-            quantity: acceptedSegments,
+            quantity: actualUnits,
             description: desc,
             paymentMethod: 'School Wallet',
-            providerTariffOverrideKes: finalProviderTariff,
+            providerKey: activeProvider.providerKey,
+            providerTariffOverrideKes: effectiveTariffForBreakdown,
+            refundedKes: refundedReservedKes,
           });
           invoice = recorded.invoice;
+        } else {
+          updateSmsReservationStatus({
+            idempotencyKey,
+            status: 'settled',
+            txId,
+            providerMessageId: dispatchResult.messageId,
+          });
         }
+
+        const billingRecord = recordBillableSmsEvent({
+          txId,
+          reference: invoice?.invoiceNumber || txId,
+          schoolId: s.schoolId,
+          userId: s.userId,
+          recipientSummary: `${effectiveSent} ${audienceDesc}`,
+          recipientCount: effectiveSent,
+          failedCount,
+          providerKey: activeProvider.providerKey,
+          providerName: activeProvider.displayName,
+          segments: actualUnits,
+          customerUnitRateKes: unitCost,
+          providerUnitTariffKes: effectiveTariffForBreakdown,
+          refundedKes: refundedReservedKes,
+          providerMessageId: dispatchResult.messageId,
+          unitsReportedByProvider: dispatchResult.unitsUsed,
+          actualProviderCostKes,
+          deliveryStatus: dispatchResult.deliveryStatus,
+          simulationMode: false,
+          ...(failedCount > 0
+            ? { failureReason: `${failedCount} recipient(s) not accepted by ${activeProvider.displayName}` }
+            : {}),
+        });
 
         await upsertSchoolDoc(
           s.schoolId,
@@ -1573,16 +1831,22 @@ async function startServer() {
             schoolId: s.schoolId,
             type: 'sms',
             channel: activeProvider.providerKey,
+            providerName: activeProvider.displayName,
+            providerMessageId: dispatchResult.messageId,
+            deliveryStatus: dispatchResult.deliveryStatus,
+            unitsReportedByProvider: dispatchResult.unitsUsed,
+            billingCategory: trustedCategory.category,
+            isExempt: false,
             status: 'completed',
             amountKes: chargedKes,
-            externalProviderCostKes: finalBreakdown.externalProviderCostKes,
-            platformFeesKes: finalBreakdown.platformFeesKes,
+            externalProviderCostKes: actualProviderCostKes,
+            platformFeesKes: billingRecord.grossPlatformRevenueKes,
             refundedReservedKes,
             invoiceNumber: invoice?.invoiceNumber,
             recipientCount: effectiveSent,
             failedCount,
             segments,
-            totalSegments: acceptedSegments,
+            totalSegments: actualUnits,
             audience,
             description: desc,
             byId: s.userId,
@@ -1594,25 +1858,240 @@ async function startServer() {
         );
 
         return {
+          ok: true,
           sentCount: effectiveSent,
           failedCount,
           segments,
-          totalSegments: acceptedSegments,
+          totalSegments: actualUnits,
+          encoding: segmentDetail.encoding,
+          billingCategory: trustedCategory.category,
+          isExempt: false,
           chargedKes,
-          externalProviderCostKes: finalBreakdown.externalProviderCostKes,
-          platformFeesKes: finalBreakdown.platformFeesKes,
+          externalProviderCostKes: actualProviderCostKes,
+          platformFeesKes: billingRecord.grossPlatformRevenueKes,
+          grossPlatformRevenueKes: billingRecord.grossPlatformRevenueKes,
           refundedReservedKes,
           balanceKes: newBalance,
+          providerKey: activeProvider.providerKey,
+          providerName: activeProvider.displayName,
+          messageId: dispatchResult.messageId,
+          deliveryStatus: dispatchResult.deliveryStatus,
+          simulationMode: false,
+          acceptanceUncertain: false,
           txId,
           invoice,
         };
       });
 
+      const statusOverride = (responsePayload as { httpStatusOverride?: number }).httpStatusOverride;
+      if (statusOverride) {
+        const cleanBody = { ...responsePayload } as Record<string, unknown>;
+        delete cleanBody.httpStatusOverride;
+        res.status(statusOverride).json(cleanBody);
+        return;
+      }
       res.json(responsePayload);
     } catch (err) {
       const httpStatus = (err as { httpStatus?: number })?.httpStatus ?? 502;
       const msg = err instanceof Error ? err.message : 'Could not dispatch bulk SMS.';
+      if (httpStatus === 502 || httpStatus === 503) {
+        const failTxId = newTxId();
+        recordFailedSmsEvent({
+          txId: failTxId,
+          reference: failTxId,
+          origin: 'user_request',
+          schoolId: s.schoolId,
+          userId: s.userId,
+          recipientSummary: `${phones.length} recipient(s)`,
+          recipientCount: phones.length,
+          providerKey: lastAttemptedProvider.providerKey,
+          providerName: lastAttemptedProvider.displayName,
+          segments: estimatedTotalSegments,
+          failureReason: msg,
+        });
+      }
       res.status(httpStatus).json({ error: msg });
+    }
+  });
+
+  // Trusted Platform Admin endpoint for platform-funded exempt system SMS categories.
+  // Never trusts client `isExempt` flags; category exemption is strictly determined server-side.
+  app.post('/api/sms/system/send', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only authorised Platform Administrators can dispatch system SMS.' });
+      return;
+    }
+
+    const raw = (req.body ?? {}) as {
+      categoryKey?: unknown;
+      recipient?: unknown;
+      message?: unknown;
+      reference?: unknown;
+    };
+    const categoryKey = cleanInput(raw.categoryKey, 64).toLowerCase();
+    const recipient = normalizePhoneE164(raw.recipient) ?? normalizeServerPhone(raw.recipient);
+    const message = cleanInput(raw.message, 480);
+
+    if (!SYSTEM_EXEMPT_CATEGORY_KEYS.has(categoryKey)) {
+      res.status(400).json({ error: 'Select a valid system SMS category.' });
+      return;
+    }
+    if (!recipient) {
+      res.status(400).json({ error: 'Enter a valid recipient phone number.' });
+      return;
+    }
+    if (!message) {
+      res.status(400).json({ error: 'Enter a message to send.' });
+      return;
+    }
+
+    const trusted = resolveTrustedSmsCategory({
+      origin: 'admin_internal',
+      requestedCategory: categoryKey,
+    });
+    if (!trusted.isExempt) {
+      res.status(403).json({
+        error: `Category "${trusted.categoryLabel}" is not currently marked exempt. Re-enable exemption in SMS Billing settings or send as billable SMS.`,
+      });
+      return;
+    }
+
+    const sysKey = trusted.category as SmsSystemExemptCategoryKey;
+    const rateCheck = checkSystemSmsRateLimit({ categoryKey: sysKey, recipient });
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: rateCheck.reason || 'Rate limit exceeded for system SMS.',
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const segments = estimateSmsSegmentsDetail(message).segments;
+    const selection = selectCheapestEligibleProvider({
+      providers: listSmsProvidersSanitized(),
+      estimatedSegments: segments,
+      networks: [detectKenyanNetwork(recipient)],
+    });
+    const activeProvider = selection.selected;
+    if (!activeProvider) {
+      res.status(503).json({
+        error: 'No approved SMS provider with valid server credentials is currently available.',
+      });
+      return;
+    }
+
+    const providerTariff = resolveProviderTariffKes(activeProvider, segments);
+    const txId = newTxId();
+    const reference = cleanInput(raw.reference, 80) || `SYS-${txId}`;
+
+    try {
+      const dispatch = await dispatchSmsViaProvider({
+        provider: activeProvider,
+        recipients: [recipient],
+        message,
+        senderId: activeProvider.senderId || undefined,
+      });
+
+      recordSmsProviderTransaction({
+        providerKey: activeProvider.providerKey,
+        providerName: activeProvider.displayName,
+        operation: 'send_sms',
+        txId,
+        ok: dispatch.ok && !dispatch.simulationMode,
+        providerMessageId: dispatch.messageId,
+        unitsUsed: dispatch.unitsUsed,
+        costKes: dispatch.costKes,
+        balanceAfterKes: dispatch.newBalanceKes,
+        simulationMode: dispatch.simulationMode,
+        acceptanceUncertain: dispatch.acceptanceUncertain,
+        errorClass: dispatch.errorClass ?? undefined,
+        summary: `System ${sysKey}: ${dispatch.message}`,
+      });
+
+      const actualUnits = dispatch.unitsUsed && dispatch.unitsUsed > 0 ? dispatch.unitsUsed : segments;
+      const actualCost = dispatch.costKes !== null ? dispatch.costKes : roundMoney(actualUnits * providerTariff);
+      const status: 'sent' | 'failed' | 'pending_reconciliation' | 'simulation' = dispatch.simulationMode
+        ? 'simulation'
+        : dispatch.acceptanceUncertain
+        ? 'pending_reconciliation'
+        : dispatch.ok
+        ? 'sent'
+        : 'failed';
+
+      const recorded = recordExemptSystemSmsEvent({
+        txId,
+        reference,
+        category: sysKey,
+        recipient,
+        providerKey: activeProvider.providerKey,
+        providerName: activeProvider.displayName,
+        segments: actualUnits,
+        providerUnitTariffKes: actualUnits > 0 ? roundMoney(actualCost / actualUnits) : providerTariff,
+        actualProviderCostKes: dispatch.simulationMode ? 0 : actualCost,
+        providerMessageId: dispatch.messageId,
+        deliveryStatus: dispatch.deliveryStatus,
+        simulationMode: dispatch.simulationMode,
+        status,
+        ...(!dispatch.ok ? { failureReason: dispatch.message } : {}),
+      });
+
+      if (dispatch.acceptanceUncertain) {
+        res.status(504).json({
+          ok: false,
+          acceptanceUncertain: true,
+          txId,
+          reference,
+          error: dispatch.message,
+          ledgerRecord: recorded.ledgerRecord,
+        });
+        return;
+      }
+
+      if (!dispatch.ok && !dispatch.simulationMode) {
+        res.status(502).json({
+          ok: false,
+          error: dispatch.message || 'SMS gateway rejected the system message.',
+          ledgerRecord: recorded.ledgerRecord,
+        });
+        return;
+      }
+
+      res.json({
+        ok: dispatch.ok && !dispatch.simulationMode,
+        txId,
+        reference,
+        category: trusted.category,
+        isExempt: true,
+        simulationMode: dispatch.simulationMode,
+        providerKey: activeProvider.providerKey,
+        providerName: activeProvider.displayName,
+        messageId: dispatch.messageId,
+        deliveryStatus: dispatch.deliveryStatus,
+        customerChargedKes: 0,
+        platformFeeKes: 0,
+        providerCostKes: recorded.ledgerRecord.providerCostKes,
+        ledgerRecord: recorded.ledgerRecord,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to dispatch system SMS.';
+      recordExemptSystemSmsEvent({
+        txId,
+        reference,
+        category: sysKey,
+        recipient,
+        providerKey: activeProvider.providerKey,
+        providerName: activeProvider.displayName,
+        segments,
+        providerUnitTariffKes: providerTariff,
+        status: 'failed',
+        failureReason: msg,
+      });
+      res.status(502).json({ error: msg });
     }
   });
 
@@ -2559,7 +3038,16 @@ async function startServer() {
       res.status(403).json({ error: 'Only the Platform Admin can view SMS provider configuration.' });
       return;
     }
-    res.json({ providers: listSmsProvidersSanitized() });
+    const atCfg = getAfricasTalkingConfig();
+    res.json({
+      routingStrategy: 'cheapest_eligible',
+      providers: listSmsProvidersSanitized(),
+      secretStatus: {
+        texinConfigured: getTexinConfig().configured,
+        africasTalkingConfigured: Boolean(atCfg.username && atCfg.apiKey),
+        beepConfigured: getBeepAfricaEnvConfig().configured,
+      },
+    });
   });
 
   app.put('/api/monetisation/providers/:providerKey', async (req: Request, res: Response) => {
@@ -2584,6 +3072,835 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Could not update provider.' });
     }
+  });
+
+  // Texin BulkSMS admin testing sequence: check secret -> test_connection -> get_balance -> get_sender_ids
+  app.post('/api/monetisation/providers/texin/test-connection', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can run SMS provider diagnostics.' });
+      return;
+    }
+
+    const steps: TexinConnectionTestStep[] = [];
+    const checkedAt = new Date().toISOString();
+    const cfg = getTexinConfig();
+
+    steps.push({
+      step: 'secret_check',
+      label: 'Server Secret Check',
+      ok: cfg.configured,
+      message: cfg.configured
+        ? 'TEXIN_API_KEY is configured in server environment.'
+        : 'TEXIN_API_KEY is missing. Add your rotated key in AI Studio → Settings → Secrets.',
+    });
+
+    if (!cfg.configured) {
+      updateSmsProviderHealth({
+        providerKey: 'texin',
+        apiHealth: 'unknown',
+        connectionStatus: 'missing_secret',
+        lastTestOk: false,
+        lastError: 'TEXIN_API_KEY is not configured in server secrets.',
+      });
+      recordSmsProviderTransaction({
+        providerKey: 'texin',
+        providerName: 'Texin',
+        operation: 'test_connection',
+        ok: false,
+        simulationMode: false,
+        acceptanceUncertain: false,
+        errorClass: 'not_configured',
+        summary: 'Connection sequence skipped: TEXIN_API_KEY is not configured.',
+        actorName: auth.user.name || 'Platform Admin',
+      });
+      res.json({
+        ok: false,
+        configured: false,
+        balanceKes: null,
+        currency: 'KES',
+        senderIds: [],
+        defaultSenderId: null,
+        simulationModeDetected: false,
+        steps,
+        testedAt: checkedAt,
+        provider: getSmsProviderByKey('texin'),
+      });
+      return;
+    }
+
+    const conn = await texinTestConnection();
+    steps.push({
+      step: 'test_connection',
+      label: 'API Connectivity (GET /api/test_connection)',
+      ok: conn.ok,
+      httpStatus: conn.httpStatus,
+      message: conn.message,
+    });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'test_connection',
+      ok: conn.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      errorClass: conn.errorClass ?? undefined,
+      summary: conn.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const bal = await texinGetBalance();
+    steps.push({
+      step: 'get_balance',
+      label: 'Account Balance (POST /api/get_balance)',
+      ok: bal.ok,
+      httpStatus: bal.httpStatus,
+      message: bal.ok && bal.balanceKes !== null
+        ? `Available Texin balance: ${bal.currency} ${bal.balanceKes.toFixed(2)}`
+        : bal.message,
+    });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'get_balance',
+      ok: bal.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      balanceAfterKes: bal.balanceKes,
+      errorClass: bal.errorClass ?? undefined,
+      summary: bal.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const senders = await texinGetSenderIds();
+    steps.push({
+      step: 'get_sender_ids',
+      label: 'Sender IDs (POST /api/get_sender_ids)',
+      ok: senders.ok,
+      httpStatus: senders.httpStatus,
+      message: senders.ok
+        ? senders.senderIds.length > 0
+          ? `Approved sender ID(s): ${senders.senderIds.join(', ')}`
+          : senders.message
+        : senders.message,
+    });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'get_sender_ids',
+      ok: senders.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      errorClass: senders.errorClass ?? undefined,
+      summary: senders.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const allOk = conn.ok && bal.ok && senders.ok;
+    const isAuthError = bal.errorClass === 'auth_error' || senders.errorClass === 'auth_error' || conn.errorClass === 'auth_error';
+    const firstFailure = steps.find((s) => !s.ok)?.message ?? null;
+
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'texin',
+      apiHealth: allOk ? 'healthy' : isAuthError ? 'auth_error' : conn.ok ? 'degraded' : 'down',
+      connectionStatus: allOk ? 'connected' : 'error',
+      ...(bal.balanceKes !== null ? { lastBalanceKes: bal.balanceKes } : {}),
+      lastTestOk: allOk,
+      lastError: allOk ? null : firstFailure,
+      ...(senders.senderIds.length > 0 ? { availableSenderIds: senders.senderIds } : {}),
+      ...(senders.defaultSenderId ? { senderId: senders.defaultSenderId } : {}),
+    });
+
+    res.json({
+      ok: allOk,
+      configured: true,
+      balanceKes: bal.balanceKes,
+      currency: bal.currency || 'KES',
+      senderIds: senders.senderIds,
+      defaultSenderId: senders.defaultSenderId ?? null,
+      simulationModeDetected: Boolean(updatedProvider?.simulationModeDetected),
+      steps,
+      testedAt: checkedAt,
+      provider: updatedProvider,
+    });
+  });
+
+  app.post('/api/monetisation/providers/texin/balance', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can refresh provider balance.' });
+      return;
+    }
+
+    const bal = await texinGetBalance();
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'get_balance',
+      ok: bal.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      balanceAfterKes: bal.balanceKes,
+      errorClass: bal.errorClass ?? undefined,
+      summary: bal.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'texin',
+      ...(bal.balanceKes !== null ? { lastBalanceKes: bal.balanceKes } : {}),
+      apiHealth: bal.ok ? 'healthy' : bal.errorClass === 'auth_error' ? 'auth_error' : 'degraded',
+      connectionStatus:
+        bal.errorClass === 'not_configured'
+          ? 'missing_secret'
+          : bal.ok
+          ? 'connected'
+          : 'error',
+      lastError: bal.ok ? null : bal.message,
+    });
+
+    res.status(bal.ok ? 200 : bal.errorClass === 'not_configured' ? 503 : 502).json({
+      ...bal,
+      provider: updatedProvider,
+    });
+  });
+
+  // Controlled single live SMS test — requires explicit admin confirmation.
+  // Recorded under exempt `system_verification` in platform-funded systemSmsLedger (KSh 0 customer deduction).
+  app.post('/api/monetisation/providers/texin/live-test', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can run a live SMS test.' });
+      return;
+    }
+
+    const raw = (req.body ?? {}) as {
+      confirmed?: unknown;
+      recipient?: unknown;
+      message?: unknown;
+      senderId?: unknown;
+    };
+    if (raw.confirmed !== true) {
+      res.status(400).json({
+        error: 'Explicit administrator confirmation is required before sending a live test SMS.',
+      });
+      return;
+    }
+    const recipient = toTexinRecipient(raw.recipient);
+    if (!recipient) {
+      res.status(400).json({
+        error: 'Enter a valid Kenyan test phone number (e.g. 0712345678 or 254712345678).',
+      });
+      return;
+    }
+    const cfg = getTexinConfig();
+    if (!cfg.configured) {
+      res.status(503).json({
+        error: 'TEXIN_API_KEY is not configured in server secrets. Add it in AI Studio → Settings → Secrets first.',
+      });
+      return;
+    }
+
+    const message =
+      cleanInput(raw.message, 160) ||
+      `Mwalimu Hub Texin verification test (${new Date().toISOString().slice(11, 16)} UTC).`;
+    const texinProvider = getSmsProviderByKey('texin');
+    const senderId = cleanInput(raw.senderId, 20) || texinProvider?.senderId || cfg.senderId || 'Texin';
+
+    const rateCheck = checkSystemSmsRateLimit({ categoryKey: 'system_verification', recipient });
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: rateCheck.reason || 'Test SMS rate limit exceeded. Wait before retrying.',
+      });
+      return;
+    }
+
+    const dispatch = await dispatchSmsViaProvider({
+      provider: texinProvider ?? {
+        providerKey: 'texin',
+        displayName: 'Texin',
+        isActive: false,
+        defaultTariffKes: 0.29,
+        networkRates: { safaricom: 0.29, airtel: 0.29, telkom: 0.29, other: 0.29 },
+        supportsBalanceApi: true,
+        senderId,
+        secretEnvPrefix: 'TEXIN_',
+        volumeTiers: [],
+        updatedAt: new Date().toISOString(),
+        updatedByName: 'System',
+      },
+      recipients: [recipient],
+      message,
+      senderId,
+    });
+
+    const txId = newTxId();
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'live_test',
+      txId,
+      ok: dispatch.ok && !dispatch.simulationMode,
+      providerMessageId: dispatch.messageId,
+      unitsUsed: dispatch.unitsUsed,
+      costKes: dispatch.costKes,
+      balanceAfterKes: dispatch.newBalanceKes,
+      simulationMode: dispatch.simulationMode,
+      acceptanceUncertain: dispatch.acceptanceUncertain,
+      errorClass: dispatch.errorClass ?? undefined,
+      summary: `Controlled live test: ${dispatch.message}`,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const estSegments = estimateSmsSegmentsDetail(message).segments;
+    const actualUnits = dispatch.unitsUsed && dispatch.unitsUsed > 0 ? dispatch.unitsUsed : estSegments;
+    const actualCost = dispatch.costKes !== null ? dispatch.costKes : roundMoney(actualUnits * (texinProvider?.defaultTariffKes ?? 0.29));
+
+    recordExemptSystemSmsEvent({
+      txId,
+      reference: `TEXIN-TEST-${txId}`,
+      category: 'system_verification',
+      recipient,
+      providerKey: 'texin',
+      providerName: 'Texin',
+      segments: actualUnits,
+      providerUnitTariffKes: actualUnits > 0 ? roundMoney(actualCost / actualUnits) : 0.29,
+      actualProviderCostKes: dispatch.simulationMode ? 0 : actualCost,
+      providerMessageId: dispatch.messageId,
+      deliveryStatus: dispatch.deliveryStatus,
+      simulationMode: dispatch.simulationMode,
+      status: dispatch.simulationMode
+        ? 'simulation'
+        : dispatch.acceptanceUncertain
+        ? 'pending_reconciliation'
+        : dispatch.ok
+        ? 'sent'
+        : 'failed',
+      ...(!dispatch.ok ? { failureReason: dispatch.message } : {}),
+    });
+
+    // CRITICAL: NEVER mark liveTestPassed when simulation_mode is true or acceptance is uncertain!
+    const realLivePass = dispatch.ok && !dispatch.simulationMode && !dispatch.acceptanceUncertain;
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'texin',
+      ...(dispatch.newBalanceKes !== null ? { lastBalanceKes: dispatch.newBalanceKes } : {}),
+      ...(realLivePass ? { liveTestPassed: true, liveTestMessageId: dispatch.messageId } : {}),
+      simulationModeDetected: dispatch.simulationMode,
+      apiHealth: realLivePass ? 'healthy' : 'degraded',
+      connectionStatus: 'connected',
+      lastError: realLivePass ? null : dispatch.message,
+    });
+
+    let deliveryCheck = null;
+    if (dispatch.messageId && realLivePass) {
+      deliveryCheck = await texinCheckStatus({ messageId: dispatch.messageId });
+      recordSmsProviderTransaction({
+        providerKey: 'texin',
+        providerName: 'Texin',
+        operation: 'check_status',
+        txId,
+        ok: deliveryCheck.ok,
+        providerMessageId: dispatch.messageId,
+        unitsUsed: deliveryCheck.unitsUsed,
+        costKes: deliveryCheck.costKes,
+        simulationMode: deliveryCheck.simulationMode,
+        acceptanceUncertain: false,
+        errorClass: deliveryCheck.errorClass ?? undefined,
+        summary: `Post-test check: ${deliveryCheck.providerStatusText}`,
+        actorName: auth.user.name || 'Platform Admin',
+      });
+      if (deliveryCheck.ok) {
+        updateSmsRecordDeliveryStatus({
+          providerKey: 'texin',
+          providerMessageId: dispatch.messageId,
+          deliveryStatus: deliveryCheck.status === 'unknown' ? 'submitted' : deliveryCheck.status,
+          unitsUsed: deliveryCheck.unitsUsed,
+          costKes: deliveryCheck.costKes,
+          simulationMode: deliveryCheck.simulationMode,
+        });
+      }
+    }
+
+    const recipientMasked = `${recipient.slice(0, 6)}****${recipient.slice(-2)}`;
+
+    res.status(realLivePass ? 200 : dispatch.simulationMode ? 200 : dispatch.acceptanceUncertain ? 504 : 502).json({
+      ok: realLivePass,
+      simulationMode: dispatch.simulationMode,
+      liveTestPassed: realLivePass,
+      recipientMasked,
+      messageId: dispatch.messageId,
+      unitsUsed: dispatch.unitsUsed,
+      providerCostKes: dispatch.costKes,
+      newBalanceKes: dispatch.newBalanceKes,
+      deliveryStatus: deliveryCheck?.status && deliveryCheck.status !== 'unknown'
+        ? deliveryCheck.status
+        : dispatch.deliveryStatus,
+      billingTreatment: 'Exempt system verification (platform-funded ledger; KSh 0.00 customer deduction)',
+      customerChargedKes: 0,
+      message: dispatch.simulationMode
+        ? 'Texin responded in SIMULATION MODE. This does NOT count as a real SMS delivery or live test pass.'
+        : dispatch.message,
+      provider: updatedProvider,
+      providerKey: 'texin',
+      acceptanceUncertain: dispatch.acceptanceUncertain,
+      txId,
+    });
+  });
+
+  app.post('/api/monetisation/providers/:providerKey/check-status', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can check provider delivery status.' });
+      return;
+    }
+
+    const providerKey = cleanInput(req.params.providerKey, 48).toLowerCase();
+    const messageId = cleanInput((req.body as { messageId?: unknown })?.messageId, 120);
+    if (!messageId) {
+      res.status(400).json({ error: 'Provide a valid provider message ID.' });
+      return;
+    }
+
+    if (providerKey !== 'texin') {
+      res.status(400).json({ error: `Delivery status lookup is not yet supported for "${providerKey}".` });
+      return;
+    }
+
+    const result = await texinCheckStatus({ messageId });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'check_status',
+      ok: result.ok,
+      providerMessageId: messageId,
+      unitsUsed: result.unitsUsed,
+      costKes: result.costKes,
+      simulationMode: result.simulationMode,
+      acceptanceUncertain: false,
+      errorClass: result.errorClass ?? undefined,
+      summary: result.providerStatusText,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    if (result.ok && result.status !== 'unknown') {
+      updateSmsRecordDeliveryStatus({
+        providerKey: 'texin',
+        providerMessageId: messageId,
+        deliveryStatus: result.status,
+        unitsUsed: result.unitsUsed,
+        costKes: result.costKes,
+        simulationMode: result.simulationMode,
+      });
+    }
+
+    res.status(result.ok ? 200 : 502).json(result);
+  });
+
+  app.post('/api/monetisation/providers/:providerKey/approve-production', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can approve providers for production.' });
+      return;
+    }
+
+    try {
+      const providerKey = cleanInput(req.params.providerKey, 48);
+      const enableImmediately = (req.body as { enableImmediately?: unknown })?.enableImmediately !== false;
+      const approved = approveSmsProviderForProduction({
+        providerKey,
+        actorName: auth.user.name || 'Platform Admin',
+        enableImmediately,
+      });
+      res.json({ provider: approved, providers: listSmsProvidersSanitized() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not approve provider.' });
+    }
+  });
+
+  app.post('/api/monetisation/providers/texin/topup', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can top up the Texin provider account.' });
+      return;
+    }
+
+    const raw = (req.body ?? {}) as { phone?: unknown; amountKes?: unknown; confirmed?: unknown };
+    if (raw.confirmed !== true) {
+      res.status(400).json({ error: 'Confirm the Texin account top-up amount and phone number first.' });
+      return;
+    }
+    const result = await texinInitiateTopup({
+      phone: String(raw.phone ?? ''),
+      amountKes: Number(raw.amountKes),
+    });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'topup',
+      ok: result.ok,
+      costKes: result.amountKes,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      errorClass: result.errorClass ?? undefined,
+      summary: result.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+    res.status(result.ok ? 200 : result.httpStatus || 502).json(result);
+  });
+
+  app.post('/api/monetisation/providers/texin/topup-status', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can check Texin top-up status.' });
+      return;
+    }
+
+    const reference = cleanInput((req.body as { reference?: unknown })?.reference, 120);
+    if (!reference) {
+      res.status(400).json({ error: 'Provide a valid Texin top-up reference.' });
+      return;
+    }
+    const result = await texinCheckTopupStatus({ reference });
+    recordSmsProviderTransaction({
+      providerKey: 'texin',
+      providerName: 'Texin',
+      operation: 'check_topup_status',
+      ok: result.ok,
+      costKes: result.amountKes,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      errorClass: result.errorClass ?? undefined,
+      summary: result.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+    res.status(result.ok ? 200 : result.httpStatus || 502).json(result);
+  });
+
+  // Beep Africa SMS API v1 diagnostics, balance refresh, and controlled single live SMS test
+  app.post('/api/monetisation/providers/beep_africa/test-connection', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can run SMS provider diagnostics.' });
+      return;
+    }
+
+    const steps: TexinConnectionTestStep[] = [];
+    const checkedAt = new Date().toISOString();
+    const cfg = getBeepAfricaEnvConfig();
+
+    steps.push({
+      step: 'secret_check',
+      label: 'Server Secret Check',
+      ok: cfg.configured,
+      message: cfg.configured
+        ? 'BEEP_API_KEY is configured in server environment.'
+        : 'BEEP_API_KEY is missing. Add your Beep Africa API key in AI Studio → Settings → Secrets.',
+    });
+
+    if (!cfg.configured) {
+      updateSmsProviderHealth({
+        providerKey: 'beep_africa',
+        apiHealth: 'unknown',
+        connectionStatus: 'missing_secret',
+        lastTestOk: false,
+        lastError: 'BEEP_API_KEY is not configured in server secrets.',
+      });
+      recordSmsProviderTransaction({
+        providerKey: 'beep_africa',
+        providerName: 'Beep Africa',
+        operation: 'test_connection',
+        ok: false,
+        simulationMode: false,
+        acceptanceUncertain: false,
+        errorClass: 'not_configured',
+        summary: 'Beep Africa connection check skipped: BEEP_API_KEY is not configured.',
+        actorName: auth.user.name || 'Platform Admin',
+      });
+      res.json({
+        ok: false,
+        configured: false,
+        balanceKes: null,
+        currency: 'KES',
+        senderIds: cfg.senderId ? [cfg.senderId] : [],
+        defaultSenderId: cfg.senderId || null,
+        simulationModeDetected: false,
+        steps,
+        testedAt: checkedAt,
+        provider: getSmsProviderByKey('beep_africa'),
+      });
+      return;
+    }
+
+    const conn = await beepTestConnection();
+    steps.push({
+      step: 'account_readstatus',
+      label: 'Account Status & Balance (POST /SMSApi/account/readstatus)',
+      ok: conn.ok,
+      httpStatus: conn.httpStatus,
+      message: conn.message,
+    });
+    recordSmsProviderTransaction({
+      providerKey: 'beep_africa',
+      providerName: 'Beep Africa',
+      operation: 'test_connection',
+      ok: conn.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      balanceAfterKes: conn.balanceKes,
+      errorClass: conn.errorClass ?? undefined,
+      summary: conn.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const isAuthError = conn.errorClass === 'auth_error';
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'beep_africa',
+      apiHealth: conn.ok ? 'healthy' : isAuthError ? 'auth_error' : 'degraded',
+      connectionStatus: conn.ok ? 'connected' : 'error',
+      ...(conn.balanceKes !== null ? { lastBalanceKes: conn.balanceKes } : {}),
+      lastTestOk: conn.ok,
+      lastError: conn.ok ? null : conn.message,
+      ...(cfg.senderId ? { senderId: cfg.senderId, availableSenderIds: [cfg.senderId] } : {}),
+    });
+
+    res.json({
+      ok: conn.ok,
+      configured: true,
+      balanceKes: conn.balanceKes,
+      currency: conn.currency || 'KES',
+      senderIds: cfg.senderId ? [cfg.senderId] : [],
+      defaultSenderId: cfg.senderId || null,
+      simulationModeDetected: false,
+      steps,
+      testedAt: checkedAt,
+      provider: updatedProvider,
+    });
+  });
+
+  app.post('/api/monetisation/providers/beep_africa/balance', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can refresh provider balance.' });
+      return;
+    }
+
+    const bal = await beepGetBalance();
+    recordSmsProviderTransaction({
+      providerKey: 'beep_africa',
+      providerName: 'Beep Africa',
+      operation: 'get_balance',
+      ok: bal.ok,
+      simulationMode: false,
+      acceptanceUncertain: false,
+      balanceAfterKes: bal.balanceKes,
+      errorClass: bal.errorClass ?? undefined,
+      summary: bal.message,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'beep_africa',
+      ...(bal.balanceKes !== null ? { lastBalanceKes: bal.balanceKes } : {}),
+      apiHealth: bal.ok ? 'healthy' : bal.errorClass === 'auth_error' ? 'auth_error' : 'degraded',
+      connectionStatus:
+        bal.errorClass === 'not_configured'
+          ? 'missing_secret'
+          : bal.ok
+          ? 'connected'
+          : 'error',
+      lastError: bal.ok ? null : bal.message,
+    });
+
+    res.status(bal.ok ? 200 : bal.errorClass === 'not_configured' ? 503 : 502).json({
+      ...bal,
+      provider: updatedProvider,
+    });
+  });
+
+  app.post('/api/monetisation/providers/beep_africa/live-test', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can run a live SMS test.' });
+      return;
+    }
+
+    const raw = (req.body ?? {}) as {
+      confirmed?: unknown;
+      recipient?: unknown;
+      message?: unknown;
+      senderId?: unknown;
+    };
+    if (raw.confirmed !== true) {
+      res.status(400).json({
+        error: 'Explicit administrator confirmation is required before sending a live test SMS.',
+      });
+      return;
+    }
+    const recipient = toTexinRecipient(raw.recipient);
+    if (!recipient) {
+      res.status(400).json({
+        error: 'Enter a valid Kenyan test phone number (e.g. 0712345678 or 254712345678).',
+      });
+      return;
+    }
+    const cfg = getBeepAfricaEnvConfig();
+    if (!cfg.configured) {
+      res.status(503).json({
+        error: 'BEEP_API_KEY is not configured in server secrets. Add it in AI Studio → Settings → Secrets first.',
+      });
+      return;
+    }
+
+    const message =
+      cleanInput(raw.message, 160) ||
+      `Mwalimu Hub Beep Africa verification test (${new Date().toISOString().slice(11, 16)} UTC).`;
+    const beepProvider = getSmsProviderByKey('beep_africa');
+    const senderId = cleanInput(raw.senderId, 20) || beepProvider?.senderId || cfg.senderId || '';
+
+    const rateCheck = checkSystemSmsRateLimit({ categoryKey: 'system_verification', recipient });
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: rateCheck.reason || 'Test SMS rate limit exceeded. Wait before retrying.',
+      });
+      return;
+    }
+
+    const dispatch = await dispatchSmsViaProvider({
+      provider: beepProvider ?? {
+        providerKey: 'beep_africa',
+        displayName: 'Beep Africa',
+        isActive: false,
+        defaultTariffKes: 0.35,
+        networkRates: { safaricom: 0.35, airtel: 0.35, telkom: 0.35, other: 0.35 },
+        supportsBalanceApi: true,
+        senderId,
+        secretEnvPrefix: 'BEEP_',
+        volumeTiers: [],
+        updatedAt: new Date().toISOString(),
+        updatedByName: 'System',
+      },
+      recipients: [recipient],
+      message,
+      senderId: senderId || undefined,
+    });
+
+    const txId = newTxId();
+    recordSmsProviderTransaction({
+      providerKey: 'beep_africa',
+      providerName: 'Beep Africa',
+      operation: 'live_test',
+      txId,
+      ok: dispatch.ok && !dispatch.simulationMode,
+      providerMessageId: dispatch.messageId,
+      unitsUsed: dispatch.unitsUsed,
+      costKes: dispatch.costKes,
+      balanceAfterKes: dispatch.newBalanceKes,
+      simulationMode: dispatch.simulationMode,
+      acceptanceUncertain: dispatch.acceptanceUncertain,
+      errorClass: dispatch.errorClass ?? undefined,
+      summary: `Controlled live test: ${dispatch.message}`,
+      actorName: auth.user.name || 'Platform Admin',
+    });
+
+    const estSegments = estimateSmsSegmentsDetail(message).segments;
+    const actualUnits = dispatch.unitsUsed && dispatch.unitsUsed > 0 ? dispatch.unitsUsed : estSegments;
+    const actualCost =
+      dispatch.costKes !== null
+        ? dispatch.costKes
+        : roundMoney(actualUnits * (beepProvider?.defaultTariffKes ?? 0.35));
+
+    recordExemptSystemSmsEvent({
+      txId,
+      reference: `BEEP-TEST-${txId}`,
+      category: 'system_verification',
+      recipient,
+      providerKey: 'beep_africa',
+      providerName: 'Beep Africa',
+      segments: actualUnits,
+      providerUnitTariffKes: actualUnits > 0 ? roundMoney(actualCost / actualUnits) : 0.35,
+      actualProviderCostKes: dispatch.simulationMode ? 0 : actualCost,
+      providerMessageId: dispatch.messageId,
+      deliveryStatus: dispatch.deliveryStatus,
+      simulationMode: dispatch.simulationMode,
+      status: dispatch.simulationMode
+        ? 'simulation'
+        : dispatch.acceptanceUncertain
+        ? 'pending_reconciliation'
+        : dispatch.ok
+        ? 'sent'
+        : 'failed',
+      ...(!dispatch.ok ? { failureReason: dispatch.message } : {}),
+    });
+
+    const realLivePass = dispatch.ok && !dispatch.simulationMode && !dispatch.acceptanceUncertain;
+    const updatedProvider = updateSmsProviderHealth({
+      providerKey: 'beep_africa',
+      ...(dispatch.newBalanceKes !== null ? { lastBalanceKes: dispatch.newBalanceKes } : {}),
+      ...(realLivePass ? { liveTestPassed: true, liveTestMessageId: dispatch.messageId } : {}),
+      apiHealth: realLivePass ? 'healthy' : dispatch.errorClass === 'auth_error' ? 'auth_error' : 'degraded',
+      connectionStatus: realLivePass ? 'connected' : dispatch.ok ? 'connected' : 'error',
+      lastError: realLivePass ? null : dispatch.message,
+    });
+
+    const recipientMasked = `${recipient.slice(0, 6)}****${recipient.slice(-2)}`;
+    res.status(realLivePass ? 200 : dispatch.acceptanceUncertain ? 504 : 502).json({
+      ok: realLivePass,
+      simulationMode: dispatch.simulationMode,
+      liveTestPassed: realLivePass,
+      recipientMasked,
+      messageId: dispatch.messageId,
+      unitsUsed: dispatch.unitsUsed,
+      providerCostKes: dispatch.costKes,
+      newBalanceKes: dispatch.newBalanceKes,
+      deliveryStatus: dispatch.deliveryStatus,
+      billingTreatment: 'Exempt system verification (platform-funded ledger; KSh 0.00 customer deduction)',
+      customerChargedKes: 0,
+      message: dispatch.message,
+      provider: updatedProvider,
+      providerKey: 'beep_africa',
+      acceptanceUncertain: dispatch.acceptanceUncertain,
+      txId,
+    });
   });
 
   app.post('/api/monetisation/charge', async (req: Request, res: Response) => {
@@ -2800,6 +4117,94 @@ async function startServer() {
       recordedBy: auth.user.name || 'Platform Admin',
     });
     res.status(201).json({ expense, summary: buildFinancialControlCentreSummary() });
+  });
+
+  // SMS Billing Exemptions & 5 Separate Reports (Platform Admin only)
+  app.get('/api/monetisation/sms-reports', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can view SMS billing reports.' });
+      return;
+    }
+    const filters = {
+      from: typeof req.query.from === 'string' && req.query.from.trim() ? req.query.from.trim() : undefined,
+      to: typeof req.query.to === 'string' && req.query.to.trim() ? req.query.to.trim() : undefined,
+      schoolId:
+        typeof req.query.schoolId === 'string' && req.query.schoolId.trim()
+          ? req.query.schoolId.trim()
+          : undefined,
+      providerKey:
+        typeof req.query.providerKey === 'string' && req.query.providerKey.trim()
+          ? req.query.providerKey.trim()
+          : undefined,
+    };
+    res.json(buildSmsBillingReports(undefined, filters));
+  });
+
+  app.get('/api/monetisation/sms-exemptions', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can view SMS exemption rules.' });
+      return;
+    }
+    const store = loadMonetisationStore();
+    res.json({
+      categories: listSmsExemptCategories(),
+      audit: store.smsExemptionAudit.slice(0, 100),
+    });
+  });
+
+  app.put('/api/monetisation/sms-exemptions/:categoryKey', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+    if (!auth.user.isPlatformAdmin) {
+      res.status(403).json({ error: 'Only the Platform Admin can update SMS exemption rules.' });
+      return;
+    }
+    try {
+      const categoryKey = cleanInput(req.params.categoryKey, 64);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason = cleanInput(body.reason, 200);
+      const updated = updateSmsExemptCategory({
+        categoryKey,
+        patch: {
+          isExempt: body.isExempt !== undefined ? Boolean(body.isExempt) : undefined,
+          maxPerRecipientPer15Min:
+            body.maxPerRecipientPer15Min !== undefined
+              ? Number(body.maxPerRecipientPer15Min)
+              : undefined,
+          maxPerRecipientPerHour:
+            body.maxPerRecipientPerHour !== undefined
+              ? Number(body.maxPerRecipientPerHour)
+              : undefined,
+          maxGlobalPerHour:
+            body.maxGlobalPerHour !== undefined ? Number(body.maxGlobalPerHour) : undefined,
+          description:
+            typeof body.description === 'string' ? body.description : undefined,
+        },
+        actorId: auth.user.userId,
+        actorName: auth.user.name || 'Platform Admin',
+        reason,
+      });
+      res.json({
+        category: updated.category,
+        audit: updated.audit,
+        smsBilling: buildSmsBillingReports(),
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not update SMS exemption.' });
+    }
   });
 
   const githubSyncCache = new Map<
@@ -3039,12 +4444,26 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    const activeSms = getActiveSmsProvider();
+    const smsPricing = getServicePricing('sms_segment');
+    const breakdown = smsPricing
+      ? calculateServiceChargeBreakdown(smsPricing, 1, activeSms.defaultTariffKes)
+      : null;
     res.json({
       ok: true,
       status: 'healthy',
       service: 'mwalimu-hub',
       version: CURRENT_APP_VERSION,
       uptime: Math.round(process.uptime()),
+      sms: {
+        activeProviderKey: activeSms.providerKey,
+        activeProviderName: activeSms.displayName,
+        activeProviderEnabled: activeSms.isActive,
+        texinConfigured: getTexinConfig().configured,
+        customerRateKes: breakdown?.unitPriceKes ?? 0.8,
+        providerCostKes: breakdown?.externalProviderCostKes ?? activeSms.defaultTariffKes,
+        platformFeeKes: breakdown?.platformFeesKes ?? roundMoney(Math.max(0, 0.8 - activeSms.defaultTariffKes)),
+      },
     });
   });
 
@@ -3052,6 +4471,22 @@ async function startServer() {
   registerWafulaAssistantRoutes(app);
   // Authenticated role-aware Wafula AI platform endpoints & Admin Control Centre
   registerWafulaPlatformRoutes(app);
+
+  // Safe Gemini & AI provider configuration status (never exposes key values)
+  app.get('/api/gemini/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const keyInfo = resolveGeminiKey();
+    const providers = getConfiguredProviderSummary();
+    res.json({
+      ok: true,
+      configured: keyInfo.configured,
+      anyProviderConfigured: providers.anyConfigured,
+      source: keyInfo.source,
+      defaultModel: DEFAULT_GEMINI_MODEL,
+      providers,
+      endpointHosts: describeOpenAiEndpointHosts(),
+    });
+  });
 
   app.get('/version.json', (req: Request, res: Response) => {
     const savedApproval = readJsonStore<Partial<PlatformReleaseApprovalState>>(
@@ -3331,23 +4766,15 @@ async function startServer() {
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    const { ai } = getSharedGeminiClient();
+    if (!ai) {
       res.status(503).json({
         error:
           'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+        code: 'ai_not_configured',
       });
       return;
     }
-
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'mwalimu-hub-server',
-        },
-      },
-    });
 
     const systemInstruction =
       mode === 'learner'
@@ -3390,40 +4817,51 @@ async function startServer() {
     ].join('\n');
 
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: promptText,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
+      const interaction = await ai.interactions.create({
+        model: DEFAULT_GEMINI_MODEL,
+        input: promptText,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: 'low',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
             properties: {
               title: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'A clear, concise resource title matching the grade, subject, and strand.',
               },
               desc: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'A 1 to 2 sentence summary for the Teachers Lab resource card.',
               },
               notes: {
-                type: Type.STRING,
+                type: 'string',
                 description: 'The complete structured notes body following the requested template.',
               },
             },
             required: ['title', 'desc', 'notes'],
           },
         },
+        store: false,
       });
 
-      const rawText = (response.text ?? '').trim();
+      const rawText = extractInteractionText(interaction);
       if (!rawText) {
         res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' });
         return;
       }
 
-      const parsed = JSON.parse(rawText) as {
+      const cleanedJson = rawText
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      const parsed = JSON.parse(cleanedJson) as {
         title?: unknown;
         desc?: unknown;
         notes?: unknown;
@@ -3450,28 +4888,10 @@ async function startServer() {
         kind: mode === 'learner' ? 'Learner notes' : 'Teaching notes',
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const lower = msg.toLowerCase();
-      if (
-        lower.includes('api_key_invalid') ||
-        lower.includes('permission_denied') ||
-        lower.includes('403') ||
-        lower.includes('api key not valid')
-      ) {
-        res.status(502).json({
-          error:
-            'Gemini API key was rejected. Check GEMINI_API_KEY in Settings > Secrets.',
-        });
-        return;
-      }
-      if (lower.includes('resource_exhausted') || lower.includes('429')) {
-        res.status(429).json({
-          error: 'Gemini quota or rate limit reached. Please try again shortly.',
-        });
-        return;
-      }
-      res.status(502).json({
-        error: msg || 'Failed to generate notes with Gemini.',
+      const diagnosed = diagnoseGeminiError(err);
+      res.status(diagnosed.httpStatus).json({
+        error: diagnosed.message,
+        code: diagnosed.code,
       });
     }
   });

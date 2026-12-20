@@ -48,6 +48,10 @@ export interface PricingChangeAudit {
   changedAt: string;
 }
 
+export type SmsProviderHealth = 'healthy' | 'degraded' | 'down' | 'auth_error' | 'unknown';
+export type SmsProviderConnectionStatus = 'connected' | 'disconnected' | 'error' | 'untested' | 'missing_secret';
+export type SmsDeliveryStatus = 'submitted' | 'delivered' | 'failed' | 'pending_reconciliation' | 'simulation' | 'refunded';
+
 export interface SmsProviderConfig {
   providerKey: string;
   displayName: string;
@@ -67,8 +71,92 @@ export interface SmsProviderConfig {
   secretEnvPrefix: string;
   supportsBalanceApi: boolean;
   credentialsConfigured?: boolean;
+  missingSecretNames?: string[];
+  priority?: number;
+  failoverEnabled?: boolean;
+  supportedNetworks?: Array<'safaricom' | 'airtel' | 'telkom'>;
+  apiHealth?: SmsProviderHealth;
+  connectionStatus?: SmsProviderConnectionStatus;
+  lastBalanceKes?: number | null;
+  lastBalanceAt?: string | null;
+  lastTestAt?: string | null;
+  lastTestOk?: boolean | null;
+  lastError?: string | null;
+  liveTestPassed?: boolean;
+  liveTestPassedAt?: string | null;
+  liveTestMessageId?: string | null;
+  productionApproved?: boolean;
+  isTestTarget?: boolean;
+  simulationModeDetected?: boolean;
+  availableSenderIds?: string[];
   updatedByName?: string;
   updatedAt: string;
+}
+
+export interface SmsProviderTransactionRecord {
+  id: string;
+  providerKey: string;
+  providerName: string;
+  operation:
+    | 'test_connection'
+    | 'get_balance'
+    | 'get_sender_ids'
+    | 'send_sms'
+    | 'send_bulk_sms'
+    | 'check_status'
+    | 'live_test'
+    | 'topup'
+    | 'check_topup_status';
+  txId?: string;
+  providerMessageId?: string | null;
+  ok: boolean;
+  simulationMode: boolean;
+  acceptanceUncertain: boolean;
+  unitsUsed?: number | null;
+  costKes?: number | null;
+  balanceAfterKes?: number | null;
+  errorClass?: string;
+  summary: string;
+  actorName?: string;
+  createdAt: string;
+}
+
+export interface TexinConnectionTestStep {
+  step: string;
+  label: string;
+  ok: boolean;
+  message: string;
+  httpStatus?: number;
+  data?: Record<string, unknown>;
+}
+
+export interface TexinTestSequenceResult {
+  ok: boolean;
+  configured: boolean;
+  balanceKes: number | null;
+  currency: string;
+  senderIds: string[];
+  defaultSenderId: string | null;
+  simulationModeDetected: boolean;
+  steps: TexinConnectionTestStep[];
+  provider: SmsProviderConfig;
+  testedAt: string;
+}
+
+export interface TexinLiveTestResult {
+  ok: boolean;
+  simulationMode: boolean;
+  liveTestPassed: boolean;
+  recipientMasked: string;
+  messageId: string | null;
+  unitsUsed: number | null;
+  providerCostKes: number | null;
+  newBalanceKes: number | null;
+  deliveryStatus: string;
+  billingTreatment: string;
+  customerChargedKes: number;
+  message: string;
+  provider: SmsProviderConfig;
 }
 
 export interface ChargeBreakdown {
@@ -109,29 +197,37 @@ export interface MonetisationInvoice {
   issuedAt: string;
 }
 
+export const STANDARD_SMS_RATE_KES = 0.8;
+
 export const INITIAL_PRICING_CATALOGUE: ServicePricingConfig[] = [
   {
     serviceKey: 'sms_segment',
     label: 'SMS Messaging',
     category: 'sms',
     chargingUnit: 'per SMS segment',
-    customerPriceKes: 1,
+    customerPriceKes: STANDARD_SMS_RATE_KES,
     providerCostKes: 0.8,
-    platformFeeKes: 0.2,
+    platformFeeKes: 0,
     commissionPct: 0,
     creatorSharePct: 0,
     taxPct: 0,
     promoPriceKes: null,
     promoActive: false,
-    minWalletBalanceKes: 1,
+    minWalletBalanceKes: STANDARD_SMS_RATE_KES,
     walletType: 'school',
     isActive: true,
     isFreeForever: false,
     isPlatformOwned: true,
     billingCycle: null,
-    description: 'Prepaid bulk SMS billed per segment with automatic external provider cost accounting.',
-    rules: { refundUnusedReserved: true, reserveBeforeSend: true },
-    updatedAt: '2026-12-19T00:00:00.000Z',
+    description:
+      'Prepaid bulk SMS billed at KSh 0.80 per billable segment with separate accounting for provider cost, gross platform revenue, and platform-funded exempt system SMS.',
+    rules: {
+      refundUnusedReserved: true,
+      reserveBeforeSend: true,
+      categoryBasedExemptions: true,
+      standardCustomerRateKes: STANDARD_SMS_RATE_KES,
+    },
+    updatedAt: '2026-12-20T00:00:00.000Z',
   },
   {
     serviceKey: 'scheme_of_work',
@@ -478,4 +574,316 @@ export function isValidKenyanOrIntlPhone(raw: unknown): boolean {
   if (/^\+254[17]\d{8}$/.test(cleaned)) return true;
   if (/^\+[1-9]\d{7,14}$/.test(cleaned)) return true;
   return false;
+}
+
+// -----------------------------------------------------------------------------
+// Category-Based SMS Billing Exemptions & Reporting Types
+// -----------------------------------------------------------------------------
+
+export type SmsSystemExemptCategoryKey =
+  | 'otp_verification'
+  | 'password_reset_otp'
+  | 'account_security_alert'
+  | 'system_operational_notification'
+  | 'internal_admin_alert'
+  | 'system_verification';
+
+export type SmsBillableCategoryKey = 'bulk_school_sms' | 'custom_notification';
+
+export type SmsBillingCategoryKey = SmsSystemExemptCategoryKey | SmsBillableCategoryKey;
+
+export type SmsBillingStatus =
+  | 'billable'
+  | 'exempt_system'
+  | 'failed'
+  | 'refunded'
+  | 'pending_reconciliation'
+  | 'simulation';
+
+export type SmsOrigin = 'user_request' | 'system_internal' | 'admin_internal';
+
+export interface SmsExemptCategoryConfig {
+  categoryKey: SmsSystemExemptCategoryKey;
+  label: string;
+  description: string;
+  isExempt: boolean;
+  maxPerRecipientPer15Min: number;
+  maxPerRecipientPerHour: number;
+  maxGlobalPerHour: number;
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedAt: string;
+}
+
+export interface SmsExemptionAuditRecord {
+  id: string;
+  categoryKey: SmsSystemExemptCategoryKey;
+  previousValues: Partial<SmsExemptCategoryConfig>;
+  newValues: Partial<SmsExemptCategoryConfig>;
+  changedBy: string;
+  changedByName: string;
+  changeReason: string;
+  changedAt: string;
+}
+
+export interface SmsBillingRecord {
+  id: string;
+  txId: string;
+  reference: string;
+  idempotencyKey?: string;
+  providerMessageId?: string | null;
+  category: SmsBillingCategoryKey;
+  categoryLabel: string;
+  isExempt: boolean;
+  origin: SmsOrigin;
+  billingStatus: SmsBillingStatus;
+  deliveryStatus?: SmsDeliveryStatus;
+  simulationMode?: boolean;
+  acceptanceUncertain?: boolean;
+  errorClass?: string;
+  schoolId: string | null;
+  schoolName?: string | null;
+  userId: string | null;
+  recipient: string;
+  recipientCount: number;
+  failedCount: number;
+  providerKey: string;
+  providerName: string;
+  segments: number;
+  unitsReportedByProvider?: number | null;
+  unitCustomerRateKes: number;
+  customerChargedKes: number;
+  reservedKes?: number;
+  providerUnitTariffKes: number;
+  providerExpenditureKes: number;
+  grossPlatformRevenueKes: number;
+  platformFeeKes: number;
+  refundedKes: number;
+  failureReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SystemSmsLedgerRecord {
+  id: string;
+  txId: string;
+  reference: string;
+  providerMessageId?: string | null;
+  category: SmsSystemExemptCategoryKey;
+  categoryLabel: string;
+  recipient: string;
+  providerKey: string;
+  providerName: string;
+  segments: number;
+  providerUnitTariffKes: number;
+  providerCostKes: number;
+  fundingSource: 'platform_funded';
+  status: 'sent' | 'failed' | 'pending_reconciliation' | 'simulation';
+  deliveryStatus?: SmsDeliveryStatus;
+  simulationMode?: boolean;
+  failureReason?: string;
+  createdAt: string;
+}
+
+export interface SmsProviderComparisonRow {
+  providerKey: string;
+  displayName: string;
+  isActive: boolean;
+  productionApproved: boolean;
+  isTestTarget: boolean;
+  credentialsConfigured: boolean;
+  priority: number;
+  failoverEnabled: boolean;
+  apiHealth: SmsProviderHealth;
+  connectionStatus: SmsProviderConnectionStatus;
+  defaultTariffKes: number;
+  platformMarginAtStandardRateKes: number;
+  lastBalanceKes: number | null;
+  liveTestPassed: boolean;
+  simulationModeDetected: boolean;
+  billableSegments: number;
+  exemptSegments: number;
+  totalProviderCostKes: number;
+  failedCount: number;
+  pendingCount: number;
+  deliverySuccessRatePct: number;
+}
+
+export interface SmsDashboardMetrics {
+  totalSmsSent: number;
+  billableUnits: number;
+  exemptSystemUnits: number;
+  totalCustomerCollectionsKes: number;
+  platformFeesEarnedKes: number;
+  providerCostsKes: number;
+  platformFundedSystemSmsExpenditureKes: number;
+  failedMessages: number;
+  pendingMessages: number;
+  simulationMessages: number;
+  deliverySuccessRatePct: number;
+}
+
+export interface SmsReportsSummary {
+  standardCustomerRateKes: number;
+  metrics: SmsDashboardMetrics;
+  providerComparison: SmsProviderComparisonRow[];
+  providerTransactions: SmsProviderTransactionRecord[];
+  billableSms: {
+    messageCount: number;
+    totalSegments: number;
+    customerChargedKes: number;
+    providerExpenditureKes: number;
+    grossPlatformRevenueKes: number;
+    records: SmsBillingRecord[];
+  };
+  exemptSystemSms: {
+    messageCount: number;
+    totalSegments: number;
+    customerChargedKes: number; // Always 0
+    platformFeesCollectedKes: number; // Always 0
+    platformFundedProviderCostKes: number;
+    byCategory: Array<{
+      categoryKey: string;
+      label: string;
+      messageCount: number;
+      segments: number;
+      providerCostKes: number;
+    }>;
+    records: SystemSmsLedgerRecord[];
+  };
+  providerExpenditure: {
+    billableProviderCostKes: number;
+    exemptSystemProviderCostKes: number;
+    totalProviderCostKes: number;
+    byProvider: Array<{
+      providerKey: string;
+      providerName: string;
+      billableSegments: number;
+      exemptSegments: number;
+      billableCostKes: number;
+      exemptCostKes: number;
+      totalCostKes: number;
+    }>;
+  };
+  platformRevenue: {
+    grossCustomerChargesKes: number;
+    billableProviderCostKes: number;
+    grossPlatformRevenueKes: number;
+    exemptSmsRevenueKes: number; // Always 0
+    note: string;
+  };
+  failedAndRefunded: {
+    failedCount: number;
+    failedSegments: number;
+    pendingCount: number;
+    refundedCount: number;
+    totalRefundedKes: number;
+    records: SmsBillingRecord[];
+  };
+  exemptCategories: SmsExemptCategoryConfig[];
+  exemptionAudit: SmsExemptionAuditRecord[];
+}
+
+export const DEFAULT_SMS_EXEMPT_CATEGORIES: SmsExemptCategoryConfig[] = [
+  {
+    categoryKey: 'otp_verification',
+    label: 'OTP verification',
+    description: 'One-time verification codes for account onboarding and identity checks.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 5,
+    maxPerRecipientPerHour: 10,
+    maxGlobalPerHour: 500,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+  {
+    categoryKey: 'password_reset_otp',
+    label: 'Password reset OTP',
+    description: 'One-time recovery codes sent during password reset requests.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 4,
+    maxPerRecipientPerHour: 8,
+    maxGlobalPerHour: 400,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+  {
+    categoryKey: 'account_security_alert',
+    label: 'Account security alerts',
+    description: 'Suspicious sign-in, password change, and account lock security alerts.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 6,
+    maxPerRecipientPerHour: 15,
+    maxGlobalPerHour: 500,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+  {
+    categoryKey: 'system_operational_notification',
+    label: 'System-generated operational notifications',
+    description: 'Platform-generated maintenance, outage, and essential operational notices.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 5,
+    maxPerRecipientPerHour: 12,
+    maxGlobalPerHour: 1000,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+  {
+    categoryKey: 'internal_admin_alert',
+    label: 'Internal administrator alerts',
+    description: 'Internal platform alerts routed to authorised system administrators.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 10,
+    maxPerRecipientPerHour: 30,
+    maxGlobalPerHour: 500,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+  {
+    categoryKey: 'system_verification',
+    label: 'System verification messages',
+    description: 'Automated phone ownership and gateway delivery verification checks.',
+    isExempt: true,
+    maxPerRecipientPer15Min: 4,
+    maxPerRecipientPerHour: 8,
+    maxGlobalPerHour: 300,
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  },
+];
+
+export const SYSTEM_EXEMPT_CATEGORY_KEYS = new Set<string>(
+  DEFAULT_SMS_EXEMPT_CATEGORIES.map((c) => c.categoryKey)
+);
+
+export function maskPhoneForReport(raw: string): string {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '—';
+  if (cleaned.length <= 6) return '***';
+  return `${cleaned.slice(0, Math.min(6, cleaned.length - 3))}***${cleaned.slice(-3)}`;
+}
+
+export function calculateBillableSmsEconomics(params: {
+  segments: number;
+  customerUnitRateKes?: number;
+  providerUnitTariffKes: number;
+}): {
+  segments: number;
+  unitCustomerRateKes: number;
+  customerChargedKes: number;
+  providerUnitTariffKes: number;
+  providerExpenditureKes: number;
+  grossPlatformRevenueKes: number;
+} {
+  const segments = Math.max(0, Math.floor(Number.isFinite(params.segments) ? params.segments : 0));
+  const unitCustomerRateKes = roundMoney(
+    Math.max(0, Number(params.customerUnitRateKes ?? STANDARD_SMS_RATE_KES))
+  );
+  const providerUnitTariffKes = roundMoney(Math.max(0, Number(params.providerUnitTariffKes) || 0));
+  const customerChargedKes = roundMoney(segments * unitCustomerRateKes);
+  const providerExpenditureKes = roundMoney(segments * providerUnitTariffKes);
+  const grossPlatformRevenueKes = roundMoney(Math.max(0, customerChargedKes - providerExpenditureKes));
+  return {
+    segments,
+    unitCustomerRateKes,
+    customerChargedKes,
+    providerUnitTariffKes,
+    providerExpenditureKes,
+    grossPlatformRevenueKes,
+  };
 }

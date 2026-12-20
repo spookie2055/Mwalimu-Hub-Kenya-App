@@ -149,6 +149,81 @@
       "feature": "",
       "label": "",
       "ts": 1797604547984
+    },
+    {
+      "id": "ua_mxvf10a4_thqa",
+      "sessionId": "ses_mxuc0mnt_gstq8d",
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797745119916
+    },
+    {
+      "id": "ua_mxvf2aki_sfwy",
+      "sessionId": "ses_mxuc0mnt_gstq8d",
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797745179906
+    },
+    {
+      "id": "ua_mxvf3kvg_3nek",
+      "sessionId": "ses_mxuc0mnt_gstq8d",
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797745239916
+    },
+    {
+      "id": "ua_mxvf4v8w_24vp",
+      "sessionId": "ses_mxuc0mnt_gstq8d",
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797745300016
+    },
+    {
+      "id": "ua_mxvf65i8_prs6",
+      "sessionId": "ses_mxuc0mnt_gstq8d",
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1797745359968
     }
   ],
   "users": {
@@ -170,6 +245,23 @@
         "/": 1,
         "/teach": 1
       },
+      "featureCounts": {}
+    },
+    "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f": {
+      "userId": "a9ba0550-8a2f-47dd-a13e-bddd2a2e154f",
+      "username": "solomonnyakako@teacher.rcs",
+      "name": "Solomon Nyakako",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "loginCount": 0,
+      "lastLoginAt": 0,
+      "lastSeenAt": 1797745359968,
+      "totalEvents": 5,
+      "dailyVisits": {
+        "2026-12-20": 5
+      },
+      "screenCounts": {},
       "featureCounts": {}
     }
   }

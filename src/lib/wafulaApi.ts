@@ -87,7 +87,7 @@ export interface WafulaCareerPathway {
 }
 
 export interface WafulaProviderInfo {
-  providerKey: 'gemini' | 'anthropic' | 'openai_compatible';
+  providerKey: 'gemini' | 'openai_compatible';
   displayName: string;
   defaultModel: string;
   baseUrl: string;
@@ -295,7 +295,6 @@ export const wafulaApi = {
         databaseMigrationApplied: boolean;
         databaseMessage: string;
         geminiConfigured: boolean;
-        anthropicConfigured: boolean;
         openaiConfigured: boolean;
         serviceRoleConfigured: boolean;
         searchConfigured: boolean;

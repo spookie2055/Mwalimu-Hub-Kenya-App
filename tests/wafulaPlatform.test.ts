@@ -64,7 +64,6 @@ test('Environment example documents Wafula keys strictly server-side (no VITE_ s
   const envEx = fs.readFileSync(path.resolve('.env.example'), 'utf8');
   for (const key of [
     'GEMINI_API_KEY',
-    'ANTHROPIC_API_KEY',
     'OPENAI_API_KEY',
     'WAFULA_SEARCH_API_KEY',
     'WAFULA_STT_API_KEY',
@@ -77,7 +76,7 @@ test('Environment example documents Wafula keys strictly server-side (no VITE_ s
 
 test('Multi-provider orchestration defaults to gemini-helium and fails honestly without keys', async () => {
   const configs = buildDefaultProviderConfigs();
-  assert.equal(configs.length, 3);
+  assert.equal(configs.length, 2);
   const gemini = configs.find((p) => p.providerKey === 'gemini');
   assert.equal(gemini?.defaultModel, DEFAULT_GEMINI_MODEL);
 
@@ -88,10 +87,8 @@ test('Multi-provider orchestration defaults to gemini-helium and fails honestly 
   }
 
   const prevGemini = process.env.GEMINI_API_KEY;
-  const prevAnthropic = process.env.ANTHROPIC_API_KEY;
   const prevOpenAi = process.env.OPENAI_API_KEY;
   delete process.env.GEMINI_API_KEY;
-  delete process.env.ANTHROPIC_API_KEY;
   delete process.env.OPENAI_API_KEY;
   try {
     const res = await generateWithOrchestration(
@@ -102,7 +99,6 @@ test('Multi-provider orchestration defaults to gemini-helium and fails honestly 
     assert.equal(res.errorCode, 'unconfigured');
   } finally {
     if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
-    if (prevAnthropic) process.env.ANTHROPIC_API_KEY = prevAnthropic;
     if (prevOpenAi) process.env.OPENAI_API_KEY = prevOpenAi;
   }
 });

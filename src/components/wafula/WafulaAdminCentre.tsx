@@ -31,7 +31,6 @@ export function WafulaAdminCentre() {
     databaseMigrationApplied: boolean;
     databaseMessage: string;
     geminiConfigured: boolean;
-    anthropicConfigured: boolean;
     openaiConfigured: boolean;
     serviceRoleConfigured: boolean;
     searchConfigured: boolean;
@@ -258,8 +257,7 @@ export function WafulaAdminCentre() {
           {[
             { label: 'Supabase Wafula Migration', ok: health.databaseMigrationApplied, detail: health.databaseMessage },
             { label: 'GEMINI_API_KEY', ok: health.geminiConfigured, detail: health.geminiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
-            { label: 'ANTHROPIC_API_KEY (optional)', ok: health.anthropicConfigured, detail: health.anthropicConfigured ? 'Configured on server' : 'Optional fallback' },
-            { label: 'OPENAI_API_KEY (optional)', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Optional fallback' },
+            { label: 'OPENAI_API_KEY / GROQ / OPENROUTER (optional)', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Optional fallback' },
             { label: 'Server Service Role Key', ok: health.serviceRoleConfigured, detail: health.serviceRoleConfigured ? 'Audit & safeguarding writes enabled' : 'Recommended for restricted logs' },
             { label: 'Live Web Search Connector', ok: health.searchConfigured, detail: health.searchConfigured ? 'Live search active' : 'Falls back honestly to KB/AI knowledge' },
           ].map((row) => (
@@ -438,7 +436,6 @@ export function WafulaAdminCentre() {
               ['learnerModeEnabled', 'Learner Socratic Tutor Mode'],
               ['teacherModeEnabled', 'Teacher CBC Assistant Mode'],
               ['researchModeEnabled', 'Research Engine Mode'],
-              ['voiceEnabled', 'Voice Input & Read-Aloud'],
               ['documentUploadEnabled', 'Document Upload & RAG'],
               ['careerExplorerEnabled', 'Career Explorer'],
               ['libraryNoLoginEnabled', 'Public Library No-Login Mode'],

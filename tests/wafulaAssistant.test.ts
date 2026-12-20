@@ -5,17 +5,22 @@ import test from 'node:test';
 
 test('Wafula AI backend enforces free-tier model, no login, ticket quotas, and concurrency cap', () => {
   const src = fs.readFileSync(path.resolve(process.cwd(), 'server/wafulaAssistant.ts'), 'utf8');
-  assert.match(src, /FREE_MODEL\s*=\s*'gemini-helium'/);
+  const clientSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/geminiClient.ts'), 'utf8');
+  assert.match(clientSrc, /DEFAULT_GEMINI_MODEL\s*=\s*'gemini-helium'/);
+  assert.match(clientSrc, /process\.env\.GEMINI_API_KEY/);
+  assert.match(src, /FREE_MODEL\s*=\s*DEFAULT_GEMINI_MODEL/);
+  assert.match(src, /from\s+'\.\/geminiClient(?:\.ts)?'/);
+  assert.match(src, /getSharedGeminiClient/);
   assert.match(src, /store:\s*false/);
   assert.match(src, /MAX_DAILY_PER_TICKET/);
   assert.match(src, /MAX_DAILY_PER_IP/);
   assert.match(src, /MAX_CONCURRENT_REQUESTS/);
   assert.match(src, /\/api\/wafula\/chat/);
   assert.match(src, /\/api\/wafula\/status/);
-  assert.match(src, /process\.env\.GEMINI_API_KEY/);
   // Must never use client-exposed VITE_GEMINI or hardcoded keys
   assert.equal(src.includes('VITE_GEMINI'), false);
   assert.equal(/AIza[0-9A-Za-z_-]{20,}/.test(src), false);
+  assert.equal(/AIza[0-9A-Za-z_-]{20,}/.test(clientSrc), false);
   // Must use Interactions API (not legacy generateContent)
   assert.match(src, /ai\.interactions\.create/);
   assert.equal(src.includes('generateContent'), false);

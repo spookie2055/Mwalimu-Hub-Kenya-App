@@ -44,9 +44,11 @@ import { formatShortDate, isNoticeRead, parseDateMs } from '../../lib/learnHelpe
 import { markNoticesAsRead, useReadReceiptsVersion } from '../../lib/readStateStore';
 import { notifySessionExpired } from '../../lib/sessionEvents';
 import {
-  estimateSmsSegments,
+  estimateSmsSegmentsDetail,
+  fetchEffectiveSmsRate,
   normalizeKenyanPhone,
   sendBulkSms,
+  type BulkSmsResult,
   type SmsAudienceGroup,
 } from '../../lib/smsWallet';
 import {
@@ -263,6 +265,10 @@ export function TeachCommunicationsScreen({
   const [sbWalletTxns, setSbWalletTxns] = useState<WalletTxnRecord[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [liveSmsUnitCostKes, setLiveSmsUnitCostKes] = useState<number>(0.8);
+  const [activeSmsProviderName, setActiveSmsProviderName] = useState<string>("Africa's Talking");
+  const [smsConfirmStep, setSmsConfirmStep] = useState(false);
+  const [lastSmsOutcome, setLastSmsOutcome] = useState<BulkSmsResult | null>(null);
 
   const loadWallet = useCallback(async () => {
     if (!activeSchoolId || !headTeacher) {
@@ -272,11 +278,18 @@ export function TeachCommunicationsScreen({
     }
     setWalletLoading(true);
     try {
-      const status = await fetchWalletStatusEdge(
-        isPlatformAdmin && activeSchoolId ? { school: activeSchoolId } : undefined
-      );
+      const [status, rateInfo] = await Promise.all([
+        fetchWalletStatusEdge(
+          isPlatformAdmin && activeSchoolId ? { school: activeSchoolId } : undefined
+        ),
+        fetchEffectiveSmsRate(activeSchoolId).catch(() => null),
+      ]);
       setSbWalletBalanceKes(status.balance);
       setSbWalletTxns(status.recentTopups.length > 0 ? status.recentTopups : status.transactions);
+      if (rateInfo) {
+        setLiveSmsUnitCostKes(rateInfo.unitCostKes);
+        setActiveSmsProviderName(rateInfo.activeProviderName);
+      }
       setWalletError(null);
     } catch (err) {
       setWalletError(formatServerError(err));
@@ -436,13 +449,15 @@ export function TeachCommunicationsScreen({
       ? teacherPool.missingCount
       : allPool.missingCount;
 
-  const unitCostKes = 1;
+  const unitCostKes = liveSmsUnitCostKes;
   const walletBalanceKes = sbWalletBalanceKes ?? 0;
-  const smsSegments = useMemo(() => estimateSmsSegments(smsMessage), [smsMessage]);
+  const smsSegmentDetail = useMemo(() => estimateSmsSegmentsDetail(smsMessage), [smsMessage]);
+  const smsSegments = smsSegmentDetail.segments;
   const estimatedSmsCostKes =
     Math.round(activeSmsRecipients.length * smsSegments * unitCostKes * 100) / 100;
+  const estimatedRemainingKes = Math.round((walletBalanceKes - estimatedSmsCostKes) * 100) / 100;
   const shortfallKes = headTeacher
-    ? Math.max(0, Math.ceil(estimatedSmsCostKes - walletBalanceKes))
+    ? Math.max(0, Math.ceil((estimatedSmsCostKes - walletBalanceKes) * 100) / 100)
     : 0;
 
   // Collapsed Top-Up Modal state (Head Teacher only)
@@ -469,13 +484,21 @@ export function TeachCommunicationsScreen({
     }
     if (headTeacher && estimatedSmsCostKes > walletBalanceKes) {
       showError(
-        `Top up ${formatKes(shortfallKes)} to send this batch (${formatKes(estimatedSmsCostKes)} needed).`
+        `Top up KSh ${shortfallKes.toFixed(2)} to send this batch (KSh ${estimatedSmsCostKes.toFixed(2)} needed).`
       );
       openTopUpSheet(Math.max(100, shortfallKes));
       return;
     }
 
+    // Require explicit pre-send confirmation before submitting batch
+    if (!smsConfirmStep) {
+      setLastSmsOutcome(null);
+      setSmsConfirmStep(true);
+      return;
+    }
+
     setSmsSending(true);
+    setLastSmsOutcome(null);
     try {
       const res = await sendBulkSms({
         audience: smsAudience,
@@ -485,13 +508,28 @@ export function TeachCommunicationsScreen({
         message: smsMessage.trim(),
         schoolId: activeSchoolId,
       });
-      showSuccess(
-        `Sent ${res.sentCount} SMS (${res.segments} segment${res.segments === 1 ? '' : 's'}). Charged ${formatKes(res.chargedKes)}.`
-      );
-      setSmsMessage('');
-      setSmsComposeOpen(false);
+      setLastSmsOutcome(res);
+      setSmsConfirmStep(false);
+
+      if (res.acceptanceUncertain || res.pendingReconciliation) {
+        showError(
+          res.message ||
+            'Gateway timed out. Status is pending reconciliation — do not retry automatically.'
+        );
+      } else if (res.simulationMode) {
+        showError(
+          res.message ||
+            'Provider responded in simulation mode. No real SMS was sent and wallet was not charged.'
+        );
+      } else {
+        showSuccess(
+          `Submitted ${res.sentCount} SMS (${res.totalSegments ?? res.segments} unit(s)) via ${res.providerName || activeSmsProviderName}. Charged KSh ${res.chargedKes.toFixed(2)}.`
+        );
+        setSmsMessage('');
+      }
       await loadWallet();
     } catch (err) {
+      setSmsConfirmStep(false);
       showError(err);
     } finally {
       setSmsSending(false);
@@ -1580,10 +1618,13 @@ export function TeachCommunicationsScreen({
         <Sheet
           open={smsComposeOpen}
           onClose={() => {
-            if (!smsSending) setSmsComposeOpen(false);
+            if (!smsSending) {
+              setSmsComposeOpen(false);
+              setSmsConfirmStep(false);
+            }
           }}
           title="Send Bulk SMS"
-          subtitle="Pay-per-SMS from your prepaid wallet"
+          subtitle={`KSh ${unitCostKes.toFixed(2)} per SMS unit · ${activeSmsProviderName}`}
         >
           <form onSubmit={handleSendBulkSms} className="space-y-4" noValidate>
             <div className="space-y-1.5">
@@ -1602,7 +1643,10 @@ export function TeachCommunicationsScreen({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setSmsAudience(opt.id)}
+                      onClick={() => {
+                        setSmsAudience(opt.id);
+                        setSmsConfirmStep(false);
+                      }}
                       className={`min-h-[54px] px-2.5 py-2 rounded-[16px] flex flex-col items-start justify-between gap-1 text-left transition ${
                         active
                           ? 'bg-[var(--mh-primary)] text-white shadow-[var(--mh-shadow-sm)]'
@@ -1626,14 +1670,23 @@ export function TeachCommunicationsScreen({
 
             {smsAudience === 'parents' && (
               <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                <Chip selected={smsGradeFilter === 'all'} onClick={() => setSmsGradeFilter('all')}>
+                <Chip
+                  selected={smsGradeFilter === 'all'}
+                  onClick={() => {
+                    setSmsGradeFilter('all');
+                    setSmsConfirmStep(false);
+                  }}
+                >
                   All grades
                 </Chip>
                 {gradeOptions.map((g) => (
                   <Chip
                     key={g}
                     selected={normalizeGradeKey(smsGradeFilter) === normalizeGradeKey(g)}
-                    onClick={() => setSmsGradeFilter(g)}
+                    onClick={() => {
+                      setSmsGradeFilter(g);
+                      setSmsConfirmStep(false);
+                    }}
                   >
                     {formatGradeLabel(g)}
                   </Chip>
@@ -1651,7 +1704,7 @@ export function TeachCommunicationsScreen({
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="bulk-sms-text-sheet" className="mh-label">SMS Message</label>
                 <span className="text-[11px] font-bold text-[var(--mh-muted)] num">
-                  {smsMessage.trim().length}/640 · {smsSegments} seg
+                  {smsSegmentDetail.encoding} · {smsSegmentDetail.characterCount} chars · {smsSegments} seg
                 </span>
               </div>
 
@@ -1663,6 +1716,7 @@ export function TeachCommunicationsScreen({
                     onClick={() => {
                       setSmsMessage(tpl.text);
                       if (tpl.audience) setSmsAudience(tpl.audience);
+                      setSmsConfirmStep(false);
                     }}
                     className="min-h-[34px] px-3 rounded-full bg-[var(--mh-bg)] dark:bg-white/10 border border-[var(--mh-line)] text-[11px] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] whitespace-nowrap"
                   >
@@ -1676,30 +1730,95 @@ export function TeachCommunicationsScreen({
                 rows={4}
                 maxLength={640}
                 value={smsMessage}
-                onChange={(e) => setSmsMessage(e.target.value)}
+                onChange={(e) => {
+                  setSmsMessage(e.target.value);
+                  setSmsConfirmStep(false);
+                }}
                 placeholder="e.g. Dear Parent, End of Term results are now available on Mwalimu Hub."
                 className="w-full !text-sm"
               />
 
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--mh-muted)]">
-                <span className="num font-semibold">
-                  {activeSmsRecipients.length} phone{activeSmsRecipients.length === 1 ? '' : 's'}
-                </span>
-                <span className="num font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                  Est. cost: {formatKes(estimatedSmsCostKes)}
-                </span>
+              {smsSegmentDetail.containsEmojiOrSpecial && (
+                <p className="text-[11px] font-semibold text-[var(--mh-ae)] bg-[var(--mh-ae-bg)] px-3 py-1.5 rounded-[12px]">
+                  Unicode characters or emojis detected (70/67 chars per SMS). Switch to plain text to use fewer SMS units.
+                </p>
+              )}
+
+              <div className="rounded-[14px] border border-[var(--mh-line)] bg-slate-50 px-3 py-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="text-[11px] text-[var(--mh-muted)] block">Recipients × Segs</span>
+                  <span className="font-extrabold tabular-nums text-[var(--mh-navy)]">
+                    {activeSmsRecipients.length} × {smsSegments} = {activeSmsRecipients.length * smsSegments}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[var(--mh-muted)] block">Estimated Charge</span>
+                  <span className="font-extrabold tabular-nums text-[var(--mh-navy)]">
+                    KSh {estimatedSmsCostKes.toFixed(2)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[var(--mh-muted)] block">Wallet Balance</span>
+                  <span className={`font-extrabold tabular-nums ${shortfallKes > 0 ? 'text-[var(--mh-be)]' : 'text-[var(--mh-ee)]'}`}>
+                    KSh {walletBalanceKes.toFixed(2)}
+                  </span>
+                </div>
               </div>
             </div>
 
+            {smsConfirmStep && !smsSending && (
+              <div className="rounded-[14px] border border-[var(--mh-primary)]/30 bg-[var(--mh-primary)]/5 px-3.5 py-3 space-y-1.5 text-xs">
+                <p className="font-extrabold text-[var(--mh-navy)]">
+                  Confirm SMS batch before sending
+                </p>
+                <p className="text-[var(--mh-text)] font-medium">
+                  Sending to <strong>{activeSmsRecipients.length}</strong> recipient(s) ({activeSmsRecipients.length * smsSegments} total SMS units at KSh {unitCostKes.toFixed(2)}/unit). Estimated charge: <strong>KSh {estimatedSmsCostKes.toFixed(2)}</strong>. Balance after: <strong>KSh {Math.max(0, estimatedRemainingKes).toFixed(2)}</strong>.
+                </p>
+                <p className="text-[11px] text-[var(--mh-muted)]">
+                  Actual charge reconciles against accepted units reported by {activeSmsProviderName}. Any excess reservation is refunded automatically.
+                </p>
+              </div>
+            )}
+
+            {lastSmsOutcome && (
+              <div
+                className={`rounded-[14px] border px-3.5 py-3 space-y-1 text-xs ${
+                  lastSmsOutcome.acceptanceUncertain || lastSmsOutcome.simulationMode
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                <p className="font-extrabold">
+                  {lastSmsOutcome.acceptanceUncertain
+                    ? 'Status Pending Reconciliation — Do Not Retry'
+                    : lastSmsOutcome.simulationMode
+                    ? 'Simulation Response — Not Sent or Billed'
+                    : 'Batch Submitted to SMS Provider'}
+                </p>
+                <p className="tabular-nums font-semibold">
+                  {lastSmsOutcome.acceptanceUncertain
+                    ? `Ref ${lastSmsOutcome.txId} · Provider did not confirm acceptance in time.`
+                    : lastSmsOutcome.simulationMode
+                    ? 'No real SMS was delivered and your wallet was not charged.'
+                    : `Accepted: ${lastSmsOutcome.sentCount} · Failed: ${lastSmsOutcome.failedCount} · Charged: KSh ${lastSmsOutcome.chargedKes.toFixed(2)}${lastSmsOutcome.refundedReservedKes ? ` · Excess released: KSh ${lastSmsOutcome.refundedReservedKes.toFixed(2)}` : ''}`}
+                </p>
+                {lastSmsOutcome.messageId && (
+                  <p className="text-[11px] opacity-80">
+                    Provider Ref: {lastSmsOutcome.messageId} · Status: {lastSmsOutcome.deliveryStatus || 'submitted'}
+                  </p>
+                )}
+              </div>
+            )}
+
             {headTeacher && shortfallKes > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-[var(--mh-me-bg)] border border-[var(--mh-me)]/20 px-3.5 py-2.5 text-xs text-[var(--mh-me)] font-bold">
-                <span>Top up {formatKes(shortfallKes)} to send.</span>
+                <span>Top up KSh {shortfallKes.toFixed(2)} to send.</span>
                 <button
                   type="button"
                   onClick={() => openTopUpSheet(Math.max(100, shortfallKes))}
                   className="min-h-[38px] px-3.5 rounded-[12px] bg-[var(--mh-primary)] text-white font-extrabold"
                 >
-                  Top up {formatKes(shortfallKes)}
+                  Top up {formatKes(Math.ceil(shortfallKes))}
                 </button>
               </div>
             )}
@@ -1708,10 +1827,16 @@ export function TeachCommunicationsScreen({
               <button
                 type="button"
                 disabled={smsSending}
-                onClick={() => setSmsComposeOpen(false)}
+                onClick={() => {
+                  if (smsConfirmStep) {
+                    setSmsConfirmStep(false);
+                  } else {
+                    setSmsComposeOpen(false);
+                  }
+                }}
                 className="btn-tonal !min-h-[48px] !px-4"
               >
-                Cancel
+                {smsConfirmStep ? 'Edit Message' : 'Cancel'}
               </button>
               <SaveButton
                 type="submit"
@@ -1721,7 +1846,11 @@ export function TeachCommunicationsScreen({
                   !smsMessage.trim() ||
                   (headTeacher && shortfallKes > 0)
                 }
-                idleLabel={`Send (${formatKes(estimatedSmsCostKes)})`}
+                idleLabel={
+                  smsConfirmStep
+                    ? `Confirm & Send (KSh ${estimatedSmsCostKes.toFixed(2)})`
+                    : `Review & Send (KSh ${estimatedSmsCostKes.toFixed(2)})`
+                }
                 savingLabel="Sending SMS..."
               />
             </div>

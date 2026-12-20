@@ -1,6 +1,12 @@
-import { GoogleGenAI } from '@google/genai';
+import {
+  DEFAULT_GEMINI_MODEL as SHARED_GEMINI_MODEL,
+  diagnoseGeminiError,
+  extractInteractionText,
+  getSharedGeminiClient,
+  resolveGeminiKey,
+} from './geminiClient.ts';
 
-export type WafulaProviderKey = 'gemini' | 'anthropic' | 'openai_compatible';
+export type WafulaProviderKey = 'gemini' | 'openai_compatible';
 
 export interface WafulaProviderMeta {
   providerKey: WafulaProviderKey;
@@ -55,8 +61,7 @@ export interface WafulaProviderTestResult {
   message: string;
 }
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
-export const DEFAULT_ANTHROPIC_MODEL = 'claude-3-5-sonnet-latest';
+export const DEFAULT_GEMINI_MODEL = SHARED_GEMINI_MODEL;
 export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 
 export function buildDefaultProviderConfigs(): Omit<WafulaProviderMeta, 'credentialsConfigured'>[] {
@@ -76,11 +81,11 @@ export function buildDefaultProviderConfigs(): Omit<WafulaProviderMeta, 'credent
       priority: 1,
     },
     {
-      providerKey: 'anthropic',
-      displayName: 'Anthropic Claude',
-      defaultModel: DEFAULT_ANTHROPIC_MODEL,
-      baseUrl: 'https://api.anthropic.com',
-      secretEnvName: 'ANTHROPIC_API_KEY',
+      providerKey: 'openai_compatible',
+      displayName: 'OpenAI-Compatible Provider',
+      defaultModel: DEFAULT_OPENAI_MODEL,
+      baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim(),
+      secretEnvName: 'OPENAI_API_KEY',
       isEnabled: false,
       isActive: false,
       isFallback: true,
@@ -89,27 +94,212 @@ export function buildDefaultProviderConfigs(): Omit<WafulaProviderMeta, 'credent
       timeoutMs: 30_000,
       priority: 2,
     },
-    {
-      providerKey: 'openai_compatible',
-      displayName: 'OpenAI-Compatible Provider',
-      defaultModel: DEFAULT_OPENAI_MODEL,
-      baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim(),
-      secretEnvName: 'OPENAI_API_KEY',
-      isEnabled: false,
-      isActive: false,
-      isFallback: false,
-      supportsStreaming: true,
-      supportsVision: true,
-      timeoutMs: 30_000,
-      priority: 3,
-    },
   ];
 }
 
+const PLACEHOLDER_KEY_PATTERNS = [
+  /^your[_-]/i,
+  /^replace[_-]/i,
+  /^placeholder/i,
+  /^changeme/i,
+  /^example/i,
+  /^<.*>$/,
+];
+
+function readValidEnvSecret(name: string): string {
+  const val = (process.env[name] || '').trim();
+  if (!val || val.length < 10) return '';
+  if (PLACEHOLDER_KEY_PATTERNS.some((re) => re.test(val))) return '';
+  return val;
+}
+
+export interface OpenAiCompatibleBackend {
+  id: 'groq' | 'openrouter' | 'openai';
+  label: string;
+  baseUrl: string;
+  defaultModel: string;
+  fallbackModels: string[];
+  apiKey: string;
+}
+
+export function normalizeOpenAiChatEndpoint(baseUrl: string): string {
+  const cleaned = (baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(cleaned)) {
+    try {
+      const parsed = new URL(cleaned);
+      if (/^(?:www\.|platform\.)?openai\.com$/i.test(parsed.hostname)) {
+        return 'https://api.openai.com/v1/chat/completions';
+      }
+    } catch {
+      // fall through
+    }
+    return cleaned;
+  }
+  // Ensure bare OpenAI origin or mistakenly entered openai.com web origin maps to api.openai.com/v1
+  try {
+    const parsed = new URL(cleaned);
+    if (/^(?:www\.|platform\.)?openai\.com$/i.test(parsed.hostname)) {
+      return 'https://api.openai.com/v1/chat/completions';
+    }
+    if (/^api\.openai\.com$/i.test(parsed.hostname) && (!parsed.pathname || parsed.pathname === '/')) {
+      return `${cleaned}/v1/chat/completions`;
+    }
+    if (/^api\.groq\.com$/i.test(parsed.hostname) && (!parsed.pathname || parsed.pathname === '/')) {
+      return `${cleaned}/openai/v1/chat/completions`;
+    }
+    if (/^openrouter\.ai$/i.test(parsed.hostname) && (!parsed.pathname || parsed.pathname === '/')) {
+      return `${cleaned}/api/v1/chat/completions`;
+    }
+    if (!parsed.pathname || parsed.pathname === '/') {
+      return `${cleaned}/v1/chat/completions`;
+    }
+  } catch {
+    // Keep cleaned string if not a full URL
+  }
+  return `${cleaned}/chat/completions`;
+}
+
+export function describeOpenAiEndpointHosts(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const backend of resolveConfiguredOpenAiBackends()) {
+    const endpoint = normalizeOpenAiChatEndpoint(backend.baseUrl);
+    try {
+      const u = new URL(endpoint);
+      out[backend.id] = `${u.host}${u.pathname}`;
+    } catch {
+      out[backend.id] = 'invalid-url';
+    }
+  }
+  return out;
+}
+
+const DISCOVERED_MODELS_CACHE = new Map<string, { models: string[]; expiresAt: number }>();
+
+function pickBestDiscoveredModels(backendId: OpenAiCompatibleBackend['id'], ids: string[]): string[] {
+  const excluded = /(whisper|tts|audio|speech|transcribe|embed|guard|moderation|dall-e|image|video|sora|realtime|rerank|babbage|davinci)/i;
+  const candidates = ids.filter((id) => id && !excluded.test(id));
+  const score = (id: string): number => {
+    const low = id.toLowerCase();
+    if (backendId === 'groq') {
+      if (low.includes('llama-3.3-70b')) return 100;
+      if (low.includes('llama-4')) return 95;
+      if (low.includes('llama-3.1-8b')) return 90;
+      if (low.includes('qwen')) return 85;
+      if (low.includes('llama')) return 80;
+      if (low.includes('gpt-oss')) return 75;
+      if (low.includes('mixtral') || low.includes('gemma')) return 70;
+      return 40;
+    }
+    if (backendId === 'openai') {
+      if (low === 'gpt-4o-mini') return 100;
+      if (low === 'gpt-4.1-mini') return 98;
+      if (low.startsWith('gpt-4o-mini')) return 95;
+      if (low.startsWith('gpt-4.1')) return 92;
+      if (low.startsWith('gpt-5')) return 90;
+      if (low === 'gpt-4o') return 88;
+      if (low.includes('mini')) return 80;
+      return 40;
+    }
+    if (low.endsWith(':free')) return 95;
+    if (low.includes('gpt-4o-mini')) return 90;
+    if (low.includes('llama')) return 85;
+    return 40;
+  };
+  return candidates.sort((a, b) => score(b) - score(a)).slice(0, 3);
+}
+
+async function discoverLiveModelsForBackend(
+  backend: OpenAiCompatibleBackend,
+  chatEndpoint: string
+): Promise<string[]> {
+  const cached = DISCOVERED_MODELS_CACHE.get(backend.id);
+  if (cached && cached.expiresAt > Date.now()) return cached.models;
+
+  const modelsUrl = chatEndpoint.replace(/\/chat\/completions$/i, '/models');
+  const { signal, cleanup } = combineSignals(8_000);
+  try {
+    const res = await fetch(modelsUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${backend.apiKey}` },
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { data?: Array<{ id?: string }> };
+    const ids = Array.isArray(data.data)
+      ? data.data.map((m) => (typeof m?.id === 'string' ? m.id.trim() : '')).filter(Boolean)
+      : [];
+    const picked = pickBestDiscoveredModels(backend.id, ids);
+    if (picked.length > 0) {
+      DISCOVERED_MODELS_CACHE.set(backend.id, {
+        models: picked,
+        expiresAt: Date.now() + 5 * 60_000,
+      });
+    }
+    return picked;
+  } catch {
+    return [];
+  } finally {
+    cleanup();
+  }
+}
+
+export function resolveConfiguredOpenAiBackends(
+  baseUrlOverride?: string
+): OpenAiCompatibleBackend[] {
+  const backends: OpenAiCompatibleBackend[] = [];
+  const groqKey = readValidEnvSecret('GROQ_API_KEY');
+  if (groqKey) {
+    backends.push({
+      id: 'groq',
+      label: 'Groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      defaultModel: 'llama-3.3-70b-versatile',
+      fallbackModels: ['llama-3.1-8b-instant'],
+      apiKey: groqKey,
+    });
+  }
+  const openRouterKey = readValidEnvSecret('OPENROUTER_API_KEY');
+  if (openRouterKey) {
+    backends.push({
+      id: 'openrouter',
+      label: 'OpenRouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+      fallbackModels: ['openrouter/free', 'openai/gpt-4o-mini'],
+      apiKey: openRouterKey,
+    });
+  }
+  const openAiKey = readValidEnvSecret('OPENAI_API_KEY');
+  if (openAiKey) {
+    backends.push({
+      id: 'openai',
+      label: 'OpenAI',
+      baseUrl: (baseUrlOverride || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim(),
+      defaultModel: DEFAULT_OPENAI_MODEL,
+      fallbackModels: ['gpt-4.1-mini', 'gpt-4o'],
+      apiKey: openAiKey,
+    });
+  }
+  return backends;
+}
+
+export function getConfiguredProviderSummary() {
+  const gemini = resolveGeminiKey().configured;
+  const groq = Boolean(readValidEnvSecret('GROQ_API_KEY'));
+  const openrouter = Boolean(readValidEnvSecret('OPENROUTER_API_KEY'));
+  const openai = Boolean(readValidEnvSecret('OPENAI_API_KEY'));
+  return {
+    gemini,
+    groq,
+    openrouter,
+    openai,
+    anyConfigured: gemini || groq || openrouter || openai,
+  };
+}
+
 export function isProviderSecretPresent(providerKey: WafulaProviderKey): boolean {
-  if (providerKey === 'gemini') return Boolean(process.env.GEMINI_API_KEY?.trim());
-  if (providerKey === 'anthropic') return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
-  return Boolean(process.env.OPENAI_API_KEY?.trim());
+  if (providerKey === 'gemini') return resolveGeminiKey().configured;
+  return resolveConfiguredOpenAiBackends().length > 0;
 }
 
 export function sanitizeProviderList(
@@ -121,26 +311,6 @@ export function sanitizeProviderList(
       credentialsConfigured: isProviderSecretPresent(cfg.providerKey),
     }))
     .sort((a, b) => a.priority - b.priority);
-}
-
-let cachedGeminiKey = '';
-let cachedGeminiClient: GoogleGenAI | null = null;
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-  if (!cachedGeminiClient || cachedGeminiKey !== apiKey) {
-    cachedGeminiKey = apiKey;
-    cachedGeminiClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedGeminiClient;
 }
 
 function estimateTokens(text: string): number {
@@ -167,6 +337,15 @@ function combineSignals(timeoutMs: number, external?: AbortSignal): { signal: Ab
   };
 }
 
+function redactAiSecretText(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]')
+    .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[redacted]')
+    .replace(/gsk_[0-9A-Za-z_-]{16,}/g, '[redacted]')
+    .replace(/AQ\.[0-9A-Za-z._-]{16,}/g, '[redacted]')
+    .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer [redacted]');
+}
+
 function classifyProviderError(err: unknown): { code: NonNullable<WafulaGenerateResult['errorCode']>; message: string } {
   const raw = err instanceof Error ? err.message : String(err || 'Upstream AI error');
   const lower = raw.toLowerCase();
@@ -182,12 +361,13 @@ function classifyProviderError(err: unknown): { code: NonNullable<WafulaGenerate
   if (lower.includes('api_key') || lower.includes('401') || lower.includes('403') || lower.includes('permission_denied') || lower.includes('unauthorized')) {
     return { code: 'auth_failed', message: 'Provider API credentials were rejected. Check server secret configuration.' };
   }
-  return { code: 'upstream_error', message: raw.slice(0, 220) || 'AI provider returned an unexpected error.' };
+  const redacted = redactAiSecretText(raw);
+  return { code: 'upstream_error', message: redacted.slice(0, 220) || 'AI provider returned an unexpected error.' };
 }
 
 async function runGemini(req: WafulaGenerateRequest, model: string): Promise<WafulaGenerateResult> {
   const startedAt = Date.now();
-  const ai = getGeminiClient();
+  const { ai } = getSharedGeminiClient();
   if (!ai) {
     return {
       ok: false,
@@ -242,7 +422,7 @@ async function runGemini(req: WafulaGenerateRequest, model: string): Promise<Waf
     });
 
     const interaction = await Promise.race([work, timeoutPromise]);
-    const text = (interaction.output_text || '').trim();
+    const text = extractInteractionText(interaction);
     if (!text) {
       throw new Error('Empty response from Gemini.');
     }
@@ -258,7 +438,7 @@ async function runGemini(req: WafulaGenerateRequest, model: string): Promise<Waf
       usedFallback: false,
     };
   } catch (err) {
-    const classified = classifyProviderError(err);
+    const diagnosed = diagnoseGeminiError(err);
     return {
       ok: false,
       providerKey: 'gemini',
@@ -268,106 +448,25 @@ async function runGemini(req: WafulaGenerateRequest, model: string): Promise<Waf
       tokensOut: 0,
       latencyMs: Date.now() - startedAt,
       usedFallback: false,
-      error: classified.message,
-      errorCode: classified.code,
+      error: diagnosed.message,
+      errorCode:
+        diagnosed.code === 'api_key_invalid'
+          ? 'auth_failed'
+          : diagnosed.code === 'model_error'
+            ? 'upstream_error'
+            : diagnosed.code,
     };
   }
 }
 
-async function runAnthropic(
+export async function runOpenAiCompatible(
   req: WafulaGenerateRequest,
   model: string,
   baseUrl: string
 ): Promise<WafulaGenerateResult> {
   const startedAt = Date.now();
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      ok: false,
-      providerKey: 'anthropic',
-      model,
-      text: '',
-      tokensIn: 0,
-      tokensOut: 0,
-      latencyMs: 0,
-      usedFallback: false,
-      errorCode: 'unconfigured',
-      error: 'ANTHROPIC_API_KEY is not configured on the server.',
-    };
-  }
-
-  const endpoint = `${(baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '')}/v1/messages`;
-  const messages = req.messages.map((m) => ({ role: m.role, content: m.content }));
-  const { signal, cleanup } = combineSignals(req.timeoutMs ?? 30_000, req.signal);
-
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: req.maxOutputTokens ?? 1024,
-        system: req.systemInstruction,
-        messages,
-      }),
-      signal,
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      content?: Array<{ type?: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-      error?: { message?: string };
-    };
-    if (!res.ok) {
-      throw new Error(`${res.status} ${data.error?.message || 'Anthropic request failed'}`);
-    }
-    const text = (data.content ?? [])
-      .filter((c) => c.type === 'text' && typeof c.text === 'string')
-      .map((c) => c.text ?? '')
-      .join('\n')
-      .trim();
-    if (!text) throw new Error('Empty response from Anthropic.');
-
-    return {
-      ok: true,
-      providerKey: 'anthropic',
-      model,
-      text,
-      tokensIn: data.usage?.input_tokens ?? estimateTokens(req.systemInstruction + JSON.stringify(messages)),
-      tokensOut: data.usage?.output_tokens ?? estimateTokens(text),
-      latencyMs: Date.now() - startedAt,
-      usedFallback: false,
-    };
-  } catch (err) {
-    const classified = classifyProviderError(err);
-    return {
-      ok: false,
-      providerKey: 'anthropic',
-      model,
-      text: '',
-      tokensIn: 0,
-      tokensOut: 0,
-      latencyMs: Date.now() - startedAt,
-      usedFallback: false,
-      error: classified.message,
-      errorCode: classified.code,
-    };
-  } finally {
-    cleanup();
-  }
-}
-
-async function runOpenAiCompatible(
-  req: WafulaGenerateRequest,
-  model: string,
-  baseUrl: string
-): Promise<WafulaGenerateResult> {
-  const startedAt = Date.now();
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
+  const backends = resolveConfiguredOpenAiBackends(baseUrl);
+  if (backends.length === 0) {
     return {
       ok: false,
       providerKey: 'openai_compatible',
@@ -378,58 +477,154 @@ async function runOpenAiCompatible(
       latencyMs: 0,
       usedFallback: false,
       errorCode: 'unconfigured',
-      error: 'OPENAI_API_KEY is not configured on the server.',
+      error: 'No OPENAI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY is configured on the server.',
     };
   }
 
-  const normalizedBase = (baseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const endpoint = normalizedBase.endsWith('/chat/completions')
-    ? normalizedBase
-    : `${normalizedBase}/chat/completions`;
   const messages = [
     { role: 'system', content: req.systemInstruction },
     ...req.messages.map((m) => ({ role: m.role, content: m.content })),
   ];
-  const { signal, cleanup } = combineSignals(req.timeoutMs ?? 30_000, req.signal);
 
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: req.maxOutputTokens ?? 1024,
-        messages,
-      }),
-      signal,
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-      error?: { message?: string };
-    };
-    if (!res.ok) {
-      throw new Error(`${res.status} ${data.error?.message || 'OpenAI-compatible request failed'}`);
+  let lastFailure: WafulaGenerateResult | null = null;
+  const attemptSummaries: string[] = [];
+
+  for (let i = 0; i < backends.length; i += 1) {
+    const backend = backends[i];
+    const endpoint = normalizeOpenAiChatEndpoint(backend.baseUrl);
+    const primaryModel =
+      !model || model === DEFAULT_OPENAI_MODEL ? backend.defaultModel : model;
+    const modelsToTry = Array.from(new Set([primaryModel, ...backend.fallbackModels]));
+
+    let triedDiscovery = false;
+    for (let m = 0; m < modelsToTry.length; m += 1) {
+      const effectiveModel = modelsToTry[m];
+      const { signal, cleanup } = combineSignals(req.timeoutMs ?? 30_000, req.signal);
+
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${backend.apiKey}`,
+        };
+        if (backend.id === 'openrouter') {
+          headers['HTTP-Referer'] = 'https://mwalimuhub.app';
+          headers['X-Title'] = 'Mwalimu Hub Wafula AI';
+        }
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: effectiveModel,
+            max_tokens: req.maxOutputTokens ?? 1024,
+            messages,
+          }),
+          signal,
+        });
+
+        const rawText = await res.text();
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        const looksLikeHtml =
+          contentType.includes('text/html') || /^\s*<(?:!doctype|html)/i.test(rawText);
+        let data: {
+          choices?: Array<{ message?: { content?: string } }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+          error?: { message?: string; code?: string };
+        } = {};
+        if (!looksLikeHtml) {
+          try {
+            data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+          } catch {
+            data = {};
+          }
+        }
+
+        if (!res.ok) {
+          const endpointHost = (() => {
+            try {
+              const u = new URL(endpoint);
+              return `${u.host}${u.pathname}`;
+            } catch {
+              return backend.label;
+            }
+          })();
+          const detail = redactAiSecretText(
+            looksLikeHtml
+              ? `Non-API HTML page at ${endpointHost} (verify base URL)`
+              : data.error?.message ||
+                  rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) ||
+                  `${backend.label} request failed`
+          );
+          console.warn(
+            `[wafula-ai] ${backend.id} model=${effectiveModel} status=${res.status} endpoint=${endpointHost} detail=${detail}`
+          );
+          const err = new Error(`${res.status} ${detail}`);
+          const isModelMissing =
+            !looksLikeHtml &&
+            (res.status === 404 ||
+              /model.*(not found|decommission|unavailable|deprecated|does not exist)/i.test(detail));
+          if (isModelMissing && m === modelsToTry.length - 1 && !triedDiscovery) {
+            triedDiscovery = true;
+            const discovered = await discoverLiveModelsForBackend(backend, endpoint);
+            for (const candidate of discovered) {
+              if (!modelsToTry.includes(candidate)) modelsToTry.push(candidate);
+            }
+          }
+          if (isModelMissing && m < modelsToTry.length - 1) {
+            attemptSummaries.push(`${backend.label} (${effectiveModel}): HTTP ${res.status}`);
+            continue;
+          }
+          throw err;
+        }
+
+        if (looksLikeHtml) {
+          throw new Error(`${backend.label} returned HTML instead of JSON API response.`);
+        }
+
+        const text = (data.choices?.[0]?.message?.content || '').trim();
+        if (!text) throw new Error(`Empty response from ${backend.label}.`);
+
+        return {
+          ok: true,
+          providerKey: 'openai_compatible',
+          model: effectiveModel,
+          text,
+          tokensIn: data.usage?.prompt_tokens ?? estimateTokens(JSON.stringify(messages)),
+          tokensOut: data.usage?.completion_tokens ?? estimateTokens(text),
+          latencyMs: Date.now() - startedAt,
+          usedFallback: i > 0 || m > 0,
+        };
+      } catch (err) {
+        const classified = classifyProviderError(err);
+        const rawErr = redactAiSecretText(err instanceof Error ? err.message : String(err || ''));
+        attemptSummaries.push(`${backend.label}: ${rawErr.slice(0, 110) || classified.code}`);
+        lastFailure = {
+          ok: false,
+          providerKey: 'openai_compatible',
+          model: effectiveModel,
+          text: '',
+          tokensIn: 0,
+          tokensOut: 0,
+          latencyMs: Date.now() - startedAt,
+          usedFallback: i > 0 || m > 0,
+          error: classified.message,
+          errorCode: classified.code,
+        };
+        if (classified.code === 'aborted') return lastFailure;
+        // Move to next backend when current backend fails with auth/rate/network/upstream error
+        break;
+      } finally {
+        cleanup();
+      }
     }
-    const text = (data.choices?.[0]?.message?.content || '').trim();
-    if (!text) throw new Error('Empty response from OpenAI-compatible provider.');
+  }
 
-    return {
-      ok: true,
-      providerKey: 'openai_compatible',
-      model,
-      text,
-      tokensIn: data.usage?.prompt_tokens ?? estimateTokens(JSON.stringify(messages)),
-      tokensOut: data.usage?.completion_tokens ?? estimateTokens(text),
-      latencyMs: Date.now() - startedAt,
-      usedFallback: false,
-    };
-  } catch (err) {
-    const classified = classifyProviderError(err);
-    return {
+  const combinedMessage =
+    attemptSummaries.length > 0
+      ? `AI providers could not reply right now (${attemptSummaries.join(' | ')}).`
+      : lastFailure?.error || 'AI provider returned an unexpected error.';
+
+  return {
+    ...(lastFailure ?? {
       ok: false,
       providerKey: 'openai_compatible',
       model,
@@ -438,12 +633,10 @@ async function runOpenAiCompatible(
       tokensOut: 0,
       latencyMs: Date.now() - startedAt,
       usedFallback: false,
-      error: classified.message,
-      errorCode: classified.code,
-    };
-  } finally {
-    cleanup();
-  }
+      errorCode: 'upstream_error',
+    }),
+    error: combinedMessage.slice(0, 320),
+  };
 }
 
 export async function generateWithOrchestration(
@@ -467,6 +660,12 @@ export async function generateWithOrchestration(
       candidates.push(p);
     }
   }
+  // Automatically try any other provider whose server-side secret is configured
+  for (const p of ordered) {
+    if (p.credentialsConfigured && !candidates.some((c) => c.providerKey === p.providerKey)) {
+      candidates.push(p);
+    }
+  }
   if (candidates.length === 0 && ordered[0]) {
     candidates.push(ordered[0]);
   }
@@ -480,9 +679,7 @@ export async function generateWithOrchestration(
     const result =
       cfg.providerKey === 'gemini'
         ? await runGemini({ ...req, timeoutMs: req.timeoutMs ?? cfg.timeoutMs }, model)
-        : cfg.providerKey === 'anthropic'
-          ? await runAnthropic({ ...req, timeoutMs: req.timeoutMs ?? cfg.timeoutMs }, model, cfg.baseUrl)
-          : await runOpenAiCompatible({ ...req, timeoutMs: req.timeoutMs ?? cfg.timeoutMs }, model, cfg.baseUrl);
+        : await runOpenAiCompatible({ ...req, timeoutMs: req.timeoutMs ?? cfg.timeoutMs }, model, cfg.baseUrl);
 
     if (result.ok) {
       return { ...result, usedFallback: i > 0 };
@@ -502,7 +699,7 @@ export async function generateWithOrchestration(
       latencyMs: 0,
       usedFallback: false,
       errorCode: 'unconfigured',
-      error: 'No AI provider is configured yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY in Settings > Secrets.',
+      error: 'No AI provider is configured yet. Add GEMINI_API_KEY or OPENAI_API_KEY (or GROQ_API_KEY / OPENROUTER_API_KEY) in Settings > Secrets.',
     }
   );
 }

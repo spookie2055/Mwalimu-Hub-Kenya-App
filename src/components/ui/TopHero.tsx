@@ -1,8 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { MASCOT_ASSETS } from '../../lib/mascotAssets';
 import { SchoolBadge } from '../brand/SchoolBadge';
 import { MaterialSymbol } from './MaterialSymbol';
+import {
+  WafulaHeroAnimation,
+  type WafulaHeroMoment,
+  type WafulaHeroMood,
+} from './WafulaHeroAnimation';
 
 interface TopHeroProps {
   firstName: string;
@@ -17,13 +21,15 @@ interface TopHeroProps {
   /** Optional friendly action button inside the hero banner */
   ctaLabel?: string;
   onCtaClick?: () => void;
+  /** Subtle context-aware reaction for the live Wafula animation without restarting playback */
+  moment?: WafulaHeroMoment;
 }
 
-function getTimeGreeting(): string {
+function getTimeContext(): { greeting: string; mood: WafulaHeroMood } {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hour < 12) return { greeting: 'Good morning', mood: 'morning' };
+  if (hour < 17) return { greeting: 'Good afternoon', mood: 'afternoon' };
+  return { greeting: 'Good evening', mood: 'evening' };
 }
 
 export function TopHero({
@@ -38,30 +44,15 @@ export function TopHero({
   rightExtra,
   ctaLabel,
   onCtaClick,
+  moment = 'idle',
 }: TopHeroProps) {
-  const [bannerFailed, setBannerFailed] = useState(false);
-  const greeting = getTimeGreeting();
+  const { greeting, mood } = getTimeContext();
 
   return (
     <header className="px-3 sm:px-5 pt-3 sm:pt-4 print:hidden">
       <div className="max-w-6xl mx-auto relative overflow-hidden rounded-[28px] sm:rounded-[32px] bg-gradient-to-br from-[#d9eeff] via-[#e8f4ff] to-[#f4f9ff] border border-white/90 shadow-[0_14px_34px_-16px_rgba(30,64,145,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] min-h-[168px] sm:min-h-[196px] flex flex-col justify-between mh-pop-in">
-        {/* Friendly 3D cartoon mascot banner backdrop */}
-        {!bannerFailed && (
-          <img
-            src={MASCOT_ASSETS.heroBanner}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            onError={() => setBannerFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover object-[78%_52%] sm:object-[82%_45%] select-none pointer-events-none"
-          />
-        )}
-
-        {/* Soft left-to-right sky scrim to guarantee crisp text contrast on every screen width */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 pointer-events-none bg-gradient-to-r from-[#eaf4ff]/96 via-[#e9f4ff]/82 sm:via-[#e9f4ff]/52 to-transparent"
-        />
+        {/* Live muted seamless autoplay Wafula hero scene with poster, reduced-motion & contrast scrim */}
+        <WafulaHeroAnimation mood={mood} moment={moment} />
 
         {/* Top control row (school badge + actions) */}
         <div className="relative z-10 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 sm:pt-4">

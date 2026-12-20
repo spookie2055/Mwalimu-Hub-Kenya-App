@@ -1,8 +1,20 @@
-import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
+import {
+  DEFAULT_GEMINI_MODEL,
+  diagnoseGeminiError,
+  extractInteractionText,
+  getSharedGeminiClient,
+  resolveGeminiKey,
+} from './geminiClient.ts';
+import {
+  DEFAULT_OPENAI_MODEL,
+  getConfiguredProviderSummary,
+  resolveConfiguredOpenAiBackends,
+  runOpenAiCompatible,
+} from './wafulaProviders.ts';
 
-const FREE_MODEL = 'gemini-helium';
+const FREE_MODEL = DEFAULT_GEMINI_MODEL;
 const MAX_DAILY_PER_TICKET = 25;
 const MAX_DAILY_PER_IP = 250; // Shared school library Wi-Fi friendly
 const MAX_PER_MINUTE_PER_TICKET = 6;
@@ -160,38 +172,20 @@ function buildQuotaSnapshot(ticketKey: string, ipKey: string) {
   };
 }
 
-let cachedClientKey = '';
-let cachedClient: GoogleGenAI | null = null;
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-  if (!cachedClient || cachedClientKey !== apiKey) {
-    cachedClientKey = apiKey;
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedClient;
-}
-
 export function registerWafulaAssistantRoutes(app: Express): void {
   // Public status & remaining free-ticket counter (no login required)
   app.get('/api/wafula/status', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const ipKey = getClientIp(req);
     const ticketKey = getTicketId(req);
-    const configured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const keyInfo = resolveGeminiKey();
+    const providers = getConfiguredProviderSummary();
     res.json({
       ok: true,
       assistant: 'Wafula',
       model: FREE_MODEL,
-      configured,
+      configured: keyInfo.configured || resolveConfiguredOpenAiBackends().length > 0,
+      providers,
       requiresLogin: false,
       quota: buildQuotaSnapshot(ticketKey, ipKey),
     });
@@ -256,11 +250,12 @@ export function registerWafulaAssistantRoutes(app: Express): void {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const { ai } = getSharedGeminiClient();
+    const fallbackBackends = resolveConfiguredOpenAiBackends();
+    if (!ai && fallbackBackends.length === 0) {
       res.status(503).json({
         error:
-          'Wafula AI is waiting for a Gemini API key on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+          'Wafula AI is waiting for an AI API key on the server. Add GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or OPENAI_API_KEY in Settings > Secrets.',
         code: 'ai_not_configured',
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });
@@ -313,18 +308,69 @@ export function registerWafulaAssistantRoutes(app: Express): void {
             ]
           : question;
 
-      const interaction = await ai.interactions.create({
-        model: FREE_MODEL,
-        input: inputPayload,
-        system_instruction: buildSystemInstruction(mode, grade, subject),
-        generation_config: {
-          thinking_level: 'low',
-        },
-        store: false,
-      });
+      const systemInstruction = buildSystemInstruction(mode, grade, subject);
+      let answer = '';
+      let usedModel = FREE_MODEL;
+      let geminiError: unknown = null;
 
-      const answer = (interaction.output_text || '').trim();
+      if (ai) {
+        try {
+          const interaction = await ai.interactions.create({
+            model: FREE_MODEL,
+            input: inputPayload,
+            system_instruction: systemInstruction,
+            generation_config: {
+              thinking_level: 'low',
+            },
+            store: false,
+          });
+          answer = extractInteractionText(interaction);
+        } catch (err) {
+          geminiError = err;
+        }
+      }
+
+      if (!answer && fallbackBackends.length > 0) {
+        const fallbackRes = await runOpenAiCompatible(
+          {
+            systemInstruction,
+            messages: [
+              ...sanitizedHistory.map((item) => ({ role: item.role, content: item.text })),
+              { role: 'user', content: question },
+            ],
+            maxOutputTokens: 700,
+            timeoutMs: 25_000,
+          },
+          DEFAULT_OPENAI_MODEL,
+          ''
+        );
+        if (fallbackRes.ok && fallbackRes.text) {
+          answer = fallbackRes.text;
+          usedModel = fallbackRes.model;
+        } else if (!geminiError) {
+          // Refund ticket before returning honest upstream error
+          ticketMinute.count = Math.max(0, ticketMinute.count - 1);
+          ticketDay.count = Math.max(0, ticketDay.count - 1);
+          ipDay.count = Math.max(0, ipDay.count - 1);
+          const status =
+            fallbackRes.errorCode === 'rate_limited'
+              ? 429
+              : fallbackRes.errorCode === 'timeout'
+                ? 504
+                : fallbackRes.errorCode === 'unconfigured'
+                  ? 503
+                  : 502;
+          res.status(status).json({
+            error: fallbackRes.error || 'Wafula AI providers could not respond right now.',
+            code: fallbackRes.errorCode || 'upstream_error',
+            quota: buildQuotaSnapshot(ticketKey, ipKey),
+          });
+          return;
+        }
+      }
+
       if (!answer) {
+        if (geminiError) throw geminiError;
         throw new Error('Wafula returned an empty response. Please rephrase your question.');
       }
 
@@ -332,7 +378,7 @@ export function registerWafulaAssistantRoutes(app: Express): void {
         ok: true,
         reply: answer,
         assistant: 'Wafula',
-        model: FREE_MODEL,
+        model: usedModel,
         mode,
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });
@@ -342,36 +388,10 @@ export function registerWafulaAssistantRoutes(app: Express): void {
       ticketDay.count = Math.max(0, ticketDay.count - 1);
       ipDay.count = Math.max(0, ipDay.count - 1);
 
-      const rawMsg = err instanceof Error ? err.message : String(err || 'Upstream AI error');
-      const lower = rawMsg.toLowerCase();
-
-      if (lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
-        res.status(429).json({
-          error:
-            'The free AI ticket limit was reached momentarily. Please wait a minute and try again.',
-          code: 'upstream_quota',
-          quota: buildQuotaSnapshot(ticketKey, ipKey),
-        });
-        return;
-      }
-
-      if (
-        lower.includes('api_key_invalid') ||
-        lower.includes('permission_denied') ||
-        lower.includes('403')
-      ) {
-        res.status(503).json({
-          error:
-            'Please check GEMINI_API_KEY in Settings > Secrets so Wafula can answer questions.',
-          code: 'api_key_invalid',
-          quota: buildQuotaSnapshot(ticketKey, ipKey),
-        });
-        return;
-      }
-
-      res.status(502).json({
-        error: rawMsg.slice(0, 240) || 'Wafula could not reach the AI service right now.',
-        code: 'upstream_error',
+      const diagnosed = diagnoseGeminiError(err);
+      res.status(diagnosed.httpStatus).json({
+        error: diagnosed.message,
+        code: diagnosed.code === 'rate_limited' ? 'upstream_quota' : diagnosed.code,
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });
     } finally {
