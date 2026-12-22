@@ -11,6 +11,7 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -19,7 +20,23 @@ export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const db: Firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance(firebaseApp: FirebaseApp, databaseId: string): Firestore {
+  try {
+    return initializeFirestore(
+      firebaseApp,
+      {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      databaseId
+    );
+  } catch {
+    return getFirestore(firebaseApp, databaseId);
+  }
+}
+
+export const db: Firestore = createFirestoreInstance(app, firebaseConfig.firestoreDatabaseId);
 export const auth: Auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();
@@ -81,20 +98,22 @@ export type FirestoreConnectionState = 'checking' | 'connected' | 'offline' | 'e
 
 let bootCheckPromise: Promise<FirestoreConnectionState> | null = null;
 
-export async function testConnection(): Promise<FirestoreConnectionState> {
-  if (bootCheckPromise) return bootCheckPromise;
+export async function testConnection(force = false): Promise<FirestoreConnectionState> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'offline';
+  }
+  if (bootCheckPromise && !force) return bootCheckPromise;
   bootCheckPromise = (async (): Promise<FirestoreConnectionState> => {
     try {
       await getDocFromServer(doc(db, 'test', 'connection'));
       return 'connected';
     } catch (error) {
-      if (error instanceof Error && error.message.includes('the client is offline')) {
-        console.error('Please check your Firebase configuration.');
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('the client is offline')) {
         return 'offline';
       }
-      // Permission-denied or not-found still confirms server reachability; re-log unexpected issues cleanly
-      const msg = error instanceof Error ? error.message : String(error);
-      if (/offline|unavailable|network/i.test(msg)) {
+      // Permission-denied or not-found confirms server reachability
+      if (/offline|unavailable|network|failed to fetch|deadline/i.test(msg)) {
         return 'offline';
       }
       return 'connected';
