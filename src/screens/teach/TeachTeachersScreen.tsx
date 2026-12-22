@@ -6,6 +6,7 @@ import {
   KeyRound,
   Mail,
   Pencil,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -40,6 +41,7 @@ import { useDocs } from '../../hooks/useDocs';
 import { saveDoc } from '../../lib/docs';
 import { formatServerError, isSessionExpiredError } from '../../lib/errors';
 import { formatShortDate } from '../../lib/learnHelpers';
+import { getDefaultAccountPassword } from '../../lib/defaultPassword';
 import { getSafeBadgeUrl } from '../../lib/resultsHelpers';
 import { notifySessionExpired } from '../../lib/sessionEvents';
 import { sendPasswordResetOtp, verifyOtpAndResetPassword } from '../../lib/otpAuth';
@@ -235,6 +237,10 @@ export function TeachTeachersScreen() {
   // Remove confirm sheet
   const [removeTarget, setRemoveTarget] = useState<UserProfile | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+
+  // One-click reset to default password confirm sheet
+  const [defaultResetTarget, setDefaultResetTarget] = useState<UserProfile | null>(null);
+  const [defaultResetting, setDefaultResetting] = useState(false);
 
   // Password request actions
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
@@ -575,6 +581,37 @@ export function TeachTeachersScreen() {
       showError(err);
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleConfirmDefaultReset = async () => {
+    if (!defaultResetTarget) return;
+    const defaultPwd = getDefaultAccountPassword({
+      role: defaultResetTarget.role,
+      username: defaultResetTarget.username,
+    });
+    const targetName = defaultResetTarget.name || defaultResetTarget.username;
+    const targetUsername = defaultResetTarget.username;
+    setDefaultResetting(true);
+    try {
+      const res = await callEdgeFunction<{ password?: string }>('api', {
+        action: 'reset_password',
+        id: defaultResetTarget.id,
+        password: defaultPwd,
+      });
+      setDefaultResetTarget(null);
+      setCopied(false);
+      setOneTimeSecret({
+        title: `Default password set for ${targetName}`,
+        username: targetUsername,
+        password: res.password ?? defaultPwd,
+      });
+      showSuccess(`Account reset to default password for ${targetName}.`);
+      await loadTeachers();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setDefaultResetting(false);
     }
   };
 
@@ -923,6 +960,16 @@ export function TeachTeachersScreen() {
                           <span className="truncate">Reset password</span>
                         </button>
 
+                        <button
+                          type="button"
+                          disabled={isRemoving || defaultResetting}
+                          onClick={() => setDefaultResetTarget(t)}
+                          className="btn-tonal !min-h-[44px] !px-3 text-xs inline-flex items-center justify-center gap-1.5 min-w-0 !bg-[var(--mh-ae-bg)] !text-[var(--mh-ae)]"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">Reset default</span>
+                        </button>
+
                         {!isSelf && (
                           <button
                             type="button"
@@ -1116,15 +1163,30 @@ export function TeachTeachersScreen() {
                 (@{resetTarget.username}).
               </p>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   required
                   value={resetPwd}
                   onChange={(e) => setResetPwd(e.target.value)}
                   placeholder="New password"
-                  className="flex-1 num"
+                  className="flex-1 min-w-[160px] num"
                 />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setResetPwd(
+                      getDefaultAccountPassword({
+                        role: resetTarget.role,
+                        username: resetTarget.username,
+                      })
+                    )
+                  }
+                  className="btn-tonal !min-h-[48px] !px-3 text-xs shrink-0 inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Default</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setResetPwd(generateTempPassword())}
@@ -1205,6 +1267,25 @@ export function TeachTeachersScreen() {
             </div>
           )}
         </Sheet>
+
+        <ConfirmSheet
+          open={Boolean(defaultResetTarget)}
+          onClose={() => {
+            if (!defaultResetting) setDefaultResetTarget(null);
+          }}
+          onConfirm={() => void handleConfirmDefaultReset()}
+          title={`Reset ${defaultResetTarget?.name || defaultResetTarget?.username || 'account'} to default?`}
+          description={
+            defaultResetTarget
+              ? `This immediately resets @${defaultResetTarget.username}'s password to the default (${getDefaultAccountPassword({
+                  role: defaultResetTarget.role,
+                  username: defaultResetTarget.username,
+                })}). Share it once so they can sign in and set a new password.`
+              : ''
+          }
+          confirmLabel="Reset to default"
+          busy={defaultResetting}
+        />
       </div>
     </M3PullToRefresh>
   );

@@ -9,6 +9,24 @@
 
 create extension if not exists pgcrypto;
 
+-- Ensure prerequisite table from 20261219_monetisation_engine.sql exists
+do $$
+begin
+  if to_regclass('public.sms_provider_configurations') is null then
+    raise exception 'Run supabase/migrations/20261219_monetisation_engine.sql first before running 20261220_texin_sms_provider.sql.';
+  end if;
+end $$;
+
+-- Ensure immutable ledger trigger helper exists even if re-run standalone
+create or replace function public.prevent_ledger_mutation()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'ledger table is immutable; create a reversing entry instead.';
+end;
+$$;
+
 -- 1. Upgrade sms_provider_configurations with routing, health, balance & live-test metadata
 alter table public.sms_provider_configurations
   add column if not exists priority integer not null default 10,

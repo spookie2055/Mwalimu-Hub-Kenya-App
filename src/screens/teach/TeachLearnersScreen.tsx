@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
@@ -43,6 +44,7 @@ import {
   buildLearnerFormValues,
   type LearnerFormValues,
 } from '../../components/teach/LearnerFormModal';
+import { getDefaultAccountPassword } from '../../lib/defaultPassword';
 import {
   LearnerIdCard,
   LearnerIdCardsPrintSheet,
@@ -243,10 +245,19 @@ export function TeachLearnersScreen() {
   // Reset student password modal
   const [resetTarget, setResetTarget] = useState<{
     learnerName: string;
+    adm: string;
     studentProfile: UserProfile;
   } | null>(null);
   const [resetPwd, setResetPwd] = useState('');
   const [resettingPwd, setResettingPwd] = useState(false);
+
+  // One-click reset student to default password confirm sheet
+  const [defaultResetTarget, setDefaultResetTarget] = useState<{
+    learnerName: string;
+    adm: string;
+    studentProfile: UserProfile;
+  } | null>(null);
+  const [defaultResettingPwd, setDefaultResettingPwd] = useState(false);
 
   // One-time secret modal
   const [oneTimeSecret, setOneTimeSecret] = useState<OneTimeCredentials | null>(null);
@@ -693,9 +704,55 @@ export function TeachLearnersScreen() {
     }
     setResetTarget({
       learnerName: String(body.name ?? 'Learner'),
+      adm: String(body.adm ?? ''),
       studentProfile,
     });
     setResetPwd(generateTempPassword());
+  };
+
+  const openDefaultResetStudent = (doc: DocRecord<Record<string, unknown>>) => {
+    setActionTargetDoc(null);
+    const body = doc.body ?? {};
+    const learnerId = getLearnerIdFromPath(doc.path, body);
+    const studentProfile = studentProfileByLearnerId.get(learnerId);
+    if (!studentProfile) {
+      showError('This learner does not have a login yet. Choose Create login first.');
+      return;
+    }
+    setDefaultResetTarget({
+      learnerName: String(body.name ?? 'Learner'),
+      adm: String(body.adm ?? ''),
+      studentProfile,
+    });
+  };
+
+  const handleConfirmDefaultResetStudent = async () => {
+    if (!defaultResetTarget) return;
+    const defaultPwd = getDefaultAccountPassword({
+      role: 'student',
+      adm: defaultResetTarget.adm,
+      username: defaultResetTarget.studentProfile.username,
+    });
+    setDefaultResettingPwd(true);
+    try {
+      await callApiFunction({
+        action: 'reset_password',
+        id: defaultResetTarget.studentProfile.id,
+        password: defaultPwd,
+      });
+      setCopiedSecret(false);
+      setOneTimeSecret({
+        title: `Default password set for ${defaultResetTarget.learnerName}`,
+        username: defaultResetTarget.studentProfile.username,
+        password: defaultPwd,
+      });
+      setDefaultResetTarget(null);
+      showSuccess('Student account reset to default password.');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setDefaultResettingPwd(false);
+    }
   };
 
   const handleResetStudentPassword = async (e: FormEvent) => {
@@ -1246,6 +1303,17 @@ export function TeachLearnersScreen() {
                     onClick={() => openResetPasswordModal(actionTargetDoc)}
                   />
                   <ListRow
+                    leadingIcon={RotateCcw}
+                    leadingTone="ae"
+                    title="Reset to default password"
+                    subtitle={`Sets ${getDefaultAccountPassword({
+                      role: 'student',
+                      adm: String(actionTargetBody.adm ?? ''),
+                    })}`}
+                    showChevron
+                    onClick={() => openDefaultResetStudent(actionTargetDoc)}
+                  />
+                  <ListRow
                     leadingIcon={actionTargetArchived ? ArchiveRestore : Archive}
                     leadingTone="navy"
                     title={actionTargetArchived ? 'Unarchive learner' : 'Archive learner'}
@@ -1391,15 +1459,31 @@ export function TeachLearnersScreen() {
         >
           {resetTarget && (
             <form onSubmit={handleResetStudentPassword} className="space-y-4" noValidate>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   required
                   value={resetPwd}
                   onChange={(e) => setResetPwd(e.target.value)}
                   placeholder="New password"
-                  className="flex-1 min-w-0 font-mono"
+                  className="flex-1 min-w-[160px] font-mono"
                 />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setResetPwd(
+                      getDefaultAccountPassword({
+                        role: 'student',
+                        adm: resetTarget.adm,
+                        username: resetTarget.studentProfile.username,
+                      })
+                    )
+                  }
+                  className="btn-tonal !min-h-[52px] !px-3.5 !text-xs shrink-0 inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Default</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setResetPwd(generateTempPassword())}
@@ -1428,6 +1512,27 @@ export function TeachLearnersScreen() {
             </form>
           )}
         </Sheet>
+
+        {/* ONE-CLICK RESET TO DEFAULT PASSWORD CONFIRMATION */}
+        <ConfirmSheet
+          open={Boolean(defaultResetTarget)}
+          onClose={() => {
+            if (!defaultResettingPwd) setDefaultResetTarget(null);
+          }}
+          onConfirm={() => void handleConfirmDefaultResetStudent()}
+          title={`Reset ${defaultResetTarget?.learnerName || 'learner'} to default?`}
+          description={
+            defaultResetTarget
+              ? `This immediately resets @${defaultResetTarget.studentProfile.username}'s password to ${getDefaultAccountPassword({
+                  role: 'student',
+                  adm: defaultResetTarget.adm,
+                  username: defaultResetTarget.studentProfile.username,
+                })}.`
+              : ''
+          }
+          confirmLabel="Reset to default"
+          busy={defaultResettingPwd}
+        />
 
         {/* ONE-TIME STUDENT CREDENTIALS BOTTOM SHEET */}
         <Sheet

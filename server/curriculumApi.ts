@@ -76,10 +76,10 @@ function getSupabaseUrl(): string {
   ).replace(/\/+$/, '');
 }
 
-let supabaseTablesAvailable: boolean | null = null;
+let supabaseTablesAvailable = false;
 
 async function probeSupabaseCurriculumTables(user: CurriculumSessionUser): Promise<boolean> {
-  if (supabaseTablesAvailable !== null) return supabaseTablesAvailable;
+  if (supabaseTablesAvailable) return true;
   if (!user.token || !user.anonKey) return false;
   try {
     const res = await fetch(
@@ -92,10 +92,40 @@ async function probeSupabaseCurriculumTables(user: CurriculumSessionUser): Promi
         signal: AbortSignal.timeout(4_000),
       }
     );
-    supabaseTablesAvailable = res.ok;
-    return res.ok;
+    if (res.ok) {
+      supabaseTablesAvailable = true;
+      return true;
+    }
+    return false;
   } catch {
     return false;
+  }
+}
+
+async function mirrorCurriculumRowToSupabase(
+  user: CurriculumSessionUser,
+  table: string,
+  row: Record<string, unknown>,
+  onConflict?: string
+): Promise<void> {
+  if (!user.token || !user.anonKey) return;
+  try {
+    const available = await probeSupabaseCurriculumTables(user);
+    if (!available) return;
+    const url = `${getSupabaseUrl()}/rest/v1/${table}${onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : ''}`;
+    await fetch(url, {
+      method: 'POST',
+      headers: {
+        apikey: user.anonKey,
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+        Prefer: onConflict ? 'resolution=merge-duplicates,return=minimal' : 'return=minimal',
+      },
+      body: JSON.stringify(row),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    // Non-blocking mirror: local store remains authoritative fallback if RLS/network fails
   }
 }
 
@@ -507,6 +537,23 @@ export function registerCurriculumRoutes(
       sanitizeText(req.body?.reason, 300)
     );
     saveCurriculumStore(state, storePath);
+    void mirrorCurriculumRowToSupabase(
+      auth.user,
+      'school_curriculum_settings',
+      {
+        school_id: schoolId,
+        active_version_tag: settings.activeVersionTag,
+        custom_label: settings.customLabel ?? null,
+        enabled_grade_codes: settings.enabledGradeCodes,
+        enabled_learning_area_keys: settings.enabledLearningAreaKeys,
+        auto_inherit_defaults: settings.autoInheritDefaults,
+        require_headteacher_approval: settings.requireHeadteacherApproval,
+        last_synced_at: settings.lastSyncedAt,
+        updated_by: auth.user.userId,
+        updated_at: settings.updatedAt,
+      },
+      'school_id'
+    );
     res.json({ ok: true, settings });
   });
 
@@ -621,6 +668,49 @@ export function registerCurriculumRoutes(
       reason
     );
     saveCurriculumStore(state, storePath);
+    void mirrorCurriculumRowToSupabase(
+      auth.user,
+      'school_curriculum_overrides',
+      {
+        id: override.id,
+        school_id: override.schoolId,
+        base_version_tag: override.baseVersionTag,
+        entity_type: override.entityType,
+        target_key: override.targetKey,
+        parent_key: override.parentKey ?? null,
+        grade_code: override.gradeCode,
+        learning_area_code: override.learningAreaCode,
+        operation: override.operation,
+        payload: override.payload,
+        reason: override.reason ?? null,
+        badge: override.badge,
+        approval_status: override.approvalStatus,
+        created_by: auth.user.userId,
+        created_by_name: override.createdByName ?? null,
+        created_at: override.createdAt,
+        updated_at: override.updatedAt,
+      },
+      'school_id,entity_type,target_key'
+    );
+    if (changeRequest) {
+      void mirrorCurriculumRowToSupabase(auth.user, 'curriculum_change_requests', {
+        id: changeRequest.id,
+        school_id: changeRequest.schoolId,
+        request_type: changeRequest.requestType,
+        entity_type: changeRequest.entityType,
+        target_key: changeRequest.targetKey ?? null,
+        grade_code: changeRequest.gradeCode ?? null,
+        learning_area_code: changeRequest.learningAreaCode ?? null,
+        title: changeRequest.title,
+        description: changeRequest.description,
+        proposed_payload: changeRequest.proposedPayload,
+        status: changeRequest.status,
+        submitted_by: auth.user.userId,
+        submitted_by_name: changeRequest.submittedByName,
+        submitted_by_role: changeRequest.submittedByRole,
+        created_at: changeRequest.createdAt,
+      });
+    }
     res.status(201).json({ ok: true, override, changeRequest });
   });
 
@@ -925,6 +1015,23 @@ export function registerCurriculumRoutes(
       description
     );
     saveCurriculumStore(state, storePath);
+    void mirrorCurriculumRowToSupabase(auth.user, 'curriculum_change_requests', {
+      id: item.id,
+      school_id: item.schoolId,
+      request_type: item.requestType,
+      entity_type: item.entityType,
+      target_key: item.targetKey ?? null,
+      grade_code: item.gradeCode ?? null,
+      learning_area_code: item.learningAreaCode ?? null,
+      title: item.title,
+      description: item.description,
+      proposed_payload: item.proposedPayload,
+      status: item.status,
+      submitted_by: auth.user.userId,
+      submitted_by_name: item.submittedByName,
+      submitted_by_role: item.submittedByRole,
+      created_at: item.createdAt,
+    });
     res.status(201).json({ ok: true, request: item });
   });
 
@@ -1057,6 +1164,27 @@ export function registerCurriculumRoutes(
     };
     state.teachingRecords.unshift(record);
     saveCurriculumStore(state, storePath);
+    void mirrorCurriculumRowToSupabase(
+      auth.user,
+      'curriculum_teaching_records',
+      {
+        id: record.id,
+        school_id: record.schoolId,
+        grade_code: record.gradeCode,
+        learning_area_code: record.learningAreaCode,
+        strand_name: record.strandName,
+        sub_strand_key: record.subStrandKey,
+        sub_strand_name: record.subStrandName,
+        teacher_id: auth.user.userId,
+        teacher_name: record.teacherName ?? null,
+        taught_date: record.taughtDate,
+        scheme_id: record.schemeId ?? null,
+        lesson_key: record.lessonKey ?? null,
+        notes: record.notes ?? null,
+        created_at: record.createdAt,
+      },
+      'school_id,sub_strand_key,taught_date,teacher_id'
+    );
     res.status(201).json({ ok: true, record, deduplicated: false });
   });
 
