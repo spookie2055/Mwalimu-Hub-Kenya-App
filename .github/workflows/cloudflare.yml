@@ -43,7 +43,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.check_cf.outputs.ready == 'true'
-        run: npm ci
+        run: npm ci --include=dev
 
       - name: Build production bundle
         if: steps.check_cf.outputs.ready == 'true'
@@ -58,4 +58,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: npm
           command: deploy
