@@ -6,6 +6,7 @@ import {
 } from './teachHelpers';
 import { markToCbc, type CbcCategory, type CbcLevel } from './cbc';
 import type { MeritRow, SubjectAnalysisRow } from './resultsHelpers';
+import { gradeHasExamParticipation } from './weightedProgress';
 import type { DocRecord, UserProfile } from '../types/app';
 
 export interface ExamTrendPoint {
@@ -593,6 +594,9 @@ export function buildSchoolLevelAnalysis({
     const key = normalizeGradeKey(grade);
     const data = gradeDataMap.get(key);
     if (!data) continue;
+
+    // A class with zero exam entries did not participate — exclude it from analysis completely
+    if (!gradeHasExamParticipation(data.meritList)) continue;
 
     const assessedRows = data.meritList.filter((r) => r.validCount > 0);
     totalAssessed += assessedRows.length;

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Calendar,
   Check,
   CheckCircle2,
   Eraser,
   Eye,
+  Link2,
   LockOpen,
   Pencil,
   PenTool,
   Plus,
   Share2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -39,6 +42,11 @@ import {
   normalizeGradeKey,
   sortGrades,
 } from '../../lib/teachHelpers';
+import {
+  EXAM_CATEGORY_LABELS,
+  inferExamCategory,
+  type ExamCategory,
+} from '../../lib/weightedProgress';
 import type { DocRecord } from '../../types/app';
 import {
   Chip,
@@ -131,6 +139,7 @@ function matchesCbcLevel(gradeStr: string, level: CbcSchoolLevel): boolean {
 }
 
 export function ExamsManagerSection() {
+  const navigate = useNavigate();
   const { profile, activeSchool, activeSchoolId, isPlatformAdmin } = useAuth();
   const { showError, showSuccess } = useToast();
   const {
@@ -165,13 +174,20 @@ export function ExamsManagerSection() {
   // [UX] Collapsed create-exam modal state + [10] Exam Scope & Subjects state
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [scopeMode, setScopeMode] = useState<ExamScopeMode>('school');
+  const [newCategory, setNewCategory] = useState<ExamCategory>('exam');
+  const [scopeMode, setScopeMode] = useState<ExamScopeMode>('multiple');
   const [scopeLevel, setScopeLevel] = useState<CbcSchoolLevel>('jss');
   const [selectedGrades, setSelectedGrades] = useState<string[] | null>(null);
   const [subjectMode, setSubjectMode] = useState<'full' | 'selected'>('full');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
   const [customSubjectInput, setCustomSubjectInput] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Edit participating classes & category sheet
+  const [editScopeTarget, setEditScopeTarget] = useState<DocRecord<Record<string, unknown>> | null>(null);
+  const [editScopeGrades, setEditScopeGrades] = useState<string[]>([]);
+  const [editScopeCategory, setEditScopeCategory] = useState<ExamCategory>('exam');
+  const [savingScope, setSavingScope] = useState(false);
 
   // Inline rename state
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
@@ -213,18 +229,38 @@ export function ExamsManagerSection() {
     return sortGrades(Array.from(map.values()));
   }, [learnerDocs, profile]);
 
+  const learnerCountByGrade = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const doc of learnerDocs) {
+      if (!isLearnerArchived(doc.body) && doc.body?.grade) {
+        const key = normalizeGradeKey(String(doc.body.grade));
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [learnerDocs]);
+
+  const gradesWithLearners = useMemo(
+    () =>
+      availableGradeChoices.filter(
+        (g) => (learnerCountByGrade.get(normalizeGradeKey(g)) ?? 0) > 0
+      ),
+    [availableGradeChoices, learnerCountByGrade]
+  );
+
   const activeNewGrades = useMemo(() => {
-    if (scopeMode === 'school') return availableGradeChoices;
+    if (scopeMode === 'school') {
+      return gradesWithLearners.length > 0 ? gradesWithLearners : availableGradeChoices;
+    }
     if (scopeMode === 'level') {
-      const matched = availableGradeChoices.filter((g) => matchesCbcLevel(g, scopeLevel));
-      return matched.length > 0 ? matched : availableGradeChoices;
+      return availableGradeChoices.filter((g) => matchesCbcLevel(g, scopeLevel));
     }
     if (scopeMode === 'single') {
-      const first = selectedGrades?.[0] ?? availableGradeChoices[0];
+      const first = selectedGrades?.[0] ?? gradesWithLearners[0] ?? availableGradeChoices[0];
       return first ? [first] : [];
     }
-    return selectedGrades ?? availableGradeChoices;
-  }, [scopeMode, scopeLevel, selectedGrades, availableGradeChoices]);
+    return selectedGrades ?? [];
+  }, [scopeMode, scopeLevel, selectedGrades, gradesWithLearners, availableGradeChoices]);
 
   const sortedExams = useMemo(() => {
     return [...examDocs].sort((a, b) => getExamTimestamp(b) - getExamTimestamp(a));
@@ -287,7 +323,7 @@ export function ExamsManagerSection() {
       setSelectedGrades([g]);
       return;
     }
-    const current = selectedGrades ?? availableGradeChoices;
+    const current = selectedGrades ?? [];
     const exists = current.includes(g);
     setSelectedGrades(
       exists ? current.filter((x) => x !== g) : sortGrades([...current, g])
@@ -296,13 +332,68 @@ export function ExamsManagerSection() {
 
   const openCreateSheet = () => {
     setNewTitle('');
-    setScopeMode('school');
+    setNewCategory('exam');
+    setScopeMode('multiple');
     setScopeLevel('jss');
-    setSelectedGrades(availableGradeChoices);
+    setSelectedGrades(
+      gradesWithLearners.length > 0 ? [...gradesWithLearners] : []
+    );
     setSubjectMode('full');
     setSelectedSubjects([]);
     setCustomSubjectInput('');
     setCreateOpen(true);
+  };
+
+  const openEditScopeSheet = (doc: DocRecord<Record<string, unknown>>) => {
+    const body = doc.body ?? {};
+    const existingGrades = Array.isArray(body.grades)
+      ? (body.grades as unknown[]).map(String).filter(Boolean).map(formatGradeLabel)
+      : [];
+    setEditScopeTarget(doc);
+    setEditScopeGrades(
+      existingGrades.length > 0 ? sortGrades(existingGrades) : [...gradesWithLearners]
+    );
+    setEditScopeCategory(inferExamCategory(body));
+  };
+
+  const toggleEditScopeGrade = (g: string) => {
+    setEditScopeGrades((prev) =>
+      prev.includes(g) ? prev.filter((x) => x !== g) : sortGrades([...prev, g])
+    );
+  };
+
+  const handleSaveEditScope = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editScopeTarget) return;
+    if (editScopeGrades.length === 0) {
+      showError('Select at least one class involved in this exam.');
+      return;
+    }
+    setSavingScope(true);
+    try {
+      const nextMode: ExamScopeMode =
+        editScopeGrades.length === 1
+          ? 'single'
+          : editScopeGrades.length === gradesWithLearners.length && gradesWithLearners.length > 0
+          ? 'school'
+          : 'multiple';
+      await saveDoc(editScopeTarget.path, {
+        grades: editScopeGrades,
+        scopeMode: nextMode,
+        scopeLabel:
+          editScopeGrades.length === 1
+            ? editScopeGrades[0]
+            : `${editScopeGrades.length} classes`,
+        category: editScopeCategory,
+      });
+      setEditScopeTarget(null);
+      showSuccess('Participating classes and assessment type updated.');
+      await refetchExams();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSavingScope(false);
+    }
   };
 
   const toggleCreateSubject = (code: string) => {
@@ -353,6 +444,7 @@ export function ExamsManagerSection() {
       await saveDoc(`exams/${examId}`, {
         id: examId,
         title,
+        category: newCategory,
         closed: false,
         vis: 'draft',
         created: new Date().toISOString(),
@@ -711,6 +803,14 @@ export function ExamsManagerSection() {
           <Pill tone="me" className="num">
             {sortedExams.length} {sortedExams.length === 1 ? 'exam' : 'exams'}
           </Pill>
+          <button
+            type="button"
+            onClick={() => navigate('/teach/results?tab=progress')}
+            className="btn-tonal !min-h-[44px] !px-3.5 text-xs inline-flex items-center gap-1.5"
+          >
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            <span>Link averages</span>
+          </button>
           {/* [UX] Collapsed Create Exam Form button */}
           <button
             type="button"
@@ -772,6 +872,10 @@ export function ExamsManagerSection() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <Pill tone={isClosed ? 'ee' : 'ae'}>
                         {isClosed ? 'Published (Closed)' : 'Open for marks'}
+                      </Pill>
+
+                      <Pill tone="me">
+                        {EXAM_CATEGORY_LABELS[inferExamCategory(body)]}
                       </Pill>
 
                       <Pill tone={visMeta.tone}>
@@ -892,6 +996,16 @@ export function ExamsManagerSection() {
                       <button
                         type="button"
                         disabled={isBusy}
+                        onClick={() => openEditScopeSheet(doc)}
+                        className="btn-tonal !min-h-[48px] !px-4 text-xs"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Classes</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
                         onClick={() => startInlineRename(doc)}
                         className="btn-tonal !min-h-[48px] !px-4 text-xs"
                       >
@@ -967,13 +1081,41 @@ export function ExamsManagerSection() {
           </div>
 
           <div className="space-y-1.5">
+            <span className="mh-label block">Assessment type</span>
+            <div className="flex flex-wrap gap-2">
+              {(['exam', 'cat', 'quiz'] as const).map((cat) => (
+                <Chip
+                  key={cat}
+                  selected={newCategory === cat}
+                  onClick={() => setNewCategory(cat)}
+                >
+                  {EXAM_CATEGORY_LABELS[cat]}
+                </Chip>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
             <span className="mh-label block">Exam scope</span>
             <div className="flex flex-wrap gap-2">
               {(Object.keys(SCOPE_MODE_LABELS) as ExamScopeMode[]).map((mode) => (
                 <Chip
                   key={mode}
                   selected={scopeMode === mode}
-                  onClick={() => setScopeMode(mode)}
+                  onClick={() => {
+                    setScopeMode(mode);
+                    if (mode === 'single') {
+                      const first =
+                        activeNewGrades[0] ?? gradesWithLearners[0] ?? availableGradeChoices[0];
+                      setSelectedGrades(first ? [first] : []);
+                    } else if (mode === 'multiple' || mode === 'custom') {
+                      setSelectedGrades(
+                        activeNewGrades.length > 0
+                          ? [...activeNewGrades]
+                          : [...gradesWithLearners]
+                      );
+                    }
+                  }}
                 >
                   {SCOPE_MODE_LABELS[mode]}
                 </Chip>
@@ -1001,29 +1143,88 @@ export function ExamsManagerSection() {
             </div>
           )}
 
-          {(scopeMode === 'single' || scopeMode === 'multiple' || scopeMode === 'custom') && (
-            <div className="space-y-2 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-3">
+          <div className="space-y-2 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-3">
+            <div className="flex items-center justify-between gap-2">
               <p className="mh-label">
                 {scopeMode === 'single'
-                  ? 'Pick the single class'
-                  : 'Select classes included in this exam'}
+                  ? 'Pick the participating class'
+                  : 'Choose participating classes'}
               </p>
-              <div className="flex flex-wrap gap-2">
-                {availableGradeChoices.map((g) => (
+              {scopeMode !== 'single' && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScopeMode('multiple');
+                      setSelectedGrades(
+                        gradesWithLearners.length > 0
+                          ? [...gradesWithLearners]
+                          : [...availableGradeChoices]
+                      );
+                    }}
+                    className="text-[11px] font-extrabold text-[var(--mh-primary)]"
+                  >
+                    Active classes
+                  </button>
+                  <span className="text-[var(--mh-muted)]">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScopeMode('multiple');
+                      setSelectedGrades([...availableGradeChoices]);
+                    }}
+                    className="text-[11px] font-extrabold text-[var(--mh-primary)]"
+                  >
+                    All
+                  </button>
+                  <span className="text-[var(--mh-muted)]">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScopeMode('multiple');
+                      setSelectedGrades([]);
+                    }}
+                    className="text-[11px] font-bold text-[var(--mh-muted)]"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {availableGradeChoices.map((g) => {
+                const count = learnerCountByGrade.get(normalizeGradeKey(g)) ?? 0;
+                const isSelected = activeNewGrades.includes(g);
+                return (
                   <Chip
                     key={g}
-                    selected={activeNewGrades.includes(g)}
-                    onClick={() => toggleCreateGrade(g)}
+                    selected={isSelected}
+                    count={count}
+                    onClick={() => {
+                      if (scopeMode === 'school' || scopeMode === 'level') {
+                        const base = [...activeNewGrades];
+                        const exists = base.includes(g);
+                        setScopeMode('multiple');
+                        setSelectedGrades(
+                          exists ? base.filter((x) => x !== g) : sortGrades([...base, g])
+                        );
+                      } else {
+                        toggleCreateGrade(g);
+                      }
+                    }}
                   >
                     {g}
                   </Chip>
-                ))}
-              </div>
+                );
+              })}
             </div>
-          )}
+            <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+              Only classes with entered marks appear in exam analysis. Classes with zero entries are automatically excluded.
+            </p>
+          </div>
 
           <p className="text-xs font-semibold text-[var(--mh-muted)]">
-            Selected classes ({activeNewGrades.length}): {activeNewGrades.join(' · ') || 'None'}
+            Selected classes ({activeNewGrades.length}): {activeNewGrades.join(' · ') || 'None — select at least one'}
           </p>
 
           <div className="space-y-2">
@@ -1283,6 +1484,106 @@ export function ExamsManagerSection() {
         learnerDocs={learnerDocs}
         markDocs={markDocs}
       />
+
+      {/* Edit Participating Classes & Category Sheet */}
+      <Sheet
+        open={Boolean(editScopeTarget)}
+        onClose={() => {
+          if (!savingScope) setEditScopeTarget(null);
+        }}
+        title="Participating classes & type"
+        subtitle={
+          editScopeTarget
+            ? String(editScopeTarget.body?.title ?? editScopeTarget.body?.name ?? '')
+            : undefined
+        }
+      >
+        <form onSubmit={handleSaveEditScope} className="space-y-4">
+          <div className="space-y-1.5">
+            <span className="mh-label block">Assessment type</span>
+            <div className="flex flex-wrap gap-2">
+              {(['exam', 'cat', 'quiz'] as const).map((cat) => (
+                <Chip
+                  key={cat}
+                  selected={editScopeCategory === cat}
+                  onClick={() => setEditScopeCategory(cat)}
+                >
+                  {EXAM_CATEGORY_LABELS[cat]}
+                </Chip>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="mh-label">
+                Classes involved ({editScopeGrades.length})
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditScopeGrades(
+                      gradesWithLearners.length > 0
+                        ? [...gradesWithLearners]
+                        : [...availableGradeChoices]
+                    )
+                  }
+                  className="text-[11px] font-extrabold text-[var(--mh-primary)]"
+                >
+                  Active
+                </button>
+                <span className="text-[var(--mh-muted)]">·</span>
+                <button
+                  type="button"
+                  onClick={() => setEditScopeGrades([...availableGradeChoices])}
+                  className="text-[11px] font-extrabold text-[var(--mh-primary)]"
+                >
+                  All
+                </button>
+                <span className="text-[var(--mh-muted)]">·</span>
+                <button
+                  type="button"
+                  onClick={() => setEditScopeGrades([])}
+                  className="text-[11px] font-bold text-[var(--mh-muted)]"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {availableGradeChoices.map((g) => (
+                <Chip
+                  key={g}
+                  selected={editScopeGrades.includes(g)}
+                  count={learnerCountByGrade.get(normalizeGradeKey(g)) ?? 0}
+                  onClick={() => toggleEditScopeGrade(g)}
+                >
+                  {g}
+                </Chip>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-[var(--mh-line)]">
+            <button
+              type="button"
+              disabled={savingScope}
+              onClick={() => setEditScopeTarget(null)}
+              className="btn-tonal !min-h-[46px] !px-4 text-sm"
+            >
+              Cancel
+            </button>
+            <SaveButton
+              type="submit"
+              saving={savingScope}
+              idleLabel="Save changes"
+              savingLabel="Saving..."
+              className="!min-h-[46px] !px-5 text-sm"
+            />
+          </div>
+        </form>
+      </Sheet>
     </GlassCard>
   );
 }

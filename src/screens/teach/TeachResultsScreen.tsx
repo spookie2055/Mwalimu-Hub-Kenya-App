@@ -21,6 +21,7 @@ import {
   SchoolManagementAnalysisPanel,
   TeacherOrGradeAnalysisPanel,
 } from '../../components/results/ResultsAnalysisPanel';
+import { WeightedProgressPanel } from '../../components/results/WeightedProgressPanel';
 import {
   SchoolPrintFooter,
   SchoolPrintLetterhead,
@@ -81,8 +82,9 @@ import {
   normalizeGradeKey,
   sortGrades,
 } from '../../lib/teachHelpers';
+import { gradeHasExamParticipation } from '../../lib/weightedProgress';
 
-type ResultsTab = 'merit' | 'subjects' | 'analysis';
+type ResultsTab = 'merit' | 'subjects' | 'analysis' | 'progress';
 
 function formatDelta(val: number | null, suffix = ''): string {
   if (val === null) return '—';
@@ -127,12 +129,17 @@ export function TeachResultsScreen() {
   const [searchParams] = useSearchParams();
   const queryExamId = (searchParams.get('exam') ?? '').trim();
   const queryGrade = (searchParams.get('grade') ?? '').trim();
+  const queryTab = (searchParams.get('tab') ?? '').trim();
   const appliedQueryRef = useRef<string>('');
 
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [selectedGrade, setSelectedGrade] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<ResultsTab>('merit');
+  const [activeTab, setActiveTab] = useState<ResultsTab>(() =>
+    queryTab === 'progress' || queryTab === 'analysis' || queryTab === 'subjects'
+      ? queryTab
+      : 'merit'
+  );
   const [levelsOnly, setLevelsOnly] = useState<boolean>(brand.examOpts.levelsOnly);
   const [sharePortalOpen, setSharePortalOpen] = useState(false);
   const initializedLevelsDefaultRef = useRef(false);
@@ -251,20 +258,13 @@ export function TeachResultsScreen() {
   }, [selectedExam, isManagement, learnerDocs, assignEntries, profile?.cgrade]);
 
   useEffect(() => {
-    if (availableGrades.length === 0) {
-      setSelectedGrade('');
-      return;
+    if (queryTab === 'progress' || queryTab === 'analysis' || queryTab === 'subjects' || queryTab === 'merit') {
+      setActiveTab(queryTab);
     }
-    if (!selectedGrade || !availableGrades.some((g) => gradesMatch(g, selectedGrade))) {
-      setSelectedGrade(availableGrades[0]);
-    }
-  }, [availableGrades, selectedGrade]);
+  }, [queryTab]);
 
-  const gradeLearners = useMemo(
-    () => (selectedGrade ? extractGradeLearners(learnerDocs, selectedGrade) : []),
-    [learnerDocs, selectedGrade]
-  );
-
+  // Identify classes that actually have at least one exam entry for the selected exam.
+  // Classes with zero entries did not participate and must not appear as blank in analysis.
   const currentExamId = selectedExam
     ? String(selectedExam.body?.id ?? getDocIdFromPath(selectedExam.path))
     : '';
@@ -290,6 +290,43 @@ export function TeachResultsScreen() {
     }
     return null;
   }, [selectedExam]);
+
+  const { participatingGrades, excludedAnalysisGrades } = useMemo(() => {
+    const participating: string[] = [];
+    const excluded: string[] = [];
+    for (const g of availableGrades) {
+      const gLearners = extractGradeLearners(learnerDocs, g);
+      const gSubjs = resolveGradeSubjects(g, gLearners, currentMarksMap, selectedExamSubjects);
+      const gMerit = buildMeritList(gLearners, gSubjs, currentMarksMap);
+      if (gradeHasExamParticipation(gMerit)) {
+        participating.push(g);
+      } else {
+        excluded.push(g);
+      }
+    }
+    return { participatingGrades: participating, excludedAnalysisGrades: excluded };
+  }, [availableGrades, learnerDocs, currentMarksMap, selectedExamSubjects]);
+
+  const displayedGradeChips =
+    activeTab === 'analysis' && participatingGrades.length > 0
+      ? participatingGrades
+      : availableGrades;
+
+  useEffect(() => {
+    const pool = activeTab === 'analysis' && participatingGrades.length > 0 ? participatingGrades : availableGrades;
+    if (pool.length === 0) {
+      setSelectedGrade('');
+      return;
+    }
+    if (!selectedGrade || !pool.some((g) => gradesMatch(g, selectedGrade))) {
+      setSelectedGrade(pool[0]);
+    }
+  }, [activeTab, participatingGrades, availableGrades, selectedGrade]);
+
+  const gradeLearners = useMemo(
+    () => (selectedGrade ? extractGradeLearners(learnerDocs, selectedGrade) : []),
+    [learnerDocs, selectedGrade]
+  );
 
   const subjects = useMemo(
     () =>
@@ -409,7 +446,7 @@ export function TeachResultsScreen() {
   ]);
 
   const schoolLevelAnalysis = useMemo(() => {
-    if (!isManagement || availableGrades.length === 0) return null;
+    if (!isManagement || participatingGrades.length === 0) return null;
 
     const gradeDataMap = new Map<
       string,
@@ -422,9 +459,9 @@ export function TeachResultsScreen() {
       }
     >();
 
-    for (const g of availableGrades) {
+    for (const g of participatingGrades) {
       const gLearners = extractGradeLearners(learnerDocs, g);
-      const gSubjects = resolveGradeSubjects(g, gLearners, currentMarksMap);
+      const gSubjects = resolveGradeSubjects(g, gLearners, currentMarksMap, selectedExamSubjects);
       const gMerit = buildMeritList(gLearners, gSubjects, currentMarksMap);
       const gPrevMerit = prevMarksMap ? buildMeritList(gLearners, gSubjects, prevMarksMap) : [];
       const gAnalysis = buildSubjectAnalysis(gLearners, gSubjects, currentMarksMap, prevMarksMap);
@@ -441,6 +478,10 @@ export function TeachResultsScreen() {
       const eid = String(exam.body?.id ?? getDocIdFromPath(exam.path));
       const ePathId = getDocIdFromPath(exam.path);
       const mMap = getExamMarksMap(markDocs, eid, ePathId);
+      const examGrades = Array.isArray(exam.body?.grades)
+        ? (exam.body?.grades as unknown[]).map(String).filter(Boolean)
+        : availableGrades;
+      const scopeGrades = examGrades.length > 0 ? examGrades : availableGrades;
       let markSum = 0;
       let markCnt = 0;
       let ptsSum = 0;
@@ -449,9 +490,11 @@ export function TeachResultsScreen() {
       let sat = 0;
       let assessedTotal = 0;
 
-      for (const g of availableGrades) {
+      for (const g of scopeGrades) {
         const gLearners = extractGradeLearners(learnerDocs, g);
         const gSubjs = resolveGradeSubjects(g, gLearners, mMap);
+        const gMerit = buildMeritList(gLearners, gSubjs, mMap);
+        if (!gradeHasExamParticipation(gMerit)) continue;
         const rows = buildSubjectAnalysis(gLearners, gSubjs, mMap, null).filter(
           (r) => r.satCount > 0
         );
@@ -467,7 +510,6 @@ export function TeachResultsScreen() {
           eeMe += r.counts.EE + r.counts.ME;
           sat += r.satCount;
         }
-        const gMerit = buildMeritList(gLearners, gSubjs, mMap);
         assessedTotal += gMerit.filter((r) => r.validCount > 0).length;
       }
 
@@ -482,16 +524,18 @@ export function TeachResultsScreen() {
     });
 
     return buildSchoolLevelAnalysis({
-      grades: availableGrades,
+      grades: participatingGrades,
       gradeDataMap,
       trends: schoolTrends,
     });
   }, [
     isManagement,
+    participatingGrades,
     availableGrades,
     learnerDocs,
     currentMarksMap,
     prevMarksMap,
+    selectedExamSubjects,
     visibleChronological,
     markDocs,
   ]);
@@ -621,6 +665,7 @@ export function TeachResultsScreen() {
     { id: 'merit', label: 'Merit list' },
     { id: 'subjects', label: 'Subjects' },
     { id: 'analysis', label: 'Analysis' },
+    { id: 'progress', label: 'Progress' },
   ];
 
   return (
@@ -646,43 +691,45 @@ export function TeachResultsScreen() {
 
           {/* Exam & Grade Chips + Segmented Control + Action Bar */}
           <section className="no-print space-y-2.5">
-            <div
-              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-              role="tablist"
-              aria-label="Exams"
-            >
-              {visibleNewestFirst.map((exam) => {
-                const id = String(exam.body?.id ?? getDocIdFromPath(exam.path));
-                const title = String(exam.body?.title ?? exam.body?.name ?? id);
-                const vis = getExamVisibility(exam.body);
-                const isClosed = exam.body?.closed === true;
-                const tag =
-                  headTeacher && vis === 'draft'
-                    ? 'Draft'
-                    : !isClosed
-                    ? 'Open'
-                    : null;
+            {activeTab !== 'progress' && (
+              <div
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+                role="tablist"
+                aria-label="Exams"
+              >
+                {visibleNewestFirst.map((exam) => {
+                  const id = String(exam.body?.id ?? getDocIdFromPath(exam.path));
+                  const title = String(exam.body?.title ?? exam.body?.name ?? id);
+                  const vis = getExamVisibility(exam.body);
+                  const isClosed = exam.body?.closed === true;
+                  const tag =
+                    headTeacher && vis === 'draft'
+                      ? 'Draft'
+                      : !isClosed
+                      ? 'Open'
+                      : null;
 
-                return (
-                  <Chip
-                    key={exam.path}
-                    selected={id === currentExamId}
-                    onClick={() => setSelectedExamId(id)}
-                    count={tag ?? undefined}
-                  >
-                    {title}
-                  </Chip>
-                );
-              })}
-            </div>
+                  return (
+                    <Chip
+                      key={exam.path}
+                      selected={id === currentExamId}
+                      onClick={() => setSelectedExamId(id)}
+                      count={tag ?? undefined}
+                    >
+                      {title}
+                    </Chip>
+                  );
+                })}
+              </div>
+            )}
 
-            {availableGrades.length > 0 && (
+            {activeTab !== 'progress' && displayedGradeChips.length > 0 && (
               <div
                 className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
                 role="tablist"
                 aria-label="Grades"
               >
-                {availableGrades.map((g) => (
+                {displayedGradeChips.map((g) => (
                   <Chip
                     key={g}
                     selected={gradesMatch(g, selectedGrade)}
@@ -698,7 +745,7 @@ export function TeachResultsScreen() {
             <div
               role="tablist"
               aria-label="Results views"
-              className="rounded-[18px] bg-white dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] p-1 grid grid-cols-3 items-center"
+              className="rounded-[18px] bg-white dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] p-1 grid grid-cols-4 items-center"
             >
               {tabs.map((tab, idx) => {
                 const selected = activeTab === tab.id;
@@ -716,7 +763,7 @@ export function TeachResultsScreen() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`w-full min-h-[42px] px-2 rounded-[14px] text-xs sm:text-sm font-extrabold font-[var(--font-head)] transition-all truncate ${
+                      className={`w-full min-h-[42px] px-1.5 sm:px-2 rounded-[14px] text-[11px] sm:text-sm font-extrabold font-[var(--font-head)] transition-all truncate ${
                         selected
                           ? 'bg-gradient-to-b from-[#1b5cff] to-[#0038c7] text-white shadow-[0_6px_14px_-6px_rgba(0,56,199,0.55)]'
                           : 'text-[var(--mh-text)]/80 hover:text-[var(--mh-navy)]'
@@ -730,7 +777,7 @@ export function TeachResultsScreen() {
             </div>
 
             {/* Unified Action Control Bar: Include marks checkbox + Share + CSV + Download PDF */}
-            {gradeLearners.length > 0 && (
+            {activeTab !== 'progress' && gradeLearners.length > 0 && (
               <div className="rounded-[18px] bg-white dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <button
                   type="button"
@@ -789,7 +836,7 @@ export function TeachResultsScreen() {
           </section>
 
           {/* 3-Column Centered Summary Stat Row */}
-          {gradeLearners.length > 0 && (
+          {activeTab !== 'progress' && gradeLearners.length > 0 && (
             <StatGrid columns={3} className="no-print">
               <StatTile
                 variant="centered"
@@ -819,7 +866,16 @@ export function TeachResultsScreen() {
           )}
 
           {/* Active Content */}
-          {gradeLearners.length === 0 ? (
+          {activeTab === 'progress' ? (
+            <WeightedProgressPanel
+              examDocs={visibleChronological}
+              learnerDocs={learnerDocs}
+              markDocs={markDocs}
+              brand={brand}
+              levelsOnly={levelsOnly}
+              canEdit={isManagement || Boolean(profile?.role && profile.role !== 'student')}
+            />
+          ) : gradeLearners.length === 0 ? (
             <EmptyState
               icon={BarChart3}
               title="No learners in this grade"
@@ -928,13 +984,32 @@ export function TeachResultsScreen() {
               {/* 3. SUBJECT & ROLE-BASED ANALYSIS */}
               {activeTab === 'analysis' && (
                 <section className="space-y-4">
+                  {excludedAnalysisGrades.length > 0 && participatingGrades.length > 0 && (
+                    <p className="no-print rounded-[12px] bg-[var(--mh-bg)] border border-[var(--mh-line)] px-3 py-2 text-[11px] font-semibold text-[var(--mh-muted)]">
+                      {excludedAnalysisGrades.length}{' '}
+                      {excludedAnalysisGrades.length === 1 ? 'class' : 'classes'} had zero exam entries and{' '}
+                      {excludedAnalysisGrades.length === 1 ? 'was' : 'were'} automatically excluded:{' '}
+                      <strong className="text-[var(--mh-text)]">
+                        {excludedAnalysisGrades.map(formatGradeLabel).join(', ')}
+                      </strong>
+                    </p>
+                  )}
+
+                  {participatingGrades.length === 0 ? (
+                    <EmptyState
+                      icon={BarChart3}
+                      title="No exam entries recorded yet"
+                      description="Enter marks for at least one participating class to generate exam analysis. Classes with zero entries are excluded automatically."
+                    />
+                  ) : (
+                    <>
                   {isManagement && schoolLevelAnalysis && (
                     <div className="no-print flex items-center gap-2">
                       <Chip
                         selected={analysisScope === 'school'}
                         onClick={() => setAnalysisScope('school')}
                       >
-                        School overview (All grades)
+                        School overview ({participatingGrades.length} {participatingGrades.length === 1 ? 'class' : 'classes'})
                       </Chip>
                       <Chip
                         selected={analysisScope === 'grade'}
@@ -1106,6 +1181,8 @@ export function TeachResultsScreen() {
                       );
                     })}
                   </div>
+                    </>
+                  )}
                 </section>
               )}
             </>
