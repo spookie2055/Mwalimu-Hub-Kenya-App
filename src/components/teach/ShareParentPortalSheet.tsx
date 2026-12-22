@@ -50,6 +50,7 @@ export function ShareParentPortalSheet({
   const [syncing, setSyncing] = useState(false);
   const [syncedCount, setSyncedCount] = useState<number | null>(null);
   const [syncedSlug, setSyncedSlug] = useState<string>('');
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'url' | 'labeled' | false>(false);
   const [confirmEmailOpen, setConfirmEmailOpen] = useState(false);
   const [emailBackendNotice, setEmailBackendNotice] = useState(false);
@@ -98,6 +99,7 @@ export function ShareParentPortalSheet({
   const runSync = useCallback(async () => {
     if (!examDoc || !activeSchoolId) return;
     setSyncing(true);
+    setSyncError(null);
     try {
       const res = await syncExamToParentPortal({
         schoolId: activeSchoolId,
@@ -109,12 +111,18 @@ export function ShareParentPortalSheet({
         levelsOnlyOverride,
       });
       if (!res.ok) {
-        throw new Error('Could not sync results to the parent portal.');
+        const msg = res.error || 'Could not sync results to the parent portal.';
+        setSyncError(msg);
+        showError(msg);
+        return;
       }
+      setSyncError(null);
       setSyncedCount(res.count);
       if (res.slug) setSyncedSlug(res.slug);
     } catch (err) {
-      showError(err);
+      const msg = err instanceof Error ? err.message : 'Could not sync results to the parent portal.';
+      setSyncError(msg);
+      showError(msg);
     } finally {
       setSyncing(false);
     }
@@ -133,6 +141,7 @@ export function ShareParentPortalSheet({
     if (open && examDoc) {
       setSyncedCount(null);
       setSyncedSlug('');
+      setSyncError(null);
       setCopied(false);
       setConfirmEmailOpen(false);
       setEmailBackendNotice(false);
@@ -206,12 +215,26 @@ export function ShareParentPortalSheet({
                   />
                   <span>Syncing marks...</span>
                 </span>
+              ) : syncError ? (
+                <span className="text-xs font-extrabold text-[var(--mh-be)]">
+                  Sync needed
+                </span>
               ) : (
                 <span className="text-xs font-extrabold text-[var(--mh-ee)]">
                   {syncedCount !== null ? `${syncedCount} learner records synced` : 'Ready'}
                 </span>
               )}
             </div>
+
+            {syncError && (
+              <div
+                role="alert"
+                className="rounded-[12px] border border-[var(--mh-be)]/30 bg-[var(--mh-be-bg)] p-2.5 flex items-start gap-2 text-[11px] font-bold text-[var(--mh-be)] leading-relaxed"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{syncError}</span>
+              </div>
+            )}
 
             <p className="text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
               Share this link with parents via SMS, WhatsApp, or email. Anyone opening it in an external browser simply enters their child&apos;s{' '}

@@ -121,10 +121,72 @@ export function buildParentPortalShareText(examTitle: string, portalUrl: string)
   return `${label}:\n${portalUrl}`;
 }
 
+export interface PortalSchoolMeta {
+  schoolId: string;
+  schoolName: string;
+  schoolMotto: string;
+  schoolBadge: string | null;
+}
+
+export interface PortalExamMeta {
+  schoolId: string;
+  schoolName: string;
+  examId: string;
+  slug?: string;
+  examTitle: string;
+  term: string;
+  dateLabel: string;
+}
+
+export interface PortalSyncResult {
+  ok: boolean;
+  count: number;
+  slug?: string;
+  syncedVia?: 'both' | 'supabase' | 'server';
+  error?: string;
+}
+
+function isMissingPortalTableError(msg: string): boolean {
+  return /parent_portal_exams|get_parent_portal_meta|lookup_parent_portal_result|schema cache|does not exist|42P01|PGRST205|PGRST202/i.test(
+    msg
+  );
+}
+
+/**
+ * Strips heavy inline base64 learner photos when the cohort is large so
+ * requests stay lightweight on mobile data and never hit body-size limits.
+ */
+function compactPortalLearnersForSync(
+  learners: Array<Record<string, unknown>>
+): Array<Record<string, unknown>> {
+  const dropInlinePhotos = learners.length > 40;
+  const cleaned = learners.map((l) => {
+    const raw = typeof l.photoUrl === 'string' ? l.photoUrl : null;
+    const isInline = Boolean(raw && raw.startsWith('data:'));
+    if (isInline && (dropInlinePhotos || (raw && raw.length > 90_000))) {
+      return { ...l, photoUrl: null };
+    }
+    return l;
+  });
+
+  // Safety check: if serialized JSON is still > 1.8 MB, strip remaining inline learner photos
+  try {
+    if (JSON.stringify(cleaned).length > 1_800_000) {
+      return cleaned.map((l) => {
+        const raw = typeof l.photoUrl === 'string' ? l.photoUrl : null;
+        return raw && raw.startsWith('data:') ? { ...l, photoUrl: null } : l;
+      });
+    }
+  } catch {
+    // Ignore stringify check errors
+  }
+  return cleaned;
+}
+
 /**
  * Collects published exam marks + learner Admission, Assessment Numbers, UPI, and photo
- * and pushes them to /api/portal/sync-exam so parents opening the link in any browser
- * can inspect results as tiles and download the official PDF report.
+ * and persists them to both Supabase (for static Cloudflare hosting) and /api/portal/sync-exam
+ * so parents opening the link in any browser can view tiles and download the PDF report.
  */
 export async function syncExamToParentPortal({
   schoolId,
@@ -142,14 +204,22 @@ export async function syncExamToParentPortal({
   learnerDocs: ReadonlyArray<DocRecord<Record<string, unknown>>>;
   markDocs: ReadonlyArray<DocRecord<Record<string, unknown>>>;
   levelsOnlyOverride?: boolean;
-}): Promise<{ ok: boolean; count: number; slug?: string }> {
+}): Promise<PortalSyncResult> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token || !schoolId) return { ok: false, count: 0 };
+  const userId = data.session?.user?.id ?? null;
+  if (!token || !schoolId) {
+    return {
+      ok: false,
+      count: 0,
+      error: 'Your session expired. Please sign in again and retry syncing.',
+    };
+  }
 
   const examId = String(examDoc.body?.id ?? getDocIdFromPath(examDoc.path));
   const examPathId = getDocIdFromPath(examDoc.path);
   const examTitle = String(examDoc.body?.title ?? examDoc.body?.name ?? examId);
+  const slug = toExamPortalSlug(examTitle, examId);
   const marksMap = getExamMarksMap(markDocs, examId, examPathId);
   const brand = getSchoolBrand(schoolDocs, activeSchool);
   const settingsBody = (schoolDocs.find((d) => d.path === 'school/settings')?.body ?? {}) as Record<
@@ -190,7 +260,7 @@ export async function syncExamToParentPortal({
     if (lid) metaById.set(lid, { assessmentNo: assess, upi, photoUrl });
   }
 
-  const portalLearners: Array<Record<string, unknown>> = [];
+  const portalLearnersRaw: Array<Record<string, unknown>> = [];
 
   for (const gradeLabel of allGrades) {
     const gLearners = extractGradeLearners(learnerDocs, gradeLabel);
@@ -215,7 +285,7 @@ export async function syncExamToParentPortal({
         };
       });
 
-      portalLearners.push({
+      portalLearnersRaw.push({
         name: row.learner.name,
         adm: row.learner.adm,
         assessmentNo,
@@ -233,6 +303,8 @@ export async function syncExamToParentPortal({
     }
   }
 
+  const portalLearners = compactPortalLearnersForSync(portalLearnersRaw);
+
   const contactsLine = [
     typeof settingsBody.phone === 'string' ? settingsBody.phone : '',
     typeof settingsBody.email === 'string' ? settingsBody.email : '',
@@ -246,47 +318,287 @@ export async function syncExamToParentPortal({
     typeof levelsOnlyOverride === 'boolean'
       ? levelsOnlyOverride
       : Boolean(examOpts.levelsOnly);
+  const term = String(examDoc.body?.term ?? '');
+  const dateLabel = formatShortDate(
+    (examDoc.body?.publishedAt ?? examDoc.body?.closed_at ?? examDoc.body?.created ?? Date.now()) as
+      | string
+      | number
+  );
+  const safeBadge =
+    brand.badge && brand.badge.length <= 200_000 ? brand.badge : null;
+
+  const serverPayload = {
+    schoolId,
+    schoolName: brand.name,
+    schoolMotto: brand.motto || '',
+    schoolContacts: contactsLine,
+    schoolBadge: safeBadge,
+    examId,
+    examTitle,
+    slug,
+    term,
+    dateLabel,
+    levelsOnly,
+    showPosition: examOpts.showPosition !== false,
+    showRemarks: examOpts.showRemarks !== false,
+    publishedBy: approval?.publishedBy ?? '',
+    publishedDateLabel: approval?.publishedDateLabel ?? '',
+    learners: portalLearners,
+  };
+
+  let serverOk = false;
+  let serverSlug: string | undefined;
+  let serverCount = portalLearners.length;
+  let serverError = '';
 
   const anonKey = SUPABASE_ANON_KEY;
-  const res = await fetch('/api/portal/sync-exam', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...(anonKey ? { 'x-supabase-apikey': anonKey } : {}),
-    },
-    body: JSON.stringify({
-      schoolId,
-      schoolName: brand.name,
-      schoolMotto: brand.motto || '',
-      schoolContacts: contactsLine,
-      schoolBadge: brand.badge || null,
-      examId,
-      examTitle,
-      slug: toExamPortalSlug(examTitle, examId),
-      term: String(examDoc.body?.term ?? ''),
-      dateLabel: formatShortDate(
-        (examDoc.body?.publishedAt ?? examDoc.body?.closed_at ?? examDoc.body?.created ?? Date.now()) as
-          | string
-          | number
-      ),
-      levelsOnly,
-      showPosition: examOpts.showPosition !== false,
-      showRemarks: examOpts.showRemarks !== false,
-      publishedBy: approval?.publishedBy ?? '',
-      publishedDateLabel: approval?.publishedDateLabel ?? '',
+  try {
+    const res = await fetch('/api/portal/sync-exam', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(anonKey ? { 'x-supabase-apikey': anonKey } : {}),
+      },
+      body: JSON.stringify(serverPayload),
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.ok && contentType.includes('application/json')) {
+      const json = (await res.json().catch(() => ({}))) as { count?: number; slug?: string };
+      serverOk = true;
+      serverCount = Number(json.count ?? portalLearners.length);
+      serverSlug = typeof json.slug === 'string' ? json.slug : undefined;
+    } else if (!contentType.includes('application/json')) {
+      serverError = 'Static hosting does not expose /api/portal/sync-exam.';
+    } else {
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      serverError = errJson.error || `Portal server returned HTTP ${res.status}.`;
+    }
+  } catch (err) {
+    serverError = err instanceof Error ? err.message : 'Could not reach portal server.';
+  }
+
+  let supabaseOk = false;
+  let supabaseSlug = serverSlug || slug;
+  let supabaseError = '';
+
+  try {
+    const { data: existingRow } = await supabase
+      .from('parent_portal_exams')
+      .select('slug')
+      .eq('school_id', schoolId)
+      .eq('exam_id', examId)
+      .maybeSingle();
+
+    const preferredSlug =
+      typeof existingRow?.slug === 'string' && existingRow.slug.trim()
+        ? existingRow.slug.trim()
+        : supabaseSlug;
+
+    const upsertRow = {
+      school_id: schoolId,
+      school_name: brand.name || 'Mwalimu Hub School',
+      school_motto: brand.motto || '',
+      school_contacts: contactsLine,
+      school_badge: safeBadge,
+      exam_id: examId,
+      slug: preferredSlug,
+      exam_title: examTitle,
+      term,
+      date_label: dateLabel,
+      levels_only: levelsOnly,
+      show_position: examOpts.showPosition !== false,
+      show_remarks: examOpts.showRemarks !== false,
+      published_by: approval?.publishedBy ?? '',
+      published_date_label: approval?.publishedDateLabel ?? '',
       learners: portalLearners,
-    }),
+      synced_by: userId,
+      synced_at: new Date().toISOString(),
+    };
+
+    const { error: upErr } = await supabase
+      .from('parent_portal_exams')
+      .upsert(upsertRow, { onConflict: 'school_id,exam_id' });
+
+    if (upErr) {
+      // Handle rare slug collision across two different schools/exams
+      if (/duplicate key|23505/i.test(upErr.message)) {
+        const dedupedSlug = `${slug}-${examId.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '') || 'v2'}`;
+        const retry = await supabase
+          .from('parent_portal_exams')
+          .upsert({ ...upsertRow, slug: dedupedSlug }, { onConflict: 'school_id,exam_id' });
+        if (!retry.error) {
+          supabaseOk = true;
+          supabaseSlug = dedupedSlug;
+        } else {
+          supabaseError = retry.error.message;
+        }
+      } else {
+        supabaseError = upErr.message;
+      }
+    } else {
+      supabaseOk = true;
+      supabaseSlug = preferredSlug;
+    }
+  } catch (err) {
+    supabaseError = err instanceof Error ? err.message : 'Supabase sync failed.';
+  }
+
+  if (supabaseOk || serverOk) {
+    return {
+      ok: true,
+      count: serverOk ? serverCount : portalLearners.length,
+      slug: supabaseOk ? supabaseSlug : serverSlug || slug,
+      syncedVia: supabaseOk && serverOk ? 'both' : supabaseOk ? 'supabase' : 'server',
+    };
+  }
+
+  if (isMissingPortalTableError(supabaseError)) {
+    return {
+      ok: false,
+      count: 0,
+      error:
+        'Cloud parent portal storage is not set up on Supabase yet. Run the 20261223_parent_portal_exams.sql migration in Supabase SQL Editor so links work on Cloudflare hosting.',
+    };
+  }
+
+  return {
+    ok: false,
+    count: 0,
+    error: supabaseError || serverError || 'Could not sync results to the parent portal.',
+  };
+}
+
+/**
+ * Loads public school/exam metadata for the parent portal.
+ * Tries /api/portal/school-meta first, then falls back cleanly to the Supabase RPC
+ * so static Cloudflare hosting works identically to the live Node server.
+ */
+export async function fetchParentPortalMeta(params: {
+  schoolId?: string;
+  slug?: string;
+}): Promise<{ schools: PortalSchoolMeta[]; exams: PortalExamMeta[] }> {
+  const qsParams = new URLSearchParams();
+  if (params.schoolId) qsParams.set('school', params.schoolId);
+  if (params.slug) qsParams.set('slug', params.slug);
+  const qs = qsParams.toString() ? `?${qsParams.toString()}` : '';
+
+  try {
+    const res = await fetch(`/api/portal/school-meta${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.ok && contentType.includes('application/json')) {
+      const json = (await res.json()) as {
+        schools?: PortalSchoolMeta[];
+        exams?: PortalExamMeta[];
+      };
+      const schools = Array.isArray(json.schools) ? json.schools : [];
+      const exams = Array.isArray(json.exams) ? json.exams : [];
+      if (schools.length > 0 || exams.length > 0) {
+        return { schools, exams };
+      }
+    }
+  } catch {
+    // Fall through to Supabase RPC
+  }
+
+  const { data, error } = await supabase.rpc('get_parent_portal_meta', {
+    p_slug: params.slug || null,
+    p_school_id: params.schoolId || null,
   });
 
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (!res.ok || !contentType.includes('application/json')) return { ok: false, count: 0 };
-  const json = (await res.json().catch(() => ({}))) as { count?: number; slug?: string };
-  return {
-    ok: true,
-    count: Number(json.count ?? portalLearners.length),
-    slug: typeof json.slug === 'string' ? json.slug : undefined,
+  if (error) {
+    if (isMissingPortalTableError(error.message)) {
+      throw new Error(
+        'Parent portal cloud storage is not enabled yet. Ask the school administrator to finish setup.'
+      );
+    }
+    throw new Error('Could not load published exam portal details.');
+  }
+
+  const payload = (data ?? {}) as {
+    schools?: PortalSchoolMeta[];
+    exams?: PortalExamMeta[];
   };
+  return {
+    schools: Array.isArray(payload.schools) ? payload.schools : [],
+    exams: Array.isArray(payload.exams) ? payload.exams : [],
+  };
+}
+
+/**
+ * Looks up ONE learner's released result by Admission Number.
+ * Tries /api/portal/lookup first, then falls back cleanly to the Supabase RPC
+ * so links opened on static Cloudflare hosting work in any external browser.
+ */
+export async function lookupParentPortalResult(params: {
+  slug?: string;
+  schoolId?: string;
+  examId?: string;
+  adm: string;
+  assessmentNo?: string;
+}): Promise<PortalLookupResponse> {
+  let apiNotFoundMessage = '';
+
+  try {
+    const res = await fetch('/api/portal/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug: params.slug || undefined,
+        schoolId: params.schoolId || undefined,
+        examId: params.examId || undefined,
+        adm: params.adm,
+        assessmentNo: params.assessmentNo || undefined,
+      }),
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      const data = (await res.json().catch(() => ({}))) as Partial<PortalLookupResponse> & {
+        error?: string;
+      };
+      if (res.ok && data.ok && data.learner && data.exam && data.school) {
+        return data as PortalLookupResponse;
+      }
+      if (res.status === 400 || res.status === 404) {
+        apiNotFoundMessage = data.error || '';
+      }
+    }
+  } catch {
+    // Fall through to Supabase RPC
+  }
+
+  const { data, error } = await supabase.rpc('lookup_parent_portal_result', {
+    p_adm: params.adm,
+    p_slug: params.slug || null,
+    p_school_id: params.schoolId || null,
+    p_exam_id: params.examId || null,
+    p_assessment_no: params.assessmentNo || null,
+  });
+
+  if (error) {
+    if (apiNotFoundMessage) {
+      throw new Error(apiNotFoundMessage);
+    }
+    if (isMissingPortalTableError(error.message)) {
+      throw new Error(
+        'Published exam lookup service is unavailable on this host until the Supabase migration is applied.'
+      );
+    }
+    throw new Error('Could not verify Admission Number right now.');
+  }
+
+  const result = (data ?? {}) as Partial<PortalLookupResponse> & { error?: string };
+  if (!result.ok || !result.learner || !result.exam || !result.school) {
+    throw new Error(
+      result.error ||
+        apiNotFoundMessage ||
+        'No matching result found for that Admission Number.'
+    );
+  }
+
+  return result as PortalLookupResponse;
 }
 
 function catTone(cat?: 'EE' | 'ME' | 'AE' | 'BE' | null): PdfTone {

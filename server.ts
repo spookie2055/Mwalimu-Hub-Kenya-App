@@ -971,6 +971,7 @@ async function startServer() {
     }
   );
 
+  app.use('/api/portal/sync-exam', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '512kb' }));
 
   function serverUsernameSlugToEmail(username: string): string {

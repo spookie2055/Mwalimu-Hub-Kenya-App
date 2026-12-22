@@ -22,6 +22,8 @@ import { PRODUCT_POWERED_BY } from '../lib/brand';
 import { downloadReportPdf } from '../lib/download';
 import {
   buildParentPortalReportSpec,
+  fetchParentPortalMeta,
+  lookupParentPortalResult,
   type PortalLookupResponse,
 } from '../lib/portalSync';
 import { computeKnecPathwayPercentages } from '../lib/resultsAnalysis';
@@ -98,23 +100,10 @@ export function ParentResultsPortalScreen() {
     setLoadingMeta(true);
     setMetaError(null);
     try {
-      const metaParams = new URLSearchParams();
-      if (querySchoolId) metaParams.set('school', querySchoolId);
-      if (routeSlug) metaParams.set('slug', routeSlug);
-      const qs = metaParams.toString() ? `?${metaParams.toString()}` : '';
-      const res = await fetch(`/api/portal/school-meta${qs}`, {
-        headers: { Accept: 'application/json' },
+      const { schools: schoolList, exams: examList } = await fetchParentPortalMeta({
+        schoolId: querySchoolId || undefined,
+        slug: routeSlug || undefined,
       });
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!res.ok || !contentType.includes('application/json')) {
-        throw new Error('Could not load published exam portal details.');
-      }
-      const json = (await res.json()) as {
-        schools?: PortalSchoolMetaItem[];
-        exams?: PortalExamMetaItem[];
-      };
-      const schoolList = Array.isArray(json.schools) ? json.schools : [];
-      const examList = Array.isArray(json.exams) ? json.exams : [];
       setSchools(schoolList);
       setExams(examList);
 
@@ -189,30 +178,12 @@ export function ParentResultsPortalScreen() {
     setLookupError(null);
     try {
       const targetExamId = queryExamId || lockedExam?.examId || undefined;
-      const res = await fetch('/api/portal/lookup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug: routeSlug || undefined,
-          schoolId: selectedSchoolId || querySchoolId || undefined,
-          examId: targetExamId,
-          adm,
-        }),
+      const verified = await lookupParentPortalResult({
+        slug: routeSlug || undefined,
+        schoolId: selectedSchoolId || querySchoolId || undefined,
+        examId: targetExamId,
+        adm,
       });
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!contentType.includes('application/json')) {
-        throw new Error('Published exam lookup service is unavailable on this host.');
-      }
-      const data = (await res.json().catch(() => ({}))) as Partial<PortalLookupResponse> & {
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.learner || !data.exam || !data.school) {
-        throw new Error(
-          data.error || 'No matching result found for that Admission Number.'
-        );
-      }
-
-      const verified = data as PortalLookupResponse;
       setResult(verified);
       trackAnalyticsEvent({
         type: 'feature_action',
