@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Minimize2, Sparkles } from 'lucide-react';
 import { useLocation } from 'react-router';
+import { useAuth } from '../context/AuthContext';
+import { useWafulaMinimized } from '../lib/wafulaPrefs';
 import { WafulaAssistantPanel } from './WafulaAssistantPanel';
 import { WafulaAvatar } from './ui/WafulaAvatar';
 
@@ -15,10 +18,14 @@ export function openWafulaAssistant(): void {
 /**
  * Floating "Ask Wafula" AI assistant button and popup drawer.
  * Accessible everywhere — signed in OR signed out (no login required).
+ * Users can persistently minimize Wafula to a compact static icon launcher;
+ * it stays minimized across sessions until explicitly reopened.
  */
 export function WafulaAssistantWidget() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const { user } = useAuth();
+  const { minimized, setMinimized } = useWafulaMinimized(Boolean(user));
 
   useEffect(() => {
     const handler = () => setOpen(true);
@@ -40,26 +47,47 @@ export function WafulaAssistantWidget() {
     <>
       {!open && (
         <div className="fixed right-3.5 bottom-[calc(92px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-5 min-[600px]:right-5 z-40 print:hidden">
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label="Ask Wafula AI Assistant"
-            className="group relative flex items-center gap-2 rounded-full bg-white/96 backdrop-blur-md pl-1.5 pr-3.5 py-1.5 border border-[#cde3ff] shadow-[0_12px_30px_-10px_rgba(37,99,235,0.34)] mh-bounce-tap"
-          >
-            <span
-              aria-hidden="true"
-              className="absolute -inset-1 rounded-full bg-gradient-to-tr from-sky-300/35 to-amber-200/35 blur-sm -z-10 mh-halo-pulse"
-            />
-            <WafulaAvatar size={40} pose="wave" />
-            <div className="text-left leading-tight">
-              <span className="block font-[var(--font-head)] text-[12.5px] font-extrabold text-[var(--mh-navy)]">
-                Ask Wafula
-              </span>
-              <span className="block text-[10px] font-bold text-[var(--mh-primary)]">
-                AI assistant
-              </span>
+          {minimized ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMinimized(false)}
+                title="Show Wafula mascot"
+                aria-label="Show Wafula AI Assistant"
+                className="h-11 w-11 rounded-full bg-white/95 dark:bg-slate-900/95 border border-[#cde3ff] dark:border-slate-700 shadow-md inline-flex items-center justify-center text-[var(--mh-primary)] hover:scale-105 transition-transform"
+              >
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
+              </button>
             </div>
-          </button>
+          ) : (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                aria-label="Ask Wafula AI Assistant"
+                className="group relative flex items-center gap-2 rounded-full bg-white/96 backdrop-blur-md pl-1.5 pr-3.5 py-1.5 border border-[#cde3ff] shadow-[0_12px_30px_-10px_rgba(37,99,235,0.34)] mh-bounce-tap"
+              >
+                <WafulaAvatar size={40} state="greeting" />
+                <div className="text-left leading-tight">
+                  <span className="block font-[var(--font-head)] text-[12.5px] font-extrabold text-[var(--mh-navy)]">
+                    Ask Wafula
+                  </span>
+                  <span className="block text-[10px] font-bold text-[var(--mh-primary)]">
+                    AI assistant
+                  </span>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                title="Minimize Wafula"
+                aria-label="Minimize Wafula"
+                className="h-9 w-9 min-h-0 rounded-full bg-white/90 dark:bg-slate-900/90 border border-[var(--mh-line-strong)] text-[var(--mh-muted)] hover:text-[var(--mh-navy)] shadow-sm inline-flex items-center justify-center transition-colors"
+              >
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

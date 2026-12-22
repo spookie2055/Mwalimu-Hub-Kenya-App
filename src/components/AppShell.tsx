@@ -64,6 +64,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/teach/help': 'Wafula Guide & About',
   '/teach/wafula': 'Wafula AI',
   '/teach/wafula-admin': 'Wafula Control Centre',
+  '/teach/public-library-admin': 'Public Library Manager',
+  '/library': 'Public Learning Library',
   '/teach/career': 'Career guidance',
   '/teach/support': 'Support Centre',
   '/teach/account': 'My account',

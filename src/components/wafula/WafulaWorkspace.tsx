@@ -46,6 +46,7 @@ import {
 } from '../../lib/wafulaApi';
 import { WAFULA_MASCOT_SPECS, type WafulaMascotState } from '../../lib/wafulaMascot';
 import { ConfirmSheet, EmptyState, GlassCard, WafulaAvatar } from '../ui';
+import { WafulaTeacherGenerators } from './WafulaTeacherGenerators';
 
 type WorkspaceTab = 'home' | 'chat' | 'tools' | 'library' | 'career';
 
@@ -978,27 +979,35 @@ export function WafulaWorkspace() {
       {/* TAB: TEACHER TOOLS OR LEARNER PROGRESS */}
       {tab === 'tools' && (
         isStaff ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {TEACHER_TEMPLATES.map((tpl) => (
-              <GlassCard key={tpl.id} padding="md" className="flex flex-col justify-between gap-3">
-                <div>
-                  <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
-                    {tpl.label}
-                  </p>
-                  <p className="text-xs font-medium text-[var(--mh-muted)] mt-0.5">{tpl.subtitle}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const context = [subject && `Subject: ${subject}`, gradeLevel && `Grade: ${gradeLevel}`].filter(Boolean).join(', ');
-                    void handleSend(`${tpl.prompt}${context ? `\n\n${context}` : ''}`, 'teacher');
-                  }}
-                  className="btn-tonal !rounded-xl !text-xs w-full"
-                >
-                  Generate in Chat
-                </button>
-              </GlassCard>
-            ))}
+          <div className="space-y-6">
+            <WafulaTeacherGenerators />
+            <div className="space-y-2.5">
+              <h3 className="font-[var(--font-head)] text-xs font-extrabold uppercase tracking-wide text-[var(--mh-muted)]">
+                Quick-Chat Drafting Prompts
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {TEACHER_TEMPLATES.map((tpl) => (
+                  <GlassCard key={tpl.id} padding="md" className="flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                        {tpl.label}
+                      </p>
+                      <p className="text-xs font-medium text-[var(--mh-muted)] mt-0.5">{tpl.subtitle}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const context = [subject && `Subject: ${subject}`, gradeLevel && `Grade: ${gradeLevel}`].filter(Boolean).join(', ');
+                        void handleSend(`${tpl.prompt}${context ? `\n\n${context}` : ''}`, 'teacher');
+                      }}
+                      className="btn-tonal !rounded-xl !text-xs w-full"
+                    >
+                      Generate in Chat
+                    </button>
+                  </GlassCard>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">

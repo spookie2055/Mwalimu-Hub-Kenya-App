@@ -9,7 +9,10 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { normalizeGradeToCode } from '../../lib/cbcCurriculumDefaults';
+import { logTeachingRecord } from '../../lib/curriculumApi';
 import {
   buildDefaultLessonPlanSteps,
   getLevelLessonMinutes,
@@ -89,7 +92,10 @@ export function SchemeLessonPlanModal({
   onPrintWeek,
   onPrintTerm,
 }: SchemeLessonPlanModalProps) {
-  const { showError } = useToast();
+  const { activeSchoolId } = useAuth();
+  const { showError, showSuccess } = useToast();
+  const [loggingTaught, setLoggingTaught] = useState(false);
+  const [markedTaughtKey, setMarkedTaughtKey] = useState<string | null>(null);
   const baseLessonMinutes = getLevelLessonMinutes(grade, schoolSettings);
   const expectedMinutes = activeRow.lessonSpan === 2 ? baseLessonMinutes * 2 : baseLessonMinutes;
   const autoRollStr =
@@ -794,13 +800,59 @@ export function SchemeLessonPlanModal({
                     : 'Saved'
                   : 'Saving is blocked until step minutes equal the exact lesson length.'}
               </span>
-              <button
-                type="submit"
-                disabled={saving || !minuteCheck.valid}
-                className="btn-primary !min-h-[42px] !px-5 text-xs disabled:opacity-50"
-              >
-                {saving ? 'Saving...' : 'Save lesson plan'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loggingTaught || markedTaughtKey === getLessonPlanKey(activeRow.w, activeRow.l)}
+                  onClick={async () => {
+                    const key = getLessonPlanKey(activeRow.w, activeRow.l);
+                    setLoggingTaught(true);
+                    try {
+                      const gCode = normalizeGradeToCode(grade);
+                      const laCode = subjName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'GEN';
+                      const subKey = `${gCode}:${laCode}:${String(activeRow.sub || activeRow.strand || key).trim().slice(0, 40)}`;
+                      const res = await logTeachingRecord({
+                        schoolId: activeSchoolId ?? undefined,
+                        gradeCode: gCode,
+                        learningAreaCode: laCode,
+                        strandName: String(activeRow.strand || ''),
+                        subStrandKey: subKey,
+                        subStrandName: String(activeRow.sub || activeRow.strand || 'Lesson'),
+                        taughtDate: date || new Date().toISOString().slice(0, 10),
+                        lessonKey: key,
+                        notes: refl.trim() || undefined,
+                      });
+                      setMarkedTaughtKey(key);
+                      showSuccess(
+                        res.queuedOffline
+                          ? 'Saved offline — will sync to Coverage Dashboard when online.'
+                          : res.deduplicated
+                          ? 'This lesson is already logged in Curriculum Coverage.'
+                          : 'Lesson recorded in Curriculum Coverage.'
+                      );
+                    } catch (err) {
+                      showError(err);
+                    } finally {
+                      setLoggingTaught(false);
+                    }
+                  }}
+                  className="btn-tonal !min-h-[42px] !px-4 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {markedTaughtKey === getLessonPlanKey(activeRow.w, activeRow.l)
+                    ? 'Logged as taught'
+                    : loggingTaught
+                    ? 'Logging...'
+                    : 'Mark lesson taught'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || !minuteCheck.valid}
+                  className="btn-primary !min-h-[42px] !px-5 text-xs disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save lesson plan'}
+                </button>
+              </div>
             </div>
           )}
         </GlassCard>

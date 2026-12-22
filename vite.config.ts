@@ -139,20 +139,15 @@ export default defineConfig(({ command }) => {
           enabled: false,
         },
       }),
-      // Copies src/assets into dist/ and stamps buildId into dist/version.json on every production build.
+      // Stamps buildId into dist/version.json on every production build.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'stamp-dist-version',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
           const distDir = path.resolve(rootDir, 'dist');
-          const srcAssets = path.resolve(rootDir, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
           const distVersionFile = path.resolve(distDir, 'version.json');
           const publicVersionFile = path.resolve(rootDir, 'public/version.json');
           if (fs.existsSync(distDir)) {

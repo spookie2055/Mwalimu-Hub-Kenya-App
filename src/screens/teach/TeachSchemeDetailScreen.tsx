@@ -51,7 +51,9 @@ import { triggerPdfDownload } from '../../lib/download';
 import { formatServerError, isSessionExpiredError } from '../../lib/errors';
 import { formatShortDate, getSafeExternalUrl, parseDateMs } from '../../lib/learnHelpers';
 import { notifySessionExpired } from '../../lib/sessionEvents';
+import { SchoolBadge } from '../../components/brand/SchoolBadge';
 import {
+  buildSchemeTemplateFromSchoolScheme,
   evaluateSchemeQuality,
   generateSchemeBody,
   getDefaultReferenceBooks,
@@ -68,6 +70,17 @@ import {
   type SchemeStatus,
   type TermCalendarInput,
 } from '../../lib/schemes';
+import {
+  SCHEME_COLUMNS,
+  applyWeekGrouping,
+  buildSchemeTemplatePdfBlob,
+  formatTermYearLabel,
+  getSchemeFilenameSlug,
+  getSchemeFooterTitle,
+  getSchemeRunningHeader,
+  prepareSchemeTemplateAssets,
+} from '../../lib/schemeTemplatePdf';
+import { PRODUCT_ATTRIBUTION } from '../../lib/brand';
 import { supabase } from '../../lib/supabase';
 import {
   canControlAcademic,
@@ -410,6 +423,12 @@ export function TeachSchemeDetailScreen() {
           sub: String(r.sub ?? ''),
           outcome: String(r.outcome ?? ''),
           ex: String(r.ex ?? ''),
+          ...(r.kiq !== undefined ? { kiq: String(r.kiq ?? '') } : {}),
+          ...(r.resources !== undefined ? { resources: String(r.resources ?? '') } : {}),
+          ...(r.assess !== undefined ? { assess: String(r.assess ?? '') } : {}),
+          ...(r.reflection !== undefined ? { reflection: String(r.reflection ?? '') } : {}),
+          ...(r.lessonSpan === 2 ? { lessonSpan: 2 as const } : {}),
+          ...(r.rowKind ? { rowKind: r.rowKind } : {}),
         }))
       : [];
     setRows(parsedRows);
@@ -811,6 +830,77 @@ export function TeachSchemeDetailScreen() {
     }
   };
 
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const schemeTemplateDoc = useMemo(
+    () =>
+      buildSchemeTemplateFromSchoolScheme({
+        schoolName: brand.schoolName,
+        schoolLogoUrl: brand.badgeUrl,
+        schoolInitials: brand.initials,
+        teacherName: ownerName || profile?.name || '',
+        learningArea: subjName,
+        gradeLabel: formatGradeLabel(grade),
+        term,
+        year,
+        rows,
+        special: sortedSpecial,
+        books: noBook ? [] : books,
+        approverLabel: typeof body.dosApprovedRole === 'string' && body.dosApprovedRole.trim()
+          ? body.dosApprovedRole.includes('DOS') || body.dosApprovedRole.toLowerCase().includes('director')
+            ? 'DOS'
+            : body.dosApprovedRole
+          : 'DOS',
+        approverName: dosApprovedName,
+        approvedAt: dosApprovedAt,
+        approverSignatureUrl: typeof body.dosSignature === 'string' ? body.dosSignature : null,
+      }),
+    [
+      brand.schoolName,
+      brand.badgeUrl,
+      brand.initials,
+      ownerName,
+      profile?.name,
+      subjName,
+      grade,
+      term,
+      year,
+      rows,
+      sortedSpecial,
+      noBook,
+      books,
+      body.dosApprovedRole,
+      body.dosSignature,
+      dosApprovedName,
+      dosApprovedAt,
+    ]
+  );
+
+  const groupedTemplateRows = useMemo(
+    () => applyWeekGrouping(schemeTemplateDoc.rows),
+    [schemeTemplateDoc.rows]
+  );
+
+  const handleDownloadSchemePdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const assets = await prepareSchemeTemplateAssets(schemeTemplateDoc);
+      const blob = buildSchemeTemplatePdfBlob(schemeTemplateDoc, assets);
+      const url = URL.createObjectURL(blob);
+      const a = window.document.createElement('a');
+      a.href = url;
+      a.download = `${getSchemeFilenameSlug(schemeTemplateDoc)}.pdf`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showSuccess('Scheme of work PDF downloaded.');
+    } catch (err) {
+      showError(err);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   const handlePrintScheme = () => {
     flushSync(() => setPrintTarget(null));
     triggerPdfDownload(() => window.print());
@@ -936,34 +1026,34 @@ export function TeachSchemeDetailScreen() {
       <SchoolPrintWatermark schoolName={brand.schoolName} badgeUrl={brand.badgeUrl} />
 
       <div
-        className={`hidden print-only print-page-body space-y-4 text-slate-900 ${
-          printTarget ? 'kicd-print-plan' : 'kicd-print-scheme'
+        className={`hidden print-only print-page-body text-slate-900 ${
+          printTarget ? 'kicd-print-plan space-y-4' : 'kicd-print-scheme'
         }`}
       >
-        <SchoolPrintLetterhead
-          brand={brand}
-          reportTitle={
-            printTarget?.mode === 'single'
-              ? `LESSON PLAN - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()} - ${term.toUpperCase()} ${year}`
-              : printTarget?.mode === 'week'
-              ? `LESSON PLANS - WEEK ${printTarget.week} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
-              : printTarget?.mode === 'term'
-              ? `LESSON PLANS - ${term.toUpperCase()} ${year} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
-              : `SCHEME OF WORK - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()} - ${term.toUpperCase()} ${year}`
-          }
-          subtitle={`${brand.schoolName} · ${formatGradeLabel(grade)} · ${subjName}${
-            subj && subjName.toUpperCase() !== subj.toUpperCase() ? ` (${subj})` : ''
-          } · ${term} ${year}`.trim()}
-          rightMeta={[
-            ownerName ? `Teacher: ${ownerName}` : null,
-            profile?.tsc ? `TSC No: ${profile.tsc}` : null,
-            status === 'approved'
-              ? `Checked by: ${dosApprovedName || 'Head Teacher'}`
-              : 'Draft',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        />
+        {printTarget ? (
+          <SchoolPrintLetterhead
+            brand={brand}
+            reportTitle={
+              printTarget.mode === 'single'
+                ? `LESSON PLAN - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()} - ${term.toUpperCase()} ${year}`
+                : printTarget.mode === 'week'
+                ? `LESSON PLANS - WEEK ${printTarget.week} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
+                : `LESSON PLANS - ${term.toUpperCase()} ${year} - ${formatGradeLabel(grade).toUpperCase()} - ${subjName.toUpperCase()}`
+            }
+            subtitle={`${brand.schoolName} · ${formatGradeLabel(grade)} · ${subjName}${
+              subj && subjName.toUpperCase() !== subj.toUpperCase() ? ` (${subj})` : ''
+            } · ${term} ${year}`.trim()}
+            rightMeta={[
+              ownerName ? `Teacher: ${ownerName}` : null,
+              profile?.tsc ? `TSC No: ${profile.tsc}` : null,
+              status === 'approved'
+                ? `Checked by: ${dosApprovedName || 'Head Teacher'}`
+                : 'Draft',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+        ) : null}
 
         {printTarget?.mode === 'single' ? (
           <PrintableLessonPlanCard row={printTarget.row} plan={printTarget.plan} />
@@ -1049,113 +1139,139 @@ export function TeachSchemeDetailScreen() {
             );
           })()
         ) : (
-          <div className="space-y-4">
-            <div className="flex flex-wrap gap-4 text-xs text-slate-700 border border-slate-300 rounded-lg px-3 py-2 bg-slate-50">
-              <span>Weeks: {weeks}</span>
-              <span>Lessons/week: {lpw}</span>
-              <span>Total lessons: {sortedRows.length}</span>
-              <span>
-                Status:{' '}
-                {status === 'approved'
-                  ? `Approved by DOS${dosApprovedName ? ` (${dosApprovedName})` : ''}`
-                  : 'Draft'}
-              </span>
-            </div>
-
-            {sortedSpecial.length > 0 && (
-              <div className="text-xs">
-                <p className="font-semibold mb-1">Term Calendar Events (Date Order):</p>
-                <p className="text-slate-700">
-                  {sortedSpecial
-                    .map(
-                      (s) =>
-                        `${formatShortDate(s.from)}${
-                          s.to && s.to !== s.from ? ` – ${formatShortDate(s.to)}` : ''
-                        }: ${s.label} (Wk ${s.w})`
-                    )
-                    .join(' · ')}
+          <div>
+            {/* PAGE 1: DOUBLE-FRAMED COVER PAGE (no watermark) */}
+            <div className="scheme-cover-page">
+              <div className="scheme-cover-inner">
+                <p style={{ fontSize: '14pt', fontWeight: 700, letterSpacing: '0.5pt', color: '#222222', marginBottom: '26pt' }}>
+                  SCHEME OF WORK
+                </p>
+                <div style={{ marginBottom: '18pt' }}>
+                  <SchoolBadge
+                    size={130}
+                    badge={brand.badgeUrl}
+                    name={brand.schoolName}
+                    initials={brand.initials}
+                  />
+                </div>
+                <p style={{ fontSize: '23pt', fontWeight: 700, textTransform: 'uppercase', marginBottom: '20pt', color: '#000000' }}>
+                  {brand.schoolName}
+                </p>
+                <p style={{ fontSize: '13pt', marginBottom: '12pt' }}>
+                  Teacher: {schemeTemplateDoc.teacherName || '—'}
+                </p>
+                <p style={{ fontSize: '13pt', marginBottom: '12pt' }}>
+                  Learning area: {schemeTemplateDoc.learningArea} - {schemeTemplateDoc.gradeLabel}
+                </p>
+                <p style={{ fontSize: '13pt' }}>
+                  {formatTermYearLabel(schemeTemplateDoc.term, schemeTemplateDoc.year)}
                 </p>
               </div>
-            )}
-
-            <div className="text-xs space-y-1">
-              <p className="font-semibold">Reference Books & Resources:</p>
-              <p className="text-slate-700">
-                {noBook && books.length === 0
-                  ? 'No textbook assigned (teacher-guided lessons).'
-                  : books.length > 0
-                  ? books.join(' · ')
-                  : 'None listed.'}
-              </p>
-              {libRefs.length > 0 && (
-                <p className="text-slate-700">
-                  Library resources: {libRefs.map((r) => r.title).join(' · ')}
-                </p>
-              )}
             </div>
 
-            <table className="w-full text-left border-collapse">
+            {/* PAGES 2..N: RUNNING HEADER + 10-COLUMN SOLID-BLACK-HEADER TABLE */}
+            <p className="scheme-running-header">{getSchemeRunningHeader(schemeTemplateDoc)}</p>
+
+            <table>
               <thead>
                 <tr>
-                  <th style={{ width: '4%', textAlign: 'center' }}>Week</th>
-                  <th style={{ width: '4%', textAlign: 'center' }}>Lesson</th>
-                  <th style={{ width: '10%' }}>Strand</th>
-                  <th style={{ width: '10%' }}>Sub-strand</th>
-                  <th style={{ width: '18%' }}>Specific Learning Outcomes</th>
-                  <th style={{ width: '12%' }}>Key Inquiry Question(s)</th>
-                  <th style={{ width: '16%' }}>Learning Experiences</th>
-                  <th style={{ width: '10%' }}>Learning Resources</th>
-                  <th style={{ width: '9%' }}>Assessment Methods</th>
-                  <th style={{ width: '7%' }}>Reflection / Remarks</th>
+                  {SCHEME_COLUMNS.map((c) => (
+                    <th key={c.key} style={{ width: `${(c.pct * 100).toFixed(1)}%` }}>
+                      {c.header}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {sortedRows.map(({ row, idx }) => {
-                  const isAssessmentOrRev = row.rowKind === 'assessment' || row.rowKind === 'revision';
+                {groupedTemplateRows.map((entry, idx) => {
+                  if (entry.kind === 'milestone') {
+                    return (
+                      <tr key={`ms-${entry.week}-${idx}`} className="scheme-milestone-row">
+                        <td style={{ textAlign: 'center' }}>
+                          Week
+                          <br />
+                          {entry.week}
+                        </td>
+                        <td />
+                        <td />
+                        <td>{entry.title}</td>
+                        <td colSpan={6}>{entry.dateRange}</td>
+                      </tr>
+                    );
+                  }
                   return (
-                    <tr key={`print-${row.w}-${row.l}-${idx}`}>
-                      <td style={{ textAlign: 'center' }}>{row.w}</td>
+                    <tr key={`ls-${entry.week}-${entry.lesson}-${idx}`}>
                       <td style={{ textAlign: 'center' }}>
-                        {isAssessmentOrRev ? '—' : row.lessonSpan === 2 ? `${row.l}-${row.l + 1}` : row.l}
+                        {entry.showWeek === false ? '' : entry.week}
                       </td>
-                      <td>{row.strand || (isAssessmentOrRev ? 'Assessment' : '—')}</td>
-                      <td>{row.sub || '—'}</td>
-                      <td style={{ whiteSpace: 'pre-line' }}>{row.outcome || '—'}</td>
-                      <td style={{ whiteSpace: 'pre-line' }}>{row.kiq || '—'}</td>
-                      <td style={{ whiteSpace: 'pre-line' }}>{row.ex || '—'}</td>
-                      <td>{row.resources || (books.length > 0 ? books.join(', ') : '—')}</td>
-                      <td>{row.assess || '—'}</td>
-                      <td>{row.reflection || ''}</td>
+                      <td style={{ textAlign: 'center' }}>{entry.lesson}</td>
+                      <td>{entry.strand}</td>
+                      <td>{entry.subStrand}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.outcomes}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.experience}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.kiq}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.resources}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.assessment}</td>
+                      <td style={{ whiteSpace: 'pre-line' }}>{entry.reflection}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
 
-            <div className="kicd-print-sign-block grid grid-cols-2 gap-8 pt-6 text-[11pt]">
-              <div>
-                <p><strong>Prepared by (Teacher):</strong> {ownerName || '_______________________'}</p>
-                <p className="mt-4">Signature: ________________________ &nbsp;&nbsp; Date: ____________</p>
+            {/* SIGNATURE & APPROVAL BLOCK */}
+            <div className="kicd-print-sign-block" style={{ fontSize: '9.5pt', paddingTop: '14pt' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.3fr 0.7fr', gap: '12pt', alignItems: 'end', marginBottom: '18pt' }}>
+                <p>Prepared by: {schemeTemplateDoc.teacherName || ''}</p>
+                <p>Signature: ___________________________</p>
+                <p>Date: {schemeTemplateDoc.preparedDate || '_____________'}</p>
               </div>
-              <div>
-                <p><strong>Checked by (Head Teacher):</strong> {dosApprovedName || '_______________________'}</p>
-                <p className="mt-4">Signature: ________________________ &nbsp;&nbsp; Date: ____________</p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.3fr 0.7fr', gap: '12pt', alignItems: 'end' }}>
+                <p>
+                  Approved by ({schemeTemplateDoc.approverLabel || 'DOS'}):{' '}
+                  {schemeTemplateDoc.approverName || ''}
+                </p>
+                <p>
+                  Signature:{' '}
+                  {schemeTemplateDoc.approverSignatureUrl ? (
+                    <img
+                      src={schemeTemplateDoc.approverSignatureUrl}
+                      alt="Approver signature"
+                      style={{ height: '22pt', display: 'inline-block', verticalAlign: 'bottom', marginLeft: '4pt' }}
+                    />
+                  ) : (
+                    '___________________________'
+                  )}
+                </p>
+                <p>Date: {schemeTemplateDoc.approvedDate || '_____________'}</p>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      <SchoolPrintFooter
-        brand={brand}
-        note={`${formatGradeLabel(grade)} ${subjName} · ${term} ${year}`}
-      />
+      {printTarget ? (
+        <SchoolPrintFooter
+          brand={brand}
+          note={`${formatGradeLabel(grade)} ${subjName} · ${term} ${year}`}
+        />
+      ) : (
+        <footer className="print-footer scheme-print-footer">
+          <span className="text-left italic truncate" style={{ gridColumn: '1', paddingTop: '9pt' }}>
+            {getSchemeFooterTitle(schemeTemplateDoc)}
+          </span>
+          <span className="text-center whitespace-nowrap font-bold" style={{ gridColumn: '2', alignSelf: 'start' }}>
+            {PRODUCT_ATTRIBUTION}
+          </span>
+          <span className="text-right italic whitespace-nowrap print-page-counter" style={{ gridColumn: '3', paddingTop: '9pt' }} />
+        </footer>
+      )}
 
       <M3PullToRefresh onRefresh={fetchScheme}>
         <div className="space-y-4">
           {/* SCREEN HEADER */}
-      <div className="no-print flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5 min-w-0">
+      <div className="no-print flex flex-col gap-3 w-full min-w-0">
+        <div className="space-y-1.5 min-w-0 w-full">
           <button
             type="button"
             disabled={saving}
@@ -1206,23 +1322,36 @@ export function TeachSchemeDetailScreen() {
           </p>
         </div>
 
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Action Toolbar — wraps cleanly on all viewports so no button next to Print ever clips off-screen */}
+        <div className="w-full min-w-0 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handlePrintScheme}
-            className="btn-tonal !px-3.5 text-xs sm:text-sm"
+            disabled={exportingPdf}
+            onClick={() => void handleDownloadSchemePdf()}
+            className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm shrink-0 disabled:opacity-60"
           >
-            <Download className="h-4 w-4 text-[var(--mh-primary)]" aria-hidden="true" />
-            <span>Download scheme PDF</span>
+            <Download className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+            <span>{exportingPdf ? 'Building PDF...' : 'Download scheme PDF'}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setLessonPlansDrawerOpen((prev) => !prev)}
-            className="btn-tonal !px-3.5 text-xs sm:text-sm num"
+            onClick={handlePrintScheme}
+            className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm shrink-0"
+            aria-label="Print scheme of work"
           >
-            <FileText className="h-4 w-4 text-[var(--mh-primary)]" aria-hidden="true" />
+            <Printer className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+            <span>Print</span>
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={lessonPlansDrawerOpen}
+            aria-label={`Open lesson plans (${plannedEntries.length} prepared)`}
+            onClick={() => setLessonPlansDrawerOpen(true)}
+            className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm num shrink-0"
+          >
+            <FileText className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
             <span>Lesson plans ({plannedEntries.length})</span>
           </button>
 

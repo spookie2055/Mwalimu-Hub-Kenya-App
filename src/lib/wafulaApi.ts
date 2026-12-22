@@ -1,5 +1,5 @@
 import { buildReportPdfBlob } from './pdfGenerator';
-import { supabase } from './supabase';
+import { SUPABASE_ANON_KEY, supabase } from './supabase';
 import type { WafulaMascotState } from './wafulaMascot';
 
 export type WafulaMode = 'learner' | 'teacher' | 'admin' | 'research' | 'career';
@@ -87,7 +87,7 @@ export interface WafulaCareerPathway {
 }
 
 export interface WafulaProviderInfo {
-  providerKey: 'gemini' | 'openai_compatible';
+  providerKey: 'gemini' | 'openai' | 'groq';
   displayName: string;
   defaultModel: string;
   baseUrl: string;
@@ -98,8 +98,257 @@ export interface WafulaProviderInfo {
   supportsStreaming: boolean;
   supportsVision: boolean;
   timeoutMs: number;
+  maxOutputTokens?: number;
   priority: number;
   credentialsConfigured: boolean;
+}
+
+export interface WafulaAiAnalytics {
+  windowDays: number;
+  totalRequests: number;
+  successfulRequests: number;
+  failedRequests: number;
+  fallbackSwitches: number;
+  totalTokensIn: number;
+  totalTokensOut: number;
+  totalEstimatedCostUsd: number;
+  avgLatencyMs: number;
+  byProvider: Array<{
+    providerKey: string;
+    requests: number;
+    failures: number;
+    avgLatencyMs: number;
+    tokensIn: number;
+    tokensOut: number;
+    estimatedCostUsd: number;
+  }>;
+  byModel: Array<{
+    model: string;
+    providerKey: string;
+    requests: number;
+    estimatedCostUsd: number;
+  }>;
+  byFeature: Array<{ feature: string; requests: number; estimatedCostUsd: number }>;
+  byUserCategory: Array<{ userCategory: string; requests: number }>;
+  byTaskType: Array<{ taskType: string; requests: number }>;
+  errorsByCode: Array<{ errorCode: string; count: number }>;
+}
+
+export interface SchemeRow {
+  id: string;
+  week: number;
+  lessonNumber: number;
+  strand: string;
+  subStrand: string;
+  specificLearningOutcomes: string;
+  learningExperiences: string;
+  keyInquiryQuestions: string;
+  coreCompetencies: string;
+  values: string;
+  pcis: string;
+  learningResources: string;
+  assessmentMethods: string;
+  remarks: string;
+}
+
+export interface SchemeOfWorkPayload {
+  gradeLevel: string;
+  learningArea: string;
+  term: string;
+  weeks: number;
+  lessonsPerWeek: number;
+  lessonDurationMinutes: number;
+  schoolName: string;
+  teacherName: string;
+  disclaimer: string;
+  rows: SchemeRow[];
+}
+
+export interface LessonPlanPayload {
+  identification: {
+    teacherName: string;
+    schoolName: string;
+    gradeLevel: string;
+    learningArea: string;
+    strand: string;
+    subStrand: string;
+    durationMinutes: number;
+    date: string;
+    teachingApproach: string;
+  };
+  learningOutcomes: string;
+  keyInquiryQuestion: string;
+  requiredResources: string;
+  previousKnowledge: string;
+  introduction: string;
+  developmentActivities: string;
+  learnerParticipation: string;
+  teacherActivities: string;
+  differentiation: string;
+  assessment: string;
+  conclusion: string;
+  reflectionFollowUp: string;
+  disclaimer: string;
+}
+
+export interface SavedTeacherResource {
+  id: string;
+  schoolId: string | null;
+  ownerUserId: string;
+  ownerName: string;
+  resourceType: 'scheme_of_work' | 'lesson_plan';
+  title: string;
+  gradeLevel: string;
+  learningArea: string;
+  term: string;
+  status: 'draft' | 'completed';
+  payload: SchemeOfWorkPayload | LessonPlanPayload;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppReleaseRecord {
+  id: string;
+  version: string;
+  title: string;
+  shortDescription: string;
+  detailedDescription: string;
+  newFeatures: string[];
+  improvements: string[];
+  bugFixes: string[];
+  targetAudience: 'all' | 'teachers' | 'learners' | 'school_admins' | 'platform_admins' | 'custom';
+  targetRoles: string[];
+  isActive: boolean;
+  isPublished: boolean;
+  isMandatory: boolean;
+  mandatoryReason: string;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  acknowledged?: boolean;
+  acknowledgedAt?: string | null;
+  acknowledgedCount?: number;
+}
+
+export type PublicLibraryCategory =
+  | 'learner_revision'
+  | 'digital_textbooks'
+  | 'teacher_resources'
+  | 'interactive_learning'
+  | 'general_education';
+
+export type PublicLibraryAccessModel =
+  | 'free'
+  | 'free_preview_paid'
+  | 'paid_download'
+  | 'paid_read'
+  | 'open_external';
+
+export interface PublicLibraryItem {
+  id: string;
+  slug: string;
+  sellerUserId?: string | null;
+  sellerName?: string;
+  title: string;
+  shortDescription: string;
+  fullDescription: string;
+  category: PublicLibraryCategory;
+  gradeLevel: string;
+  learningArea: string;
+  format: string;
+  authorOrPublisher: string;
+  copyrightHolder: string;
+  licenseType: string;
+  licenseNotes: string;
+  accessModel: PublicLibraryAccessModel;
+  priceKes: number;
+  isDownloadable?: boolean;
+  previewText: string;
+  hasFile?: boolean;
+  hasTextContent?: boolean;
+  hasVideoEmbed?: boolean;
+  fileStorageName?: string;
+  fileName: string;
+  fileMimeType?: string;
+  externalUrl: string;
+  thumbnailUrl: string;
+  isPublished?: boolean;
+  isFeatured: boolean;
+  viewCount: number;
+  downloadCount: number;
+  previewCount: number;
+  publishedAt: string | null;
+  createdAt?: string;
+  updatedAt: string;
+}
+
+export interface SellerWalletRecord {
+  userId: string;
+  displayName: string;
+  schoolId: string | null;
+  phoneMasked: string;
+  bio: string;
+  status: 'pending' | 'approved' | 'rejected';
+  balanceKes: number;
+  grossEarningsKes: number;
+  taxWithheldKes: number;
+  netEarningsKes: number;
+  totalSalesCount: number;
+  appliedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string;
+}
+
+export interface SellerSalesLedgerEntry {
+  id: string;
+  purchaseId: string;
+  resourceId: string;
+  resourceTitle: string;
+  sellerUserId: string | null;
+  sellerName: string;
+  buyerPhoneMasked: string;
+  grossAmountKes: number;
+  taxPercent: number;
+  taxAmountKes: number;
+  netSellerAmountKes: number;
+  createdAt: string;
+}
+
+export interface SellerPayoutRequest {
+  id: string;
+  sellerUserId: string;
+  sellerName: string;
+  amountKes: number;
+  phoneMasked: string;
+  status: 'pending' | 'paid' | 'rejected';
+  requestedAt: string;
+  processedAt: string | null;
+  processedBy: string | null;
+}
+
+export interface PublicLibraryTaxConfig {
+  taxPercent: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface PublicLibraryPurchaseSummary {
+  id: string;
+  resourceId: string;
+  resourceTitle: string;
+  buyerPhoneMasked: string;
+  amountKes: number;
+  taxPercent?: number;
+  taxAmountKes?: number;
+  netSellerAmountKes?: number;
+  currency: 'KES';
+  mpesaReceipt: string;
+  checkoutRequestId: string;
+  status: 'pending' | 'verified' | 'failed';
+  createdAt: string;
+  verifiedAt: string | null;
 }
 
 export interface WafulaFeatureFlags {
@@ -175,6 +424,7 @@ async function authHeaders(extra?: Record<string, string>): Promise<Record<strin
     ...(extra ?? {}),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (SUPABASE_ANON_KEY) headers['x-supabase-apikey'] = SUPABASE_ANON_KEY;
   return headers;
 }
 
@@ -273,6 +523,171 @@ export const wafulaApi = {
   submitFeedback: (payload: { conversationId?: string | null; rating: 1 | -1; category?: string; comment?: string }) =>
     apiJson<{ ok: boolean }>('/api/wafula/feedback', { method: 'POST', body: JSON.stringify(payload) }),
 
+  // User preferences (persistent minimize)
+  getPreferences: () =>
+    apiJson<{ ok: boolean; preferences: { mascotMinimized: boolean; updatedAt: string } }>('/api/wafula/preferences'),
+  savePreferences: (patch: { mascotMinimized: boolean }) =>
+    apiJson<{ ok: boolean; preferences: { mascotMinimized: boolean; updatedAt: string } }>('/api/wafula/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+
+  // Teacher Productivity: Schemes & Lesson Plans
+  generateScheme: (payload: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; scheme: SchemeOfWorkPayload; providerKey?: string; model?: string; usedFallback?: boolean }>(
+      '/api/wafula/generate/scheme',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  regenerateSchemeRow: (payload: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; row: SchemeRow }>('/api/wafula/generate/scheme-row', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  generateLessonPlan: (payload: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; lessonPlan: LessonPlanPayload; providerKey?: string; model?: string; usedFallback?: boolean }>(
+      '/api/wafula/generate/lesson-plan',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  listTeacherResources: (params?: { resourceType?: string; grade?: string; learningArea?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.resourceType) qs.set('resourceType', params.resourceType);
+    if (params?.grade) qs.set('grade', params.grade);
+    if (params?.learningArea) qs.set('learningArea', params.learningArea);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiJson<{ ok: boolean; resources: SavedTeacherResource[] }>(`/api/wafula/resources${suffix}`);
+  },
+  saveTeacherResource: (payload: {
+    resourceType: 'scheme_of_work' | 'lesson_plan';
+    title: string;
+    gradeLevel: string;
+    learningArea: string;
+    term?: string;
+    status?: 'draft' | 'completed';
+    payload: SchemeOfWorkPayload | LessonPlanPayload;
+  }) =>
+    apiJson<{ ok: boolean; resource: SavedTeacherResource }>('/api/wafula/resources', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTeacherResource: (id: string, patch: Partial<SavedTeacherResource>) =>
+    apiJson<{ ok: boolean; resource: SavedTeacherResource }>(`/api/wafula/resources/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  deleteTeacherResource: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/wafula/resources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Release Notes (in-app updates for all authenticated users)
+  getPendingReleases: () =>
+    apiJson<{ ok: boolean; pending: AppReleaseRecord[]; mandatory: AppReleaseRecord[]; isFirstTimeUser: boolean }>(
+      '/api/releases/pending'
+    ),
+  getReleaseHistory: () => apiJson<{ ok: boolean; releases: AppReleaseRecord[] }>('/api/releases/history'),
+  ackReleases: (releaseIds: string[], dismiss = true) =>
+    apiJson<{ ok: boolean }>('/api/releases/ack', {
+      method: 'POST',
+      body: JSON.stringify({ releaseIds, dismiss }),
+    }),
+  listAdminReleases: () => apiJson<{ ok: boolean; releases: AppReleaseRecord[] }>('/api/admin/releases'),
+  createAdminRelease: (payload: Partial<AppReleaseRecord>) =>
+    apiJson<{ ok: boolean; release: AppReleaseRecord }>('/api/admin/releases', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAdminRelease: (id: string, patch: Partial<AppReleaseRecord>) =>
+    apiJson<{ ok: boolean; release: AppReleaseRecord }>(`/api/admin/releases/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  deleteAdminRelease: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/releases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Public Library Admin (authenticated admin only)
+  listAdminPublicLibrary: () =>
+    apiJson<{
+      ok: boolean;
+      resources: PublicLibraryItem[];
+      purchases: PublicLibraryPurchaseSummary[];
+      stats: {
+        totalResources: number;
+        publishedResources: number;
+        featuredResources: number;
+        totalViews: number;
+        totalDownloads: number;
+        verifiedSalesKes: number;
+        verifiedSalesCount: number;
+      };
+    }>('/api/admin/public-library/resources'),
+  createAdminPublicLibraryResource: (payload: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; resource: PublicLibraryItem }>('/api/admin/public-library/resources', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAdminPublicLibraryResource: (id: string, patch: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; resource: PublicLibraryItem }>(
+      `/api/admin/public-library/resources/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(patch) }
+    ),
+  deleteAdminPublicLibraryResource: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/public-library/resources/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Teacher Seller Wallet & Direct Public Library Publishing
+  getSellerWalletMe: () =>
+    apiJson<{
+      ok: boolean;
+      wallet: SellerWalletRecord | null;
+      taxPercent: number;
+      resources: PublicLibraryItem[];
+      sales: SellerSalesLedgerEntry[];
+      payouts: SellerPayoutRequest[];
+    }>('/api/seller-wallet/me'),
+  applySellerWallet: (payload: { displayName: string; phone: string; bio?: string }) =>
+    apiJson<{ ok: boolean; wallet: SellerWalletRecord }>('/api/seller-wallet/apply', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  requestSellerPayout: (payload: { amountKes: number; phone: string }) =>
+    apiJson<{ ok: boolean; payout: SellerPayoutRequest; wallet: SellerWalletRecord }>(
+      '/api/seller-wallet/withdraw',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  publishTeacherPublicLibrary: (payload: Record<string, unknown>) =>
+    apiJson<{ ok: boolean; resource: PublicLibraryItem; taxPercent: number }>(
+      '/api/public-library/teacher/publish',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  getAdminSellerWalletOverview: () =>
+    apiJson<{
+      ok: boolean;
+      taxConfig: PublicLibraryTaxConfig;
+      totals: {
+        totalSellers: number;
+        approvedSellers: number;
+        pendingApplications: number;
+        totalSellerBalanceKes: number;
+        grossSalesKes: number;
+        totalTaxWithheldKes: number;
+        netCreditedSellersKes: number;
+        totalSalesCount: number;
+        pendingPayoutsKes: number;
+      };
+      wallets: SellerWalletRecord[];
+      salesLedger: SellerSalesLedgerEntry[];
+      payoutRequests: SellerPayoutRequest[];
+    }>('/api/seller-wallet/admin/overview'),
+  reviewSellerApplication: (userId: string, status: 'approved' | 'rejected', note?: string) =>
+    apiJson<{ ok: boolean; wallet: SellerWalletRecord }>(
+      `/api/seller-wallet/admin/applications/${encodeURIComponent(userId)}/review`,
+      { method: 'POST', body: JSON.stringify({ status, note }) }
+    ),
+  updatePublicLibraryTaxConfig: (taxPercent: number) =>
+    apiJson<{ ok: boolean; taxConfig: PublicLibraryTaxConfig }>(
+      '/api/seller-wallet/admin/tax-config',
+      { method: 'PUT', body: JSON.stringify({ taxPercent }) }
+    ),
+
   // Admin Control Centre
   getProviders: () => apiJson<{ ok: boolean; providers: WafulaProviderInfo[] }>('/api/wafula/admin/providers'),
   updateProvider: (patch: {
@@ -282,6 +697,9 @@ export const wafulaApi = {
     isEnabled?: boolean;
     isActive?: boolean;
     isFallback?: boolean;
+    timeoutMs?: number;
+    maxOutputTokens?: number;
+    priority?: number;
   }) => apiJson<{ ok: boolean; providers: WafulaProviderInfo[] }>('/api/wafula/admin/providers', { method: 'PUT', body: JSON.stringify(patch) }),
   testProvider: (providerKey: WafulaProviderInfo['providerKey']) =>
     apiJson<{ ok: boolean; result: { ok: boolean; configured: boolean; latencyMs: number; message: string; model: string } }>(
@@ -296,12 +714,15 @@ export const wafulaApi = {
         databaseMessage: string;
         geminiConfigured: boolean;
         openaiConfigured: boolean;
+        groqConfigured: boolean;
         serviceRoleConfigured: boolean;
         searchConfigured: boolean;
         voice: WafulaOverviewResponse['voice'];
         features: WafulaFeatureFlags;
       };
     }>('/api/wafula/admin/health'),
+  getAnalytics: (days = 30) =>
+    apiJson<{ ok: boolean; analytics: WafulaAiAnalytics }>(`/api/wafula/admin/analytics?days=${encodeURIComponent(String(days))}`),
   getUsage: () =>
     apiJson<{
       ok: boolean;

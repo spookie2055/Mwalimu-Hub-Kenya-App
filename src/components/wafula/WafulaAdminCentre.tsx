@@ -1,8 +1,10 @@
 import {
   Activity,
   BookMarked,
+  BookOpen,
   CheckCircle2,
   Cpu,
+  Megaphone,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -12,10 +14,26 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { wafulaApi, type WafulaFeatureFlags, type WafulaProviderInfo } from '../../lib/wafulaApi';
+import {
+  wafulaApi,
+  type WafulaAiAnalytics,
+  type WafulaFeatureFlags,
+  type WafulaProviderInfo,
+} from '../../lib/wafulaApi';
+import { ReleaseNotesAdminPanel } from '../admin/ReleaseNotesAdminPanel';
+import { PublicLibraryAdminPanel } from '../publicLibrary/PublicLibraryAdminPanel';
 import { GlassCard, WafulaAvatar } from '../ui';
 
-type AdminTab = 'providers' | 'usage' | 'health' | 'safeguarding' | 'knowledge' | 'features';
+type AdminTab =
+  | 'providers'
+  | 'analytics'
+  | 'usage'
+  | 'health'
+  | 'releases'
+  | 'public_library'
+  | 'safeguarding'
+  | 'knowledge'
+  | 'features';
 
 export function WafulaAdminCentre() {
   const [tab, setTab] = useState<AdminTab>('providers');
@@ -27,11 +45,13 @@ export function WafulaAdminCentre() {
     recent: Array<{ provider_key: string; tokens_in: number; tokens_out: number; latency_ms: number; status: string; created_at: string }>;
     migrationRequired: boolean;
   } | null>(null);
+  const [analytics, setAnalytics] = useState<WafulaAiAnalytics | null>(null);
   const [health, setHealth] = useState<{
     databaseMigrationApplied: boolean;
     databaseMessage: string;
     geminiConfigured: boolean;
     openaiConfigured: boolean;
+    groqConfigured: boolean;
     serviceRoleConfigured: boolean;
     searchConfigured: boolean;
     voice: { sttProvider: string; ttsProvider: string };
@@ -67,6 +87,9 @@ export function WafulaAdminCentre() {
       if (active === 'providers') {
         const res = await wafulaApi.getProviders();
         setProviders(res.providers);
+      } else if (active === 'analytics') {
+        const res = await wafulaApi.getAnalytics(30);
+        setAnalytics(res.analytics);
       } else if (active === 'usage') {
         const res = await wafulaApi.getUsage();
         setUsage(res);
@@ -119,7 +142,10 @@ export function WafulaAdminCentre() {
         {(
           [
             { id: 'providers', label: 'AI Providers', icon: Cpu },
-            { id: 'usage', label: 'Usage', icon: Activity },
+            { id: 'analytics', label: 'AI Analytics', icon: Activity },
+            { id: 'releases', label: 'Releases', icon: Megaphone },
+            { id: 'public_library', label: 'Public Library', icon: BookOpen },
+            { id: 'usage', label: 'Usage Logs', icon: Activity },
             { id: 'health', label: 'System Health', icon: CheckCircle2 },
             { id: 'safeguarding', label: 'Safeguarding', icon: ShieldAlert },
             { id: 'knowledge', label: 'Knowledge Base', icon: BookMarked },
@@ -187,7 +213,114 @@ export function WafulaAdminCentre() {
                 />
               </label>
 
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-bold text-[var(--mh-muted)]">Timeout ms</span>
+                  <input
+                    type="number"
+                    min={3000}
+                    max={90000}
+                    value={p.timeoutMs}
+                    onChange={(e) =>
+                      setProviders((prev) =>
+                        prev.map((item) =>
+                          item.providerKey === p.providerKey ? { ...item, timeoutMs: Number(e.target.value) || 25000 } : item
+                        )
+                      )
+                    }
+                    className="w-full !min-h-[34px] !px-2 !text-[11px]"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-bold text-[var(--mh-muted)]">Max tokens</span>
+                  <input
+                    type="number"
+                    min={128}
+                    max={8192}
+                    value={p.maxOutputTokens ?? 2048}
+                    onChange={(e) =>
+                      setProviders((prev) =>
+                        prev.map((item) =>
+                          item.providerKey === p.providerKey
+                            ? { ...item, maxOutputTokens: Number(e.target.value) || 2048 }
+                            : item
+                        )
+                      )
+                    }
+                    className="w-full !min-h-[34px] !px-2 !text-[11px]"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-bold text-[var(--mh-muted)]">Priority</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={p.priority}
+                    onChange={(e) =>
+                      setProviders((prev) =>
+                        prev.map((item) =>
+                          item.providerKey === p.providerKey ? { ...item, priority: Number(e.target.value) || 1 } : item
+                        )
+                      )
+                    }
+                    className="w-full !min-h-[34px] !px-2 !text-[11px]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center gap-3 text-[11px] font-bold text-[var(--mh-navy)]">
+                <label className="inline-flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={p.isEnabled}
+                    onChange={(e) =>
+                      setProviders((prev) =>
+                        prev.map((item) =>
+                          item.providerKey === p.providerKey ? { ...item, isEnabled: e.target.checked } : item
+                        )
+                      )
+                    }
+                  />
+                  Enabled
+                </label>
+                <label className="inline-flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={p.isFallback}
+                    onChange={(e) =>
+                      setProviders((prev) =>
+                        prev.map((item) =>
+                          item.providerKey === p.providerKey ? { ...item, isFallback: e.target.checked } : item
+                        )
+                      )
+                    }
+                  />
+                  Backup
+                </label>
+              </div>
+
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await wafulaApi.updateProvider({
+                      providerKey: p.providerKey,
+                      defaultModel: p.defaultModel,
+                      isActive: p.isActive,
+                      isEnabled: p.isEnabled,
+                      isFallback: p.isFallback,
+                      timeoutMs: p.timeoutMs,
+                      maxOutputTokens: p.maxOutputTokens,
+                      priority: p.priority,
+                    });
+                    setProviders(res.providers);
+                    notify(`Saved ${p.displayName} settings.`);
+                  }}
+                  className="btn-tonal !rounded-xl !text-xs flex-1"
+                >
+                  Save
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
@@ -196,13 +329,16 @@ export function WafulaAdminCentre() {
                       defaultModel: p.defaultModel,
                       isActive: true,
                       isEnabled: true,
+                      timeoutMs: p.timeoutMs,
+                      maxOutputTokens: p.maxOutputTokens,
+                      priority: p.priority,
                     });
                     setProviders(res.providers);
                     notify(`Activated ${p.displayName}.`);
                   }}
                   className={p.isActive ? 'btn-primary !rounded-xl !text-xs flex-1' : 'btn-tonal !rounded-xl !text-xs flex-1'}
                 >
-                  {p.isActive ? 'Active' : 'Set Active'}
+                  {p.isActive ? 'Default' : 'Set Default'}
                 </button>
                 <button
                   type="button"
@@ -226,6 +362,60 @@ export function WafulaAdminCentre() {
           ))}
         </div>
       )}
+
+      {tab === 'analytics' && analytics && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Total Requests (30d)', value: analytics.totalRequests },
+              { label: 'Est. Cost (USD)', value: `$${analytics.totalEstimatedCostUsd.toFixed(4)}` },
+              { label: 'Fallback Switches', value: analytics.fallbackSwitches },
+              { label: 'Avg Latency', value: `${analytics.avgLatencyMs}ms` },
+            ].map((s) => (
+              <GlassCard key={s.label} padding="md">
+                <p className="text-[11px] font-bold text-[var(--mh-muted)]">{s.label}</p>
+                <p className="font-[var(--font-head)] text-xl font-extrabold text-[var(--mh-navy)] mt-1">{s.value}</p>
+              </GlassCard>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <GlassCard padding="md" className="space-y-2">
+              <h3 className="text-xs font-extrabold text-[var(--mh-navy)]">By Provider (no chat text stored)</h3>
+              {analytics.byProvider.length === 0 ? (
+                <p className="text-xs text-[var(--mh-muted)]">No requests recorded yet.</p>
+              ) : (
+                analytics.byProvider.map((row) => (
+                  <div key={row.providerKey} className="text-xs flex justify-between border-b border-[var(--mh-line)] pb-1">
+                    <span className="font-bold uppercase">{row.providerKey}</span>
+                    <span className="text-[var(--mh-muted)]">
+                      {row.requests} req · {row.failures} err · {row.avgLatencyMs}ms · ${row.estimatedCostUsd.toFixed(4)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </GlassCard>
+            <GlassCard padding="md" className="space-y-2">
+              <h3 className="text-xs font-extrabold text-[var(--mh-navy)]">By Task &amp; User Category</h3>
+              {analytics.byTaskType.map((row) => (
+                <div key={row.taskType} className="text-xs flex justify-between border-b border-[var(--mh-line)] pb-1">
+                  <span className="font-bold">{row.taskType}</span>
+                  <span className="text-[var(--mh-muted)]">{row.requests}</span>
+                </div>
+              ))}
+              {analytics.byUserCategory.map((row) => (
+                <div key={row.userCategory} className="text-xs flex justify-between border-b border-[var(--mh-line)] pb-1">
+                  <span className="font-bold capitalize">{row.userCategory}</span>
+                  <span className="text-[var(--mh-muted)]">{row.requests}</span>
+                </div>
+              ))}
+            </GlassCard>
+          </div>
+        </div>
+      )}
+
+      {tab === 'releases' && <ReleaseNotesAdminPanel />}
+
+      {tab === 'public_library' && <PublicLibraryAdminPanel />}
 
       {tab === 'usage' && usage && (
         <div className="space-y-4">
@@ -257,7 +447,8 @@ export function WafulaAdminCentre() {
           {[
             { label: 'Supabase Wafula Migration', ok: health.databaseMigrationApplied, detail: health.databaseMessage },
             { label: 'GEMINI_API_KEY', ok: health.geminiConfigured, detail: health.geminiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
-            { label: 'OPENAI_API_KEY / GROQ / OPENROUTER (optional)', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Optional fallback' },
+            { label: 'OPENAI_API_KEY', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
+            { label: 'GROQ_API_KEY', ok: health.groqConfigured, detail: health.groqConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
             { label: 'Server Service Role Key', ok: health.serviceRoleConfigured, detail: health.serviceRoleConfigured ? 'Audit & safeguarding writes enabled' : 'Recommended for restricted logs' },
             { label: 'Live Web Search Connector', ok: health.searchConfigured, detail: health.searchConfigured ? 'Live search active' : 'Falls back honestly to KB/AI knowledge' },
           ].map((row) => (

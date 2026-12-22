@@ -145,7 +145,7 @@
 
   @page scheme-landscape {
     size: A4 landscape;
-    margin: 10mm 10mm 14mm 10mm;
+    margin: 9mm 10mm 14mm 10mm;
   }
 
   @page plan-portrait {
@@ -153,10 +153,46 @@
     margin: 12mm 12mm 16mm 12mm;
   }
 
+  .scheme-cover-page {
+    position: relative;
+    z-index: 30;
+    background: #ffffff !important;
+    border: 1pt solid #000000;
+    padding: 2.5pt;
+    height: calc(100vh - 18mm);
+    box-sizing: border-box;
+    break-after: page;
+    page-break-after: always;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .scheme-cover-inner {
+    border: 0.75pt solid #000000;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 18mm 16mm;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+  }
+
+  .scheme-running-header {
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    font-style: italic;
+    font-size: 9pt !important;
+    color: #111111 !important;
+    margin: 0 0 6pt 0;
+  }
+
   .kicd-print-scheme {
     page: scheme-landscape;
     font-family: 'Times New Roman', Times, Georgia, serif !important;
-    font-size: 11pt !important;
+    font-size: 8.5pt !important;
     color: #000000 !important;
   }
 
@@ -168,7 +204,17 @@
     color: #000000 !important;
   }
 
-  .kicd-print-scheme table,
+  .kicd-print-scheme table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    font-size: 8.2pt !important;
+    line-height: 1.28;
+    color: #000000 !important;
+    background: transparent !important;
+  }
+
   .kicd-print-plan table,
   .fees-print-doc table {
     width: 100%;
@@ -184,7 +230,18 @@
     display: table-header-group;
   }
 
-  .kicd-print-scheme th,
+  .kicd-print-scheme th {
+    background: #000000 !important;
+    color: #ffffff !important;
+    border: 0.75pt solid #000000 !important;
+    padding: 5px 4px !important;
+    text-align: center !important;
+    font-weight: 700 !important;
+    font-size: 8.5pt !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .kicd-print-plan th,
   .fees-print-doc th {
     background: #e2e8f0 !important;
@@ -195,7 +252,23 @@
     font-weight: 700 !important;
   }
 
-  .kicd-print-scheme td,
+  .kicd-print-scheme td {
+    border: 0.6pt solid #000000 !important;
+    padding: 4px 4.5px !important;
+    vertical-align: top;
+    text-align: left;
+    color: #000000 !important;
+    background: transparent !important;
+    word-wrap: break-word;
+  }
+
+  .kicd-print-scheme tr.scheme-milestone-row td {
+    background: #f0f0f0 !important;
+    font-weight: 700 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .kicd-print-plan td,
   .fees-print-doc td {
     border: 0.75pt solid #334155 !important;
@@ -216,6 +289,14 @@
     break-inside: avoid;
     page-break-inside: avoid;
     margin-top: 16px;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    color: #000000 !important;
+  }
+
+  .scheme-print-footer {
+    border-top: 0.65pt solid #000000 !important;
+    color: #111111 !important;
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
   }
 }
 

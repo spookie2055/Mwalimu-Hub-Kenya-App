@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express, Request, Response } from 'express';
+import { registerCurriculumRoutes } from './curriculumApi.ts';
+import { registerPublicLibraryRoutes } from './publicLibrary.ts';
+import { registerReleaseNotesRoutes } from './releaseNotes.ts';
+import { registerWafulaEcosystemRoutes } from './wafulaTeacherResources.ts';
 import {
   buildDefaultProviderConfigs,
   generateWithOrchestration,
@@ -33,10 +37,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', '.data');
 const CONFIG_FILE = path.join(DATA_DIR, 'wafula_platform_config.json');
 
-const SUPABASE_URL =
-  process.env.VITE_SUPABASE_URL || 'https://ljibrxmcxmnlpxvcwoxv.supabase.co';
-const SUPABASE_ANON_KEY =
-  process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+const DEFAULT_PUBLIC_SUPABASE_ANON_KEY = 'sb_publishable_wPNzyPsy41gHX7gWYylYjQ_KmPXef2I';
+
+function getSupabaseUrl(): string {
+  return (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    'https://ljibrxmcxmnlpxvcwoxv.supabase.co'
+  ).replace(/\/+$/, '');
+}
+
+const SUPABASE_URL = getSupabaseUrl();
 
 export interface WafulaFeatureFlags {
   enabled: boolean;
@@ -70,14 +81,19 @@ function loadPlatformConfig(): StoredPlatformConfig {
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) as Partial<StoredPlatformConfig>;
+      const defaults = buildDefaultProviderConfigs();
       const filteredProviders = Array.isArray(parsed.providers)
-        ? parsed.providers.filter((p) => (p as { providerKey?: string }).providerKey !== 'anthropic')
+        ? parsed.providers.filter((p) => {
+            const k = (p as { providerKey?: string }).providerKey;
+            return k === 'gemini' || k === 'openai' || k === 'groq';
+          })
         : [];
+      const mergedProviders = defaults.map((def) => {
+        const existing = filteredProviders.find((p) => p.providerKey === def.providerKey);
+        return existing ? { ...def, ...existing } : def;
+      });
       return {
-        providers:
-          filteredProviders.length > 0
-            ? filteredProviders
-            : buildDefaultProviderConfigs(),
+        providers: mergedProviders,
         features: { ...DEFAULT_FEATURE_FLAGS, ...(parsed.features ?? {}) },
         safeguardingPolicies:
           parsed.safeguardingPolicies && typeof parsed.safeguardingPolicies === 'object'
@@ -120,10 +136,15 @@ function getBearerToken(req: Request): string {
 }
 
 function resolveAnonKey(req: Request): string {
-  if (SUPABASE_ANON_KEY) return SUPABASE_ANON_KEY;
+  const fromEnv =
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    '';
+  if (fromEnv.trim()) return fromEnv.trim();
   const headerVal = req.headers['x-supabase-apikey'];
   const raw = Array.isArray(headerVal) ? headerVal[0] : headerVal;
-  return typeof raw === 'string' ? raw.trim().slice(0, 512) : '';
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().slice(0, 512);
+  return DEFAULT_PUBLIC_SUPABASE_ANON_KEY;
 }
 
 async function verifySession(req: Request): Promise<{
@@ -1244,9 +1265,9 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     if (!auth.user.isPlatformAdmin && auth.user.role !== 'admin') {
       return void res.status(403).json({ error: 'Administrator access required.' });
     }
-    const body = (req.body ?? {}) as { providerKey?: unknown; defaultModel?: unknown; baseUrl?: unknown; isEnabled?: unknown; isActive?: unknown; isFallback?: unknown };
+    const body = (req.body ?? {}) as { providerKey?: unknown; defaultModel?: unknown; baseUrl?: unknown; isEnabled?: unknown; isActive?: unknown; isFallback?: unknown; timeoutMs?: unknown; maxOutputTokens?: unknown; priority?: unknown };
     const providerKey = cleanStr(body.providerKey, 30) as WafulaProviderKey;
-    if (!['gemini', 'openai_compatible'].includes(providerKey)) {
+    if (!['gemini', 'openai', 'groq'].includes(providerKey)) {
       return void res.status(400).json({ error: 'Invalid provider key.' });
     }
     const cfg = loadPlatformConfig();
@@ -1261,6 +1282,9 @@ export function registerWafulaPlatformRoutes(app: Express): void {
         isEnabled: typeof body.isEnabled === 'boolean' ? body.isEnabled : p.isEnabled,
         isActive: typeof body.isActive === 'boolean' ? body.isActive : p.isActive,
         isFallback: typeof body.isFallback === 'boolean' ? body.isFallback : p.isFallback,
+        timeoutMs: typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs) ? Math.max(5_000, Math.min(90_000, Math.round(body.timeoutMs))) : p.timeoutMs,
+        maxOutputTokens: typeof body.maxOutputTokens === 'number' && Number.isFinite(body.maxOutputTokens) ? Math.max(128, Math.min(8192, Math.round(body.maxOutputTokens))) : p.maxOutputTokens,
+        priority: typeof body.priority === 'number' && Number.isFinite(body.priority) ? Math.max(1, Math.min(10, Math.round(body.priority))) : p.priority,
       };
     });
     savePlatformConfig(cfg);
@@ -1296,7 +1320,8 @@ export function registerWafulaPlatformRoutes(app: Express): void {
         databaseMigrationApplied: probeDb.ok,
         databaseMessage: probeDb.ok ? 'All Wafula tables accessible.' : probeDb.error || 'Migration pending.',
         geminiConfigured: isProviderSecretPresent('gemini'),
-        openaiConfigured: isProviderSecretPresent('openai_compatible'),
+        openaiConfigured: isProviderSecretPresent('openai'),
+        groqConfigured: isProviderSecretPresent('groq'),
         serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
         searchConfigured: Boolean(
           (process.env.WAFULA_SEARCH_PROVIDER || 'none').toLowerCase() !== 'none' &&
@@ -1516,4 +1541,10 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     await logAuditEvent({ user: auth.user, eventType: 'feature_flags_updated', targetType: 'features', targetId: 'global' });
     res.json({ ok: true, features: cfg.features });
   });
+
+  // Register Release Notes, Public Learning Library, CBC Curriculum System, and Teacher Productivity/Analytics routes
+  registerReleaseNotesRoutes(app, verifySession);
+  registerPublicLibraryRoutes(app, verifySession);
+  registerWafulaEcosystemRoutes(app, verifySession, () => loadPlatformConfig().providers);
+  registerCurriculumRoutes(app, verifySession);
 }

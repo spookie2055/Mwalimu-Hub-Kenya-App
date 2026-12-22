@@ -13,6 +13,7 @@ import { BrandCustomizerSection } from '../../components/BrandCustomizerSection'
 import { AppUpdateButton } from '../../components/PWAInstallButton';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { SchoolBadge } from '../../components/brand/SchoolBadge';
+import { CurriculumManagementSection } from '../../components/teach/CurriculumManagementSection';
 import { ExamsManagerSection } from '../../components/teach/ExamsManagerSection';
 import { ExtraSchoolSettingsCard } from '../../components/teach/ExtraSchoolSettingsCard';
 import { PromoteLearnersSection } from '../../components/teach/PromoteLearnersSection';
@@ -795,6 +796,9 @@ export function TeachSettingsScreen() {
 
         {/* KICD lessons/week, merit display mode & learner fee visibility */}
         <ExtraSchoolSettingsCard settingsBody={settingsDoc?.body} />
+
+        {/* Academic Configuration -> Permanent CBC Curriculum Defaults & Customisation */}
+        <CurriculumManagementSection />
 
         {/* Term dates quick card */}
         <TermDatesSettingsSection />

@@ -460,7 +460,7 @@ create index if not exists idx_wafula_usage_provider on public.wafula_ai_usage (
 -- 18. wafula_provider_config (NO RAW API KEYS — env var names only!)
 -- -----------------------------------------------------------------------------
 create table if not exists public.wafula_provider_config (
-  provider_key text primary key check (provider_key in ('gemini', 'anthropic', 'openai_compatible')),
+  provider_key text primary key check (provider_key in ('gemini', 'openai', 'groq')),
   display_name text not null,
   default_model text not null,
   base_url text not null default '',
@@ -471,6 +471,7 @@ create table if not exists public.wafula_provider_config (
   supports_streaming boolean not null default false,
   supports_vision boolean not null default false,
   timeout_ms integer not null default 25000 check (timeout_ms >= 3000 and timeout_ms <= 120000),
+  max_output_tokens integer not null default 2048 check (max_output_tokens >= 128 and max_output_tokens <= 8192),
   priority integer not null default 10,
   updated_by uuid,
   updated_at timestamptz not null default now(),
@@ -482,9 +483,9 @@ insert into public.wafula_provider_config (
   is_enabled, is_active, is_fallback, supports_streaming, supports_vision, priority
 )
 values
-  ('gemini', 'Google Gemini (Free-Tier Default)', 'gemini-helium', '', 'GEMINI_API_KEY', true, true, false, true, true, 1),
-  ('anthropic', 'Anthropic Claude', 'claude-3-5-sonnet-latest', 'https://api.anthropic.com', 'ANTHROPIC_API_KEY', false, false, true, true, true, 2),
-  ('openai_compatible', 'OpenAI-Compatible Provider', 'gpt-4o-mini', 'https://api.openai.com/v1', 'OPENAI_API_KEY', false, false, false, true, true, 3)
+  ('gemini', 'Google Gemini', 'gemini-helium', '', 'GEMINI_API_KEY', true, true, false, true, true, 1),
+  ('openai', 'OpenAI', 'gpt-4o-mini', 'https://api.openai.com/v1', 'OPENAI_API_KEY', true, false, true, true, true, 2),
+  ('groq', 'Groq', 'llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1', 'GROQ_API_KEY', true, false, true, true, false, 3)
 on conflict (provider_key) do nothing;
 
 -- -----------------------------------------------------------------------------

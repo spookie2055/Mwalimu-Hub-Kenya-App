@@ -599,6 +599,19 @@ export function SignInScreen() {
             Open
           </span>
         </Link>
+
+        {/* Direct no-login Public Learning Library link */}
+        <Link
+          to="/library"
+          className="mt-2.5 w-full rounded-[18px] bg-white/8 hover:bg-white/14 border border-white/12 px-4 py-2 flex items-center justify-between gap-2 text-left transition-all"
+        >
+          <span className="text-xs font-bold text-white/90 truncate">
+            Browse Public Learning Library
+          </span>
+          <span className="text-[11px] font-bold text-sky-300 shrink-0">
+            Open &rarr;
+          </span>
+        </Link>
       </main>
     </div>
   );

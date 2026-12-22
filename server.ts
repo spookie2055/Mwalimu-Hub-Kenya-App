@@ -84,16 +84,29 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const SUPABASE_URL =
-  process.env.VITE_SUPABASE_URL || 'https://ljibrxmcxmnlpxvcwoxv.supabase.co';
+const DEFAULT_PUBLIC_SUPABASE_ANON_KEY =
+  'sb_publishable_wPNzyPsy41gHX7gWYylYjQ_KmPXef2I';
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  'https://ljibrxmcxmnlpxvcwoxv.supabase.co'
+).replace(/\/+$/, '');
 const SUPABASE_ANON_KEY =
-  process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  DEFAULT_PUBLIC_SUPABASE_ANON_KEY;
 
 function resolveAnonKey(req: Request): string {
-  if (SUPABASE_ANON_KEY) return SUPABASE_ANON_KEY;
+  const envKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  if (envKey) return envKey;
   const headerVal = req.headers['x-supabase-apikey'];
   const raw = Array.isArray(headerVal) ? headerVal[0] : headerVal;
-  return typeof raw === 'string' ? raw.trim().slice(0, 512) : '';
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().slice(0, 512);
+  return SUPABASE_ANON_KEY;
 }
 
 interface GenerateNotesBody {

@@ -76,7 +76,11 @@ test('Environment example documents Wafula keys strictly server-side (no VITE_ s
 
 test('Multi-provider orchestration defaults to gemini-helium and fails honestly without keys', async () => {
   const configs = buildDefaultProviderConfigs();
-  assert.equal(configs.length, 2);
+  assert.equal(configs.length, 3);
+  assert.deepEqual(
+    configs.map((p) => p.providerKey).sort(),
+    ['gemini', 'groq', 'openai']
+  );
   const gemini = configs.find((p) => p.providerKey === 'gemini');
   assert.equal(gemini?.defaultModel, DEFAULT_GEMINI_MODEL);
 
@@ -88,8 +92,10 @@ test('Multi-provider orchestration defaults to gemini-helium and fails honestly 
 
   const prevGemini = process.env.GEMINI_API_KEY;
   const prevOpenAi = process.env.OPENAI_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
   delete process.env.GEMINI_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  delete process.env.GROQ_API_KEY;
   try {
     const res = await generateWithOrchestration(
       { systemInstruction: 'Test', messages: [{ role: 'user', content: 'Hello' }] },
@@ -100,6 +106,7 @@ test('Multi-provider orchestration defaults to gemini-helium and fails honestly 
   } finally {
     if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
     if (prevOpenAi) process.env.OPENAI_API_KEY = prevOpenAi;
+    if (prevGroq) process.env.GROQ_API_KEY = prevGroq;
   }
 });
 

@@ -8,3 +8,9 @@ dist
 .aistudio
 *.log
 npm-debug.log*
+tests
+docs
+supabase
+scripts
+.github
+bun.lock

@@ -4,9 +4,12 @@ import {
   ArrowUpRight,
   Download,
   Filter,
+  Percent,
   Plus,
+  Printer,
   RefreshCw,
   ShieldAlert,
+  Store,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -23,6 +26,7 @@ import {
 } from '../../components/ui';
 import { FinancialControlCentre } from '../../components/monetisation/FinancialControlCentre';
 import { MpesaTopUpSheet } from '../../components/wallet/MpesaTopUpSheet';
+import { SellerWalletPanel } from '../../components/wallet/SellerWalletPanel';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -36,6 +40,10 @@ import {
   type WalletBalanceSummary,
   type WalletLedgerRecord,
 } from '../../lib/walletBackend';
+import {
+  wafulaApi,
+  type SellerSalesLedgerEntry,
+} from '../../lib/wafulaApi';
 
 // [9] Admin Finance Insights: Supabase wallet_balances + wallet_ledger income vs spending,
 // Weekly/Monthly charts, Top spending categories, Filterable ledger transactions, and CSV export.
@@ -113,8 +121,23 @@ export function TeachInsightsScreen() {
   const [walletError, setWalletError] = useState<string | null>(null);
   const [topUpOpen, setTopUpOpen] = useState(false);
 
+  // Unified Public Library Seller Wallets & Tax Summary
+  const [sellerOverviewTotals, setSellerOverviewTotals] = useState({
+    totalSellers: 0,
+    approvedSellers: 0,
+    pendingApplications: 0,
+    totalSellerBalanceKes: 0,
+    grossSalesKes: 0,
+    totalTaxWithheldKes: 0,
+    netCreditedSellersKes: 0,
+    totalSalesCount: 0,
+    pendingPayoutsKes: 0,
+  });
+  const [sellerTaxPercent, setSellerTaxPercent] = useState<number>(15);
+  const [sellerSalesLedger, setSellerSalesLedger] = useState<SellerSalesLedgerEntry[]>([]);
+
   // Filters & Period View
-  const [insightsTab, setInsightsTab] = useState<'school' | 'control_centre'>('school');
+  const [insightsTab, setInsightsTab] = useState<'school' | 'seller_library' | 'control_centre'>('school');
   const [chartPeriod, setChartPeriod] = useState<'week' | 'month'>('week');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'spending'>('all');
   const [walletFilter, setWalletFilter] = useState<string>('all');
@@ -137,11 +160,12 @@ export function TeachInsightsScreen() {
     setLoadingWallet(true);
     setWalletError(null);
     try {
-      const [statusRes, ledgerRes] = await Promise.all([
+      const [statusRes, ledgerRes, sellerRes] = await Promise.all([
         fetchWalletStatusEdge(
           isPlatformAdmin && activeSchoolId ? { school: activeSchoolId } : undefined
         ),
         fetchWalletLedger(activeSchoolId, 250).catch(() => []),
+        wafulaApi.getAdminSellerWalletOverview().catch(() => null),
       ]);
       setWalletBalance({
         schoolId: activeSchoolId ?? null,
@@ -151,6 +175,11 @@ export function TeachInsightsScreen() {
         hasRow: true,
       });
       setWalletLedger(ledgerRes);
+      if (sellerRes?.ok) {
+        setSellerOverviewTotals(sellerRes.totals);
+        setSellerTaxPercent(sellerRes.taxConfig?.taxPercent ?? 15);
+        setSellerSalesLedger(sellerRes.salesLedger ?? []);
+      }
     } catch (err) {
       setWalletError(formatServerError(err));
     } finally {
@@ -204,8 +233,23 @@ export function TeachInsightsScreen() {
       });
     }
 
+    for (const s of sellerSalesLedger) {
+      if (!Number.isFinite(s.grossAmountKes) || s.grossAmountKes <= 0) continue;
+      list.push({
+        id: `pubsale_${s.id}`,
+        ts: new Date(s.createdAt).getTime() || Date.now(),
+        kind: 'income',
+        wallet: 'Public Library Sales',
+        category: `Library Sale (Tax ${s.taxPercent}%)`,
+        description: `${s.resourceTitle} · Net seller KES ${Math.round(s.netSellerAmountKes).toLocaleString('en-KE')} · Tax KES ${Math.round(s.taxAmountKes).toLocaleString('en-KE')}`,
+        amountKes: s.grossAmountKes,
+        channel: 'In-App M-Pesa',
+        byName: s.sellerName || undefined,
+      });
+    }
+
     return list.sort((a, b) => b.ts - a.ts);
-  }, [financeDocs, walletLedger]);
+  }, [financeDocs, walletLedger, sellerSalesLedger]);
 
   // Wallet Balances Summary — School Wallet strictly read from `wallet_balances` view
   const walletSummaries = useMemo(() => {
@@ -398,33 +442,49 @@ export function TeachInsightsScreen() {
       }}
     >
       <div className="space-y-4 pb-6">
-        {isPlatformAdmin && (
-          <div className="flex flex-wrap gap-2">
-            <Chip selected={insightsTab === 'school'} onClick={() => setInsightsTab('school')}>
-              School Finance
-            </Chip>
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <Chip selected={insightsTab === 'school'} onClick={() => setInsightsTab('school')}>
+            All Balances &amp; Analytics
+          </Chip>
+          <Chip selected={insightsTab === 'seller_library'} onClick={() => setInsightsTab('seller_library')}>
+            Seller Wallets &amp; Library Tax
+            {sellerOverviewTotals.pendingApplications > 0
+              ? ` (${sellerOverviewTotals.pendingApplications} pending)`
+              : ''}
+          </Chip>
+          {isPlatformAdmin && (
             <Chip selected={insightsTab === 'control_centre'} onClick={() => setInsightsTab('control_centre')}>
               Financial Control Centre
             </Chip>
-          </div>
-        )}
+          )}
+        </div>
 
         {isPlatformAdmin && insightsTab === 'control_centre' ? (
           <FinancialControlCentre />
+        ) : insightsTab === 'seller_library' ? (
+          <SellerWalletPanel adminMode />
         ) : (
           <>
         {/* Top Action Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-[var(--font-head)] text-base sm:text-lg font-extrabold text-[var(--mh-navy)]">
-              Finance Insights
+              Finance Dashboard
             </h2>
             <p className="text-xs font-semibold text-[var(--mh-muted)]">
-              School wallet balance, append-only ledger statement, and income vs spending trends
+              All balances, school ledger, public library seller wallets, tax withholding, reports &amp; analytics in one place
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn-tonal !min-h-[44px] !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              <span>Print Report</span>
+            </button>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -479,6 +539,60 @@ export function TeachInsightsScreen() {
               </div>
             </GlassCard>
           ))}
+        </div>
+
+        {/* Unified Public Library Sales, Tax & Seller Wallets Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <GlassCard padding="md" className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="h-9 w-9 rounded-[12px] bg-emerald-500/12 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                <Store className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <Pill tone="ee" className="num">
+                {sellerOverviewTotals.totalSalesCount} sale{sellerOverviewTotals.totalSalesCount === 1 ? '' : 's'}
+              </Pill>
+            </div>
+            <p className="text-xs font-bold text-[var(--mh-muted)]">Public Library Gross Sales</p>
+            <p className="font-[var(--font-head)] text-xl font-extrabold num text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              {formatKes(sellerOverviewTotals.grossSalesKes)}
+            </p>
+          </GlassCard>
+
+          <GlassCard padding="md" className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="h-9 w-9 rounded-[12px] bg-amber-500/15 text-amber-700 inline-flex items-center justify-center shrink-0">
+                <Percent className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <Pill tone="ae" className="num">
+                {sellerTaxPercent}% rate
+              </Pill>
+            </div>
+            <p className="text-xs font-bold text-[var(--mh-muted)]">Library Tax Withheld</p>
+            <p className="font-[var(--font-head)] text-xl font-extrabold num text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              {formatKes(sellerOverviewTotals.totalTaxWithheldKes)}
+            </p>
+          </GlassCard>
+
+          <GlassCard padding="md" className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="h-9 w-9 rounded-[12px] bg-sky-500/12 text-sky-700 inline-flex items-center justify-center shrink-0">
+                <Wallet className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <button
+                type="button"
+                onClick={() => setInsightsTab('seller_library')}
+                className="text-[11px] font-extrabold text-[var(--mh-primary)] hover:underline print:hidden"
+              >
+                Manage →
+              </button>
+            </div>
+            <p className="text-xs font-bold text-[var(--mh-muted)]">
+              Seller Balances Held ({sellerOverviewTotals.approvedSellers} approved)
+            </p>
+            <p className="font-[var(--font-head)] text-xl font-extrabold num text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+              {formatKes(sellerOverviewTotals.totalSellerBalanceKes)}
+            </p>
+          </GlassCard>
         </div>
 
         {/* Period Income vs Spending Summary & SVG Bar Chart */}

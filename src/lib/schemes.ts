@@ -8,6 +8,12 @@ import {
 import { getSubjectsForGrade, parseGradeNumber } from './cbc';
 import { parseDateMs } from './learnHelpers';
 import { formatGradeLabel, gradesMatch } from './teachHelpers';
+import {
+  formatApprovedDateDmy,
+  formatMilestoneDateRange,
+  type SchemeTemplateDocument,
+  type SchemeTemplateRowEntry,
+} from './schemeTemplatePdf';
 import type { DocRecord } from '../types/app';
 
 export interface SchemeRow {
@@ -711,6 +717,12 @@ const SUBJECT_TOPICS: Record<string, Record<string, TopicTemplate[]>> = {
   SST: {
     'Term 1': [
       {
+        strand: 'Our Environment',
+        sub: 'Our School and Community',
+        outcome: 'Describe the school and community and explain roles of people in the community.',
+        ex: 'Using maps, pictures or sources, learners are guided to describe the school and community.',
+      },
+      {
         strand: 'Natural & Built Environments',
         sub: 'Maps & compass directions',
         outcome: 'Locate physical features and counties in Kenya using cardinal compass points.',
@@ -1281,7 +1293,8 @@ export function hasLessonPlanContent(plan: LessonPlanData | null | undefined): b
 }
 
 function getTopicTemplates(subj: string, term: string, subjName: string): TopicTemplate[] {
-  const key = subj.trim().toUpperCase();
+  const rawKey = subj.trim().toUpperCase();
+  const key = rawKey === 'SOC' ? 'SST' : rawKey;
   const bySubj = SUBJECT_TOPICS[key];
   if (bySubj) {
     return bySubj[term] ?? bySubj['Term 1'] ?? [];
@@ -1323,6 +1336,128 @@ function formatBookName(book: string | SchemeBook): string {
 function formatLibRefTitle(ref: string | SchemeLibRef): string {
   if (typeof ref === 'string') return ref.trim();
   return String(ref.title ?? ref.path ?? '').trim();
+}
+
+const ROTATING_RESOURCES: Record<string, string[][]> = {
+  SST: [
+    ['Realia', 'Globe'],
+    ['Maps and atlas', 'Charts'],
+    ['Globe', 'Pictures'],
+    ['Charts', 'Digital devices'],
+    ['Pictures', 'Resource persons'],
+    ['Digital devices', 'Realia'],
+    ['Resource persons', 'Maps and atlas'],
+  ],
+  DEFAULT: [
+    ['Charts', 'Realia'],
+    ['Pictures', 'Textbooks'],
+    ['Digital devices', 'Charts'],
+    ['Flash cards', 'Learner workbook'],
+    ['Resource persons', 'Realia'],
+    ['Posters', 'Digital devices'],
+  ],
+};
+
+const CORE_COMP_PAIRS = [
+  'Communication and collaboration, Learning to learn',
+  'Communication and collaboration, Critical thinking and problem solving',
+  'Communication and collaboration, Self-efficacy',
+  'Communication and collaboration, Citizenship',
+];
+
+function getRotatingValuesForSubj(subj: string): { value: string; pci: string } {
+  const key = subj.trim().toUpperCase();
+  if (key === 'SST' || key === 'SOC') {
+    return { value: 'Cooperation', pci: 'Social cohesion and peace education' };
+  }
+  if (key === 'MAT') {
+    return { value: 'Responsibility', pci: 'Financial literacy' };
+  }
+  if (key === 'SCT' || key === 'INT' || key === 'ENV') {
+    return { value: 'Respect', pci: 'Environmental conservation' };
+  }
+  if (key === 'CRE' || key === 'IRE' || key === 'HRE') {
+    return { value: 'Love and respect', pci: 'Social cohesion and peace education' };
+  }
+  if (key === 'AGR') {
+    return { value: 'Responsibility', pci: 'Food security and environmental conservation' };
+  }
+  return { value: 'Cooperation', pci: 'Life skills and social cohesion' };
+}
+
+function buildPrototypeLessonRow(params: {
+  w: number;
+  l: number;
+  subj: string;
+  subjName: string;
+  tpl: TopicTemplate;
+  stepIdx: number;
+  primaryBook: string;
+  firstLibRef: string;
+  noBook?: boolean;
+}): SchemeRow {
+  const { w, l, subj, tpl, stepIdx, primaryBook, firstLibRef, noBook } = params;
+  const topicPhrase = tpl.sub.toLowerCase();
+  const outcomeStems = [
+    `a) Recall and state the key ideas on ${topicPhrase}\nb) Record the key points on ${topicPhrase} neatly\nc) Complete a short class task on ${topicPhrase} correctly`,
+    `a) Demonstrate understanding of ${topicPhrase}\nb) Complete a short class task on ${topicPhrase} correctly\nc) Take part actively in the group activity on ${topicPhrase}`,
+    `a) Apply, in practical tasks, knowledge on ${topicPhrase}\nb) Take part actively in the group activity on ${topicPhrase}\nc) Answer oral questions on ${topicPhrase} correctly`,
+    `a) Practise and improve on ${topicPhrase}\nb) Answer oral questions on ${topicPhrase} correctly\nc) Appreciate the importance of ${topicPhrase} in daily life`,
+    `a) Work out and present, in own words, key ideas on ${topicPhrase}\nb) Appreciate the importance of ${topicPhrase} in daily life\nc) Share what was learnt about ${topicPhrase} with a partner`,
+    `a) Evaluate own work on ${topicPhrase}\nb) Explain, in own words, what has been learnt about ${topicPhrase}\nc) Share what was learnt about ${topicPhrase} with a partner`,
+    `a) Consolidate what has been learnt on ${topicPhrase}\nb) Record the key points on ${topicPhrase} neatly\nc) Complete a short class task on ${topicPhrase} correctly`,
+  ];
+
+  const kiqBank = [
+    `How can we explain ${topicPhrase} in our own words?\nWhere do we meet ${topicPhrase} in our daily life?`,
+    `What steps do we follow when learning ${topicPhrase}?\nHow can we use what we learnt on ${topicPhrase} to solve a problem at home or at school?`,
+    `How can we use what we have learnt on ${topicPhrase} in a real situation?\nWhat would happen if we did not know about ${topicPhrase}?`,
+    `How do we check that we understand ${topicPhrase}?\nWhere do we meet ${topicPhrase} in our community?`,
+    `What mistakes should we avoid when working on ${topicPhrase}?\nHow can we explain ${topicPhrase} to a friend?`,
+  ];
+
+  const assessBank = [
+    `Peer assessment of tasks on ${topicPhrase}\nObservation checklist: group work on ${topicPhrase}\nLearner demonstrates ${topicPhrase}`,
+    `Oral questions on ${topicPhrase}\nWritten exercise on ${topicPhrase}\nLearner explains ${topicPhrase}`,
+    `Observation checklist: group work on ${topicPhrase}\nLearner demonstrates ${topicPhrase}\nShort quiz on ${topicPhrase}`,
+    `Written exercise on ${topicPhrase}\nLearner explains ${topicPhrase}\nPeer assessment of tasks on ${topicPhrase}`,
+    `Learner demonstrates ${topicPhrase}\nShort quiz on ${topicPhrase}\nOral questions on ${topicPhrase}`,
+    `Short quiz on ${topicPhrase}\nOral questions on ${topicPhrase}\nWritten exercise on ${topicPhrase}`,
+  ];
+
+  const resPool = ROTATING_RESOURCES[subj.trim().toUpperCase()] ?? ROTATING_RESOURCES.DEFAULT;
+  const baseRes = resPool[stepIdx % resPool.length];
+  const resLines = [...baseRes];
+  if (stepIdx % 4 === 0 && primaryBook && !noBook) {
+    resLines.unshift(primaryBook);
+  } else if (stepIdx % 5 === 0 && firstLibRef) {
+    resLines.push(firstLibRef);
+  }
+
+  const { value, pci } = getRotatingValuesForSubj(subj);
+  const comp = CORE_COMP_PAIRS[stepIdx % CORE_COMP_PAIRS.length];
+  const exParts = [
+    tpl.ex.trim(),
+    `In groups, learners discuss and complete a short class task on ${topicPhrase} correctly.`,
+    `Learners share and explain, in own words, what has been learnt about ${topicPhrase}.`,
+    `Core competency: ${comp}. Value: ${value}. PCI: ${pci}.`,
+  ];
+
+  return {
+    w,
+    l,
+    strand: tpl.strand,
+    sub: tpl.sub,
+    outcome: `By the end of the lesson, the learner should be able to:\n${
+      outcomeStems[stepIdx % outcomeStems.length]
+    }`,
+    ex: exParts.filter(Boolean).join('\n'),
+    kiq: kiqBank[stepIdx % kiqBank.length],
+    resources: resLines.join('\n'),
+    assess: assessBank[stepIdx % assessBank.length],
+    reflection: '',
+    rowKind: 'lesson',
+  };
 }
 
 export function generateSchemeRows(params: {
@@ -1374,12 +1509,96 @@ export function generateSchemeRows(params: {
   let topicCursor = 0;
 
   for (let w = 1; w <= weeks; w += 1) {
-    const isTrailingRevision = rev > 0 && w > weeks - rev;
-    const isExamWeek = examWeekSet.has(w);
-    const isHalfTerm = half > 0 && w === half;
+    const isOpeningWeek = w === 1 && weeks >= 4;
+    const isClosingWeek = w === weeks && weeks >= 4;
+    const isTrailingRevision = rev > 0 && w > weeks - rev && !isClosingWeek;
+    const isExamWeek = examWeekSet.has(w) && !isClosingWeek && !isOpeningWeek;
+    const isHalfTerm = half > 0 && w === half && !isClosingWeek && !isOpeningWeek;
     const weekHolidays = holidayMap.get(w) ?? [];
 
     for (let l = 1; l <= lpw; l += 1) {
+      if (isOpeningWeek) {
+        if (l === 1) {
+          rows.push({
+            w,
+            l,
+            strand: 'Revision and assessment',
+            sub: 'Opening and revision',
+            outcome: `By the end of the lesson, the learner should be able to:\na) State the school rules and routines for the term\nb) Recall the main ideas in ${subjName} learnt in the previous grade`,
+            ex: 'Learners are welcomed, go through the school rules and routines and discuss their goals for the term.',
+            kiq: 'What did I learn in the previous grade?',
+            resources: primaryBook || '',
+            assess: 'Oral questions on the school rules and past work',
+            reflection: '',
+            rowKind: 'revision',
+          });
+        } else if (l === 2) {
+          rows.push({
+            w,
+            l,
+            strand: 'Revision and assessment',
+            sub: 'Revision',
+            outcome: `By the end of the lesson, the learner should be able to:\na) Revise the work in ${subjName} covered in the previous grade\nb) Answer revision questions correctly`,
+            ex: 'Learners revise the work of the previous grade in groups and attempt revision questions.',
+            kiq: 'What did I learn in the previous grade?',
+            resources: primaryBook || 'Past papers',
+            assess: 'Written revision exercise',
+            reflection: '',
+            rowKind: 'revision',
+          });
+        } else {
+          rows.push({
+            w,
+            l,
+            strand: 'Revision and assessment',
+            sub: 'Revision',
+            outcome: `By the end of the lesson, the learner should be able to:\na) Revise the work in ${subjName} covered in the previous grade\nb) Answer revision questions correctly`,
+            ex: 'Learners work through past questions on the previous grade and correct their answers with the teacher.',
+            kiq: 'What did I learn in the previous grade?',
+            resources: primaryBook || 'Past papers',
+            assess: 'Marked past-paper questions',
+            reflection: '',
+            rowKind: 'revision',
+          });
+        }
+        continue;
+      }
+
+      if (isClosingWeek) {
+        if (l === 1) {
+          rows.push({
+            w,
+            l,
+            strand: 'Revision and assessment',
+            sub: 'Closing week',
+            outcome:
+              'By the end of the lesson, the learner should be able to:\na) Reflect on own performance this term\nb) Set one goal for the next term',
+            ex: 'Learners go through their results with the teacher, write one goal for the next term and take part in the closing activities.',
+            kiq: 'What will I do to prepare for the next term?',
+            resources: 'Past papers',
+            assess: 'Teacher observation and discussion',
+            reflection: '',
+            rowKind: 'revision',
+          });
+        } else {
+          rows.push({
+            w,
+            l,
+            strand: 'Revision and assessment',
+            sub: 'Closing week',
+            outcome:
+              'By the end of the lesson, the learner should be able to:\na) Take part in the school closing activities\nb) Return all books and school property',
+            ex: 'Learners return books and school property, tidy the classroom and take part in the closing activities.',
+            kiq: 'What will I do to prepare for the next term?',
+            resources: 'Past papers',
+            assess: 'Teacher observation and discussion',
+            reflection: '',
+            rowKind: 'revision',
+          });
+        }
+        continue;
+      }
+
       if (isExamWeek) {
         const examLabel =
           special.find(
@@ -1394,8 +1613,13 @@ export function generateSchemeRows(params: {
           l,
           strand: 'Assessment',
           sub: examLabel,
-          outcome: `Assess learners' mastery of ${subjName} competencies covered so far.`,
+          outcome: `By the end of the lesson, the learner should be able to:\na) Attempt all ${subjName} assessment questions accurately\nb) Demonstrate mastery of competencies covered this term`,
           ex: 'Administer written/practical assessment tasks and mark learner rubrics.',
+          kiq: `What key ideas in ${subjName} have I mastered?`,
+          resources: 'Assessment papers\nMarking scheme',
+          assess: 'Marked examination papers\nTeacher rubric',
+          reflection: '',
+          rowKind: 'assessment',
         });
         continue;
       }
@@ -1404,12 +1628,17 @@ export function generateSchemeRows(params: {
         rows.push({
           w,
           l,
-          strand: 'Revision & Assessment',
+          strand: 'Revision and assessment',
           sub: `${term} Review`,
-          outcome: `Revise key ${subjName} strands and complete end-of-term evaluation.`,
+          outcome: `By the end of the lesson, the learner should be able to:\na) Revise key ${subjName} strands covered this term\nb) Complete end-of-term revision questions correctly`,
           ex: primaryBook
             ? `Review key exercises from ${primaryBook} and complete end-of-term revision papers.`
             : 'Review class notes, work through oral/written revision prompts, and check learner portfolios.',
+          kiq: `Which ${subjName} areas need more revision before exams?`,
+          resources: primaryBook ? `${primaryBook}\nPast papers` : 'Past papers\nClass notes',
+          assess: 'Oral revision questions\nMarked past papers',
+          reflection: '',
+          rowKind: 'revision',
         });
         continue;
       }
@@ -1422,6 +1651,11 @@ export function generateSchemeRows(params: {
           sub: 'Mid-term recess',
           outcome: 'Learners on half-term break as scheduled in the term calendar.',
           ex: 'Assigned light holiday reading / observation reflection.',
+          kiq: 'How can I revise independently during half term?',
+          resources: primaryBook || 'Learner workbook',
+          assess: 'Holiday reflection check',
+          reflection: '',
+          rowKind: 'buffer',
         });
         continue;
       }
@@ -1434,31 +1668,32 @@ export function generateSchemeRows(params: {
           sub: weekHolidays.map((h) => h.label).join(', '),
           outcome: 'Adjust lesson pacing around the scheduled holiday and review work.',
           ex: 'Consolidate previous lessons and catch up on learner assignments.',
+          kiq: 'What key points from this week do I still remember?',
+          resources: primaryBook || 'Class notes',
+          assess: 'Teacher observation and recap quiz',
+          reflection: '',
+          rowKind: 'buffer',
         });
         continue;
       }
 
       const tpl = templates[topicCursor % templates.length];
-      const cycle = Math.floor(topicCursor / Math.max(1, templates.length)) + 1;
+      const stepIdx = topicCursor;
       topicCursor += 1;
 
-      const refSuffix =
-        cycle === 1 && primaryBook
-          ? ` (Ref: ${primaryBook})`
-          : firstLibRef && topicCursor % 4 === 0
-          ? ` (Resource: ${firstLibRef})`
-          : noBook
-          ? ' (Teacher-guided classroom activity)'
-          : '';
-
-      rows.push({
-        w,
-        l,
-        strand: tpl.strand,
-        sub: tpl.sub,
-        outcome: tpl.outcome,
-        ex: `${tpl.ex}${refSuffix}`.trim(),
-      });
+      rows.push(
+        buildPrototypeLessonRow({
+          w,
+          l,
+          subj,
+          subjName,
+          tpl,
+          stepIdx,
+          primaryBook,
+          firstLibRef,
+          noBook,
+        })
+      );
     }
   }
 
@@ -1688,4 +1923,136 @@ export function parseSchemeTimestamp(raw: unknown): number {
     return Number.isFinite(ms) ? ms : 0;
   }
   return 0;
+}
+
+function normalizeMilestoneTitle(raw: string, kind?: SchemeSpecialItem['kind']): string {
+  const clean = raw.trim().toUpperCase();
+  if (clean.includes('HALF') && clean.includes('TERM')) return 'HALF TERM';
+  if (clean.includes('MID') && clean.includes('EXAM')) return 'MID OF TERM EXAMS';
+  if (clean.includes('END') && clean.includes('EXAM')) return 'END OF TERM EXAMS';
+  if (clean.includes('REVISION')) return 'REVISION WEEK';
+  if (kind === 'half-term') return 'HALF TERM';
+  if (kind === 'exam') return 'EXAMS';
+  return clean || 'SCHOOL EVENT';
+}
+
+/**
+ * Converts a Mwalimu Hub school scheme into the exact 10-column A4 Landscape template model,
+ * weaving chronological term milestones (exams, half-term, revision, holidays) as merged gray bands.
+ */
+export function buildSchemeTemplateFromSchoolScheme(params: {
+  schoolName: string;
+  schoolLogoUrl?: string | null;
+  schoolInitials?: string;
+  teacherName: string;
+  learningArea: string;
+  gradeLabel: string;
+  term: string;
+  year: string;
+  rows: ReadonlyArray<SchemeRow>;
+  special?: ReadonlyArray<SchemeSpecialItem>;
+  books?: ReadonlyArray<string>;
+  approverLabel?: string;
+  approverName?: string | null;
+  approvedAt?: number | string | null;
+  approverSignatureUrl?: string | null;
+  preparedDate?: string;
+}): SchemeTemplateDocument {
+  const orderedRows = [...params.rows].sort((a, b) => a.w - b.w || a.l - b.l);
+  const orderedSpecial = sortSpecialByDate(params.special ?? []);
+  const fallbackResources = (params.books ?? []).filter(Boolean).join('\n');
+
+  const specialByWeek = new Map<number, SchemeSpecialItem[]>();
+  for (const s of orderedSpecial) {
+    const wk = Math.max(1, Math.round(Number(s.w) || 1));
+    const list = specialByWeek.get(wk) ?? [];
+    list.push(s);
+    specialByWeek.set(wk, list);
+  }
+
+  const rowsByWeek = new Map<number, SchemeRow[]>();
+  for (const r of orderedRows) {
+    const wk = Math.max(1, Math.round(Number(r.w) || 1));
+    const list = rowsByWeek.get(wk) ?? [];
+    list.push(r);
+    rowsByWeek.set(wk, list);
+  }
+
+  const allWeeks = Array.from(
+    new Set([...Array.from(rowsByWeek.keys()), ...Array.from(specialByWeek.keys())])
+  ).sort((a, b) => a - b);
+
+  const entries: SchemeTemplateRowEntry[] = [];
+
+  for (const wk of allWeeks) {
+    const wkRows = rowsByWeek.get(wk) ?? [];
+    const wkSpecials = specialByWeek.get(wk) ?? [];
+    const hasFullBreakOrExam = wkSpecials.some(
+      (s) =>
+        s.days >= 4 ||
+        s.kind === 'half-term' ||
+        s.kind === 'exam' ||
+        /exam|half[- ]?term|revision/i.test(s.label)
+    );
+
+    const emittedSpecials = new Set<string>();
+    const emitWeekSpecials = () => {
+      for (const s of wkSpecials) {
+        if (emittedSpecials.has(s.id)) continue;
+        emittedSpecials.add(s.id);
+        entries.push({
+          kind: 'milestone',
+          week: wk,
+          title: normalizeMilestoneTitle(s.label, s.kind),
+          dateRange: formatMilestoneDateRange(s.from, s.to, s.days),
+        });
+      }
+    };
+
+    // If this week holds a milestone event, emit its gray band cleanly (and skip auto-generated placeholder rows for it)
+    const filteredRows = hasFullBreakOrExam
+      ? wkRows.filter((r) => {
+          const isAutoPlaceholder =
+            r.rowKind === 'assessment' ||
+            r.rowKind === 'buffer' ||
+            /^Half-Term Break$/i.test(r.strand.trim());
+          return !isAutoPlaceholder;
+        })
+      : wkRows;
+
+    for (const r of filteredRows) {
+      entries.push({
+        kind: 'lesson',
+        week: wk,
+        lesson: r.lessonSpan === 2 ? `${r.l}-${r.l + 1}` : String(r.l),
+        strand: r.strand || '',
+        subStrand: r.sub || '',
+        outcomes: r.outcome || '',
+        experience: r.ex || '',
+        kiq: r.kiq || '',
+        resources: r.resources ?? fallbackResources,
+        assessment: r.assess || '',
+        reflection: r.reflection || '',
+      });
+    }
+
+    emitWeekSpecials();
+  }
+
+  return {
+    schoolName: params.schoolName || 'Mwalimu Hub School',
+    schoolLogoUrl: params.schoolLogoUrl ?? null,
+    schoolInitials: params.schoolInitials,
+    teacherName: params.teacherName || '',
+    learningArea: params.learningArea,
+    gradeLabel: params.gradeLabel,
+    term: params.term,
+    year: params.year,
+    rows: entries,
+    preparedDate: params.preparedDate || '',
+    approverLabel: params.approverLabel || 'DOS',
+    approverName: params.approverName || '',
+    approvedDate: formatApprovedDateDmy(params.approvedAt),
+    approverSignatureUrl: params.approverSignatureUrl ?? null,
+  };
 }

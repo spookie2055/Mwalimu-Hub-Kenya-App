@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Bookmark,
@@ -7,18 +7,23 @@ import {
   ChevronDown,
   ChevronUp,
   FileUp,
+  Globe,
   GraduationCap,
   HelpCircle,
   Link2,
   ListChecks,
+  Lock,
   NotebookPen,
   PlayCircle,
   Plus,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { useToast } from '../../context/ToastContext';
+import { wafulaApi } from '../../lib/wafulaApi';
 import { getSafeExternalUrl } from '../../lib/learnHelpers';
 import {
   COURSE_CHECKPOINT_QUESTION_COUNT,
@@ -52,6 +57,8 @@ import type { DocRecord } from '../../types/app';
 import { M3FullScreenPage } from '../m3/M3FullScreenPage';
 import { GlassCard, SaveButton } from '../ui';
 
+export type PublishDestination = 'staff' | 'school_learners' | 'public_library' | 'both';
+
 export interface LabResourcePayload {
   title: string;
   kind: string;
@@ -64,6 +71,9 @@ export interface LabResourcePayload {
   fileName?: string;
   books: string[];
   learners: boolean;
+  publishDestination: PublishDestination;
+  publicPricingMode: 'free' | 'paid';
+  publicPriceKes: number;
   mode: LabNavigationMode;
   totalPages?: number;
   objectives: string[];
@@ -170,11 +180,51 @@ export function LabAddResourceModal({
     initBody ? extractTotalPages(initBody, initialPdfDataUrl || null) : 1
   );
   const [readingPdf, setReadingPdf] = useState(false);
-  const [learners, setLearners] = useState(() =>
-    initBody
-      ? initBody.learners === true
-      : initialTab === 'learner' || initialTab === 'literature' || initialTab === 'upload'
+  const [publishDestination, setPublishDestination] = useState<PublishDestination>(() => {
+    if (initBody?.publishDestination) {
+      const d = String(initBody.publishDestination);
+      if (d === 'staff' || d === 'school_learners' || d === 'public_library' || d === 'both') return d;
+    }
+    if (initBody) return initBody.learners === true ? 'school_learners' : 'staff';
+    return initialTab === 'learner' || initialTab === 'literature' || initialTab === 'upload'
+      ? 'school_learners'
+      : 'staff';
+  });
+  const learners = publishDestination === 'school_learners' || publishDestination === 'both';
+  const publishesToPublic = publishDestination === 'public_library' || publishDestination === 'both';
+  const [publicPricingMode, setPublicPricingMode] = useState<'free' | 'paid'>(() =>
+    initBody?.publicPricingMode === 'paid' ? 'paid' : 'free'
   );
+  const [publicPriceKes, setPublicPriceKes] = useState<string>(() =>
+    initBody?.publicPriceKes ? String(initBody.publicPriceKes) : '100'
+  );
+  const [sellerWalletStatus, setSellerWalletStatus] = useState<'loading' | 'none' | 'pending' | 'approved' | 'rejected'>('loading');
+  const [taxPercent, setTaxPercent] = useState<number>(15);
+
+  useEffect(() => {
+    let alive = true;
+    wafulaApi
+      .getSellerWalletMe()
+      .then((res) => {
+        if (!alive) return;
+        setTaxPercent(Number(res.taxPercent ?? 15));
+        setSellerWalletStatus(res.wallet ? res.wallet.status : 'none');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setSellerWalletStatus('none');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const setLearners = (enabled: boolean) => {
+    setPublishDestination((prev) => {
+      if (enabled) return prev === 'public_library' ? 'both' : 'school_learners';
+      return prev === 'both' ? 'public_library' : 'staff';
+    });
+  };
 
   // Course vs Free navigation & Objectives / Quizzes
   const [mode, setMode] = useState<LabNavigationMode>(() =>
@@ -636,6 +686,18 @@ export function LabAddResourceModal({
         ? cleanedCheckpoints[cleanedCheckpoints.length - 1].afterPage + 1
         : 1;
 
+    const parsedPrice = publicPricingMode === 'paid' ? Math.max(0, Number(publicPriceKes) || 0) : 0;
+    if (publishesToPublic && publicPricingMode === 'paid') {
+      if (parsedPrice < 10) {
+        showError('Enter a valid premium price (at least KSh 10) for Public Library access.');
+        return;
+      }
+      if (sellerWalletStatus !== 'approved') {
+        showError('Apply for and get an approved Seller Wallet in My Wallet before setting a paid price.');
+        return;
+      }
+    }
+
     await onSubmit({
       title: title.trim(),
       kind: resolvedKind,
@@ -648,6 +710,9 @@ export function LabAddResourceModal({
       fileName: pdfFileName || undefined,
       books,
       learners,
+      publishDestination,
+      publicPricingMode: publishesToPublic ? publicPricingMode : 'free',
+      publicPriceKes: publishesToPublic ? parsedPrice : 0,
       mode,
       totalPages: Math.max(totalPages, maxCheckpointPage),
       objectives: cleanedObjectives,
@@ -1195,20 +1260,155 @@ export function LabAddResourceModal({
               </div>
             </div>
 
-            {/* Share with learners */}
-            <label className="flex items-center gap-3 cursor-pointer min-h-[48px] px-1">
-              <input
-                type="checkbox"
-                checked={learners}
-                onChange={(e) => setLearners(e.target.checked)}
-                className="h-5 w-5 rounded border-[var(--mh-line)] accent-[#0029b7]"
-              />
-              <span className="text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                {canApproveAsDos
-                  ? 'Publish to Learners Library after saving'
-                  : 'Request learner access (locked until DOS reads & publishes)'}
-              </span>
-            </label>
+            {/* Publish Destination: School Lab, School Learners, Public Library, or Both */}
+            <div className="space-y-3 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] p-3.5">
+              <div className="space-y-0.5">
+                <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                  Where should this resource be published?
+                </p>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                  Choose whether it stays inside your school or also appears in the Public Library (strictly view-only, non-downloadable).
+                </p>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                {([
+                  {
+                    id: 'staff' as const,
+                    title: 'School Staff Lab only',
+                    desc: 'Private to teachers in your school.',
+                    icon: Lock,
+                  },
+                  {
+                    id: 'school_learners' as const,
+                    title: 'School Learners Library',
+                    desc: canApproveAsDos
+                      ? 'Published directly to your school learners.'
+                      : 'Visible to learners once DOS approves.',
+                    icon: GraduationCap,
+                  },
+                  {
+                    id: 'public_library' as const,
+                    title: 'Public Library only',
+                    desc: 'View-only for everyone (no login to browse).',
+                    icon: Globe,
+                  },
+                  {
+                    id: 'both' as const,
+                    title: 'Both (School + Public)',
+                    desc: 'Your school learners and the Public Library.',
+                    icon: ShieldCheck,
+                  },
+                ]).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = publishDestination === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPublishDestination(opt.id)}
+                      className={`text-left rounded-[14px] border p-3 transition-colors flex items-start gap-2.5 ${
+                        active
+                          ? 'border-[#1e40af] bg-blue-50/70 dark:bg-blue-950/30'
+                          : 'border-[var(--mh-line)] hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <span
+                        className={`h-8 w-8 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                          active ? 'bg-[#1e40af] text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                          {opt.title}
+                        </p>
+                        <p className="text-[11px] font-medium text-[var(--mh-muted)]">{opt.desc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {publishesToPublic && (
+                <div className="rounded-[14px] border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#1e40af]">
+                      Public Library Pricing (View-Only, Money Stays In-App)
+                    </span>
+                    <div className="inline-flex rounded-lg bg-white border border-blue-200 p-0.5 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setPublicPricingMode('free')}
+                        className={`px-3 py-1 rounded-md transition-colors ${
+                          publicPricingMode === 'free' ? 'bg-[#1e40af] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Free
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPublicPricingMode('paid')}
+                        className={`px-3 py-1 rounded-md transition-colors ${
+                          publicPricingMode === 'paid' ? 'bg-[#1e40af] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Premium (Price Tag)
+                      </button>
+                    </div>
+                  </div>
+
+                  {publicPricingMode === 'paid' && (
+                    <div className="space-y-2">
+                      {sellerWalletStatus === 'approved' ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="text-xs font-bold text-slate-700">
+                              Price to view in Library (KES)
+                            </label>
+                            <input
+                              type="number"
+                              min={10}
+                              step={1}
+                              value={publicPriceKes}
+                              onChange={(e) => setPublicPriceKes(e.target.value)}
+                              className="w-32 !text-sm !py-1.5 !bg-white"
+                              aria-label="Premium price in KES"
+                            />
+                          </div>
+                          {(() => {
+                            const gross = Math.max(0, Number(publicPriceKes) || 0);
+                            const tax = Math.round(gross * (taxPercent / 100) * 100) / 100;
+                            const net = Math.max(0, Math.round((gross - tax) * 100) / 100);
+                            return (
+                              <p className="text-[11px] font-semibold text-slate-700">
+                                Breakdown per sale: Buyer pays <strong>KSh {gross.toFixed(0)}</strong> · Tax/fee ({taxPercent}%): <strong>KSh {tax.toFixed(2)}</strong> · Net to your Seller Wallet: <strong className="text-emerald-700">KSh {net.toFixed(2)}</strong>
+                              </p>
+                            );
+                          })()}
+                        </>
+                      ) : (
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-amber-900 inline-flex items-center gap-1.5">
+                            <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            {sellerWalletStatus === 'pending'
+                              ? 'Your Seller Wallet application is pending approval. Publish as Free or wait for approval.'
+                              : 'You need an approved Seller Wallet to set a paid price tag.'}
+                          </span>
+                          <Link
+                            to="/teach/wallet"
+                            className="px-3 py-1.5 rounded-lg bg-[#1e40af] text-white text-[11px] font-bold hover:bg-[#1e3a8a]"
+                          >
+                            Apply in Wallet
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </GlassCard>
 
           {/* Learning Objectives Card */}

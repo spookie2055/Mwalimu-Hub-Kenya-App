@@ -5,20 +5,24 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
   FileText,
   FlaskConical,
-  ListChecks,
+  Layers,
   NotebookPen,
   Pencil,
   PlayCircle,
   Plus,
-  Search,
-  Share2,
   ShieldCheck,
   Trash2,
-  X,
 } from 'lucide-react';
+import {
+  LibraryHubLayout,
+  type LibraryCardModel,
+  type LibraryContributorItem,
+  type LibraryGroupItem,
+  type LibraryHighlightItem,
+  type LibraryNavTab,
+} from '../../components/library/LibraryHubLayout';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import {
@@ -26,22 +30,13 @@ import {
   type LabResourcePayload,
 } from '../../components/teach/LabAddResourceModal';
 import { LabReaderModal } from '../../components/teach/LabReaderModal';
-import {
-  Chip,
-  ConfirmSheet,
-  EmptyState,
-  Fab,
-  GlassCard,
-  Pill,
-  Skeleton,
-  StatGrid,
-  StatTile,
-} from '../../components/ui';
+import { ConfirmSheet, Fab } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
 import { saveDoc } from '../../lib/docs';
 import { formatShortDate } from '../../lib/learnHelpers';
+import { wafulaApi } from '../../lib/wafulaApi';
 import {
   LAB_FILTER_CHIPS,
   LAB_RESOURCE_TYPES,
@@ -57,7 +52,6 @@ import {
   extractTotalPages,
   formatLabSubjectLabel,
   getResourceApprovalStatus,
-  getSubjectCoverTheme,
   getYouTubeVideoId,
   normalizeLabKind,
   type LabAddTab,
@@ -118,6 +112,9 @@ export function TeachLibraryScreen() {
   const [readerDoc, setReaderDoc] = useState<DocRecord<Record<string, unknown>> | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<DocRecord<Record<string, unknown>> | null>(null);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [hubNavTab, setHubNavTab] = useState<string>('all');
+  const [filterAuthor, setFilterAuthor] = useState<string>('all');
 
   const gradeChoices = useMemo(() => {
     const map = new Map<string, string>();
@@ -308,6 +305,9 @@ export function TeachLibraryScreen() {
         : false;
       const allowLearnersLive = canApproveAsDos ? payload.learners : false;
 
+      const publishesToPublic =
+        payload.publishDestination === 'public_library' || payload.publishDestination === 'both';
+
       await saveDoc(targetPath, {
         title: payload.title,
         kind: payload.kind,
@@ -321,6 +321,9 @@ export function TeachLibraryScreen() {
         books: payload.books,
         learners: allowLearnersLive,
         requestedLearners: payload.learners,
+        publishDestination: payload.publishDestination,
+        publicPricingMode: payload.publicPricingMode,
+        publicPriceKes: payload.publicPriceKes,
         mode: payload.mode,
         totalPages: payload.totalPages ?? 1,
         objectives: payload.objectives,
@@ -339,8 +342,42 @@ export function TeachLibraryScreen() {
         updatedAt: ts,
       });
 
+      let publicPublishedNote = '';
+      if (publishesToPublic) {
+        const category =
+          payload.kind === 'Past paper' || payload.kind === 'Revision quiz'
+            ? 'learner_revision'
+            : payload.kind === 'Learner notes' || payload.kind === 'Literature'
+            ? 'digital_textbooks'
+            : payload.kind === 'Video lesson'
+            ? 'interactive_learning'
+            : 'teacher_resources';
+        await wafulaApi.publishTeacherPublicLibrary({
+          sourceSchoolDocPath: targetPath,
+          sellerName: profile.name || profile.username || 'Mwalimu Hub Educator',
+          title: payload.title,
+          shortDescription: (payload.desc || payload.notes || payload.title).slice(0, 300),
+          fullDescription: payload.desc || payload.notes || '',
+          fullContentText: payload.notes || '',
+          previewText: (payload.notes || payload.desc || '').slice(0, 600),
+          category,
+          gradeLevel: payload.grade || 'All Grades',
+          learningArea: formatLabSubjectLabel(payload.subj || 'GEN'),
+          format: payload.file ? 'PDF' : payload.url ? 'Video' : 'Notes',
+          externalUrl: payload.url || '',
+          fileName: payload.fileName || (payload.file ? 'resource.pdf' : ''),
+          fileBase64: payload.file || undefined,
+          pricingMode: payload.publicPricingMode,
+          priceKes: payload.publicPriceKes,
+        });
+        publicPublishedNote =
+          payload.publicPricingMode === 'paid'
+            ? ` Published to Public Library (view-only, KSh ${payload.publicPriceKes}).`
+            : ' Published to Public Library (free view-only).';
+      }
+
       showSuccess(
-        editingDoc
+        (editingDoc
           ? shouldAutoApprove
             ? 'Resource updated.'
             : 'Resource updated and awaiting DOS review.'
@@ -348,7 +385,8 @@ export function TeachLibraryScreen() {
           ? allowLearnersLive
             ? 'Saved and published to Learners Library.'
             : 'Saved to Teachers Lab (staff only).'
-          : 'Posted to Teachers Lab. DOS must read and publish it before learners can view.'
+          : 'Posted to Teachers Lab. DOS must read and publish it before learners can view.') +
+          publicPublishedNote
       );
       setAddModalTab(null);
       setEditingDoc(null);
@@ -435,506 +473,444 @@ export function TeachLibraryScreen() {
   const defaultGrade = assignEntries[0]?.grade ?? gradeChoices[0] ?? 'Grade 7';
   const defaultSubj = assignEntries[0]?.subjects[0] ?? 'MAT';
 
+  const navTabs = useMemo<LibraryNavTab[]>(
+    () => [
+      { id: 'all', label: 'All Lab', icon: FlaskConical },
+      { id: 'pending', label: 'Pending DOS', icon: Clock },
+      { id: 'approved', label: 'Approved', icon: ShieldCheck },
+      { id: 'saved', label: 'Saved', icon: Bookmark },
+    ],
+    []
+  );
+
+  const handleNavTabChange = (tabId: string) => {
+    setHubNavTab(tabId);
+    if (tabId === 'pending') setFilterApproval('pending');
+    else if (tabId === 'approved') setFilterApproval('approved');
+    else setFilterApproval('all');
+  };
+
+  const groups = useMemo<LibraryGroupItem[]>(() => {
+    const accents = [
+      { bg: 'bg-sky-50', text: 'text-sky-600', icon: Layers },
+      { bg: 'bg-indigo-50', text: 'text-indigo-600', icon: FileText },
+      { bg: 'bg-rose-50', text: 'text-rose-600', icon: PlayCircle },
+      { bg: 'bg-teal-50', text: 'text-teal-600', icon: BookOpen },
+      { bg: 'bg-amber-50', text: 'text-amber-600', icon: NotebookPen },
+      { bg: 'bg-cyan-50', text: 'text-cyan-600', icon: FlaskConical },
+    ];
+    return LAB_FILTER_CHIPS.map((chip, idx) => {
+      const a = accents[idx % accents.length];
+      return {
+        id: chip,
+        label: chip === 'All' ? 'All Lab' : chip,
+        count: chipCounts[chip] ?? 0,
+        icon: a.icon,
+        accentBg: a.bg,
+        accentText: a.text,
+      };
+    });
+  }, [chipCounts]);
+
+  const contributors = useMemo<LibraryContributorItem[]>(() => {
+    const counts = new Map<string, number>();
+    for (const d of libraryDocs) {
+      const name = String(d.body?.byName ?? '').trim();
+      if (!name) continue;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([name, count]) => ({
+        id: name,
+        name,
+        subtitle: `${count} ${count === 1 ? 'resource' : 'resources'}`,
+        active: true,
+      }));
+  }, [libraryDocs]);
+
+  const highlights = useMemo<LibraryHighlightItem[]>(() => {
+    const palette = [
+      { ring: 'ring-sky-400', bg: 'bg-sky-100', text: 'text-sky-800' },
+      { ring: 'ring-cyan-400', bg: 'bg-cyan-100', text: 'text-cyan-800' },
+      { ring: 'ring-indigo-400', bg: 'bg-indigo-100', text: 'text-indigo-800' },
+      { ring: 'ring-teal-400', bg: 'bg-teal-100', text: 'text-teal-800' },
+      { ring: 'ring-rose-400', bg: 'bg-rose-100', text: 'text-rose-800' },
+      { ring: 'ring-amber-400', bg: 'bg-amber-100', text: 'text-amber-800' },
+    ];
+    const items: LibraryHighlightItem[] = [
+      {
+        id: 'all',
+        label: 'All Grades',
+        initials: 'ALL',
+        ringClass: 'ring-[#1e40af]',
+        bgClass: 'bg-[#1e40af]',
+        textClass: 'text-white',
+      },
+    ];
+    gradeChoices.slice(0, 8).forEach((g, idx) => {
+      const p = palette[idx % palette.length];
+      const label = formatGradeLabel(g);
+      const compact = label.replace(/^Grade\s*/i, 'G').slice(0, 3).toUpperCase();
+      items.push({
+        id: g,
+        label,
+        initials: compact,
+        ringClass: p.ring,
+        bgClass: p.bg,
+        textClass: p.text,
+      });
+    });
+    return items;
+  }, [gradeChoices]);
+
+  const authorFilteredDocs = useMemo(() => {
+    if (filterAuthor === 'all') return filteredDocs;
+    return filteredDocs.filter(
+      (d) => String(d.body?.byName ?? '').trim().toLowerCase() === filterAuthor.toLowerCase()
+    );
+  }, [filteredDocs, filterAuthor]);
+
+  const docById = useMemo(() => {
+    const map = new Map<string, DocRecord<Record<string, unknown>>>();
+    for (const d of authorFilteredDocs) map.set(d.path, d);
+    return map;
+  }, [authorFilteredDocs]);
+
+  const cardItems = useMemo<LibraryCardModel[]>(() => {
+    const tones: LibraryCardModel['coverTone'][] = ['cyan', 'sky', 'teal', 'cobalt', 'indigo', 'coral'];
+    return authorFilteredDocs.map((doc, idx) => {
+      const body = doc.body ?? {};
+      const itemTitle = String(body.title ?? 'Untitled resource');
+      const itemKind = normalizeLabKind(body.kind, body);
+      const itemSubj = body.subj ? String(body.subj).trim() : '';
+      const itemGrade = body.grade ? formatGradeLabel(String(body.grade)) : 'All Grades';
+      const rawDesc = typeof body.desc === 'string' ? body.desc.trim() : '';
+      const notesText = extractNotesText(body);
+      const books = extractBooksList(body.books);
+      const objectives = extractObjectivesList(body.objectives);
+      const mode = extractNavigationMode(body);
+      const checkpoints = extractCourseCheckpoints(body.checkpoints);
+      const revisionQuiz = extractRevisionQuiz(body.revisionQuiz);
+      const hasPdf = Boolean(extractPdfDataUrl(body.file));
+      const totalPages = hasPdf ? extractTotalPages(body, extractPdfDataUrl(body.file)) : 0;
+      const hasYouTube = Boolean(getYouTubeVideoId(body.url));
+      const byName = body.byName ? String(body.byName) : 'Staff';
+      const dateLabel = body.ts ? formatShortDate(body.ts) : '';
+      const isLearners = body.learners === true;
+      const isApproved = body.approved === true;
+
+      const gradeBadgeTop = itemGrade === 'All Grades' ? 'ALL' : itemGrade.split(/\s+/)[0].slice(0, 5).toUpperCase();
+      const gradeBadgeBottom = itemGrade === 'All Grades' ? 'CBC' : itemGrade.split(/\s+/).slice(1).join(' ') || 'LAB';
+
+      const statusText = isApproved
+        ? isLearners
+          ? 'DOS Live'
+          : 'Staff Only'
+        : 'Pending DOS';
+
+      const metaParts = [
+        hasPdf ? `PDF ${totalPages}p` : null,
+        hasYouTube ? 'YouTube' : null,
+        objectives.length > 0 ? `${objectives.length} obj.` : null,
+        mode === 'course' && checkpoints.length > 0 ? `${checkpoints.length} checkpoints` : null,
+        revisionQuiz ? `${revisionQuiz.questions.length} Qs` : null,
+      ].filter(Boolean);
+
+      return {
+        id: doc.path,
+        title: itemTitle,
+        subtitle: [formatLabSubjectLabel(itemSubj), itemKind, dateLabel].filter(Boolean).join(' · '),
+        description:
+          rawDesc ||
+          notesText ||
+          (books.length > 0 ? `Setbooks: ${books.join(', ')}` : 'Open to inspect this teaching resource.'),
+        badgeTop: gradeBadgeTop,
+        badgeBottom: gradeBadgeBottom,
+        coverTone: hasYouTube ? 'coral' : tones[idx % tones.length],
+        formatLabel: itemKind,
+        authorName: byName,
+        authorRole: statusText,
+        primaryCtaLabel: canApproveAsDos && !isLearners ? 'Read & publish' : 'Open resource',
+        metaRight: metaParts.join(' · ') || itemGrade,
+        pinnedNote:
+          objectives[0] ||
+          (mode === 'course' && checkpoints.length > 0
+            ? `Course with ${checkpoints.length} checkpoints on Pg ${checkpoints.map((c) => c.afterPage).join(', ')}.`
+            : rawDesc || `Shared by ${byName} for ${itemGrade}.`),
+        accessLabel: statusText,
+        isFeatured: !isApproved,
+        badgeSlot: (
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+              isApproved
+                ? isLearners
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-sky-50 text-sky-700'
+                : 'bg-amber-50 text-amber-800'
+            }`}
+          >
+            {statusText}
+          </span>
+        ),
+      };
+    });
+  }, [authorFilteredDocs, canApproveAsDos]);
+
+  const topBannerNode = (
+    <>
+      {libraryError && (
+        <QueryErrorBanner
+          error={libraryError}
+          title="Could not load Teachers Lab"
+          onRetry={() => void refetch()}
+        />
+      )}
+
+      {dosAssignedElsewhere && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 flex items-start gap-2.5 text-xs text-sky-900">
+          <ShieldCheck className="h-4 w-4 text-[#1e40af] shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="font-medium leading-relaxed">
+            Academic publishing to Learners Library is controlled by the appointed Director of Studies (DOS). You can inspect every resource in read-only mode here.
+          </p>
+        </div>
+      )}
+
+      {canApproveAsDos && pendingCount > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-amber-950">
+                  Awaiting DOS Review ({pendingCount})
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Read each submission before publishing it to learners.
+                </p>
+              </div>
+            </div>
+            {filterApproval !== 'pending' && (
+              <button
+                type="button"
+                onClick={() => handleNavTabChange('pending')}
+                className="min-h-[34px] px-3 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100/60"
+              >
+                Show pending
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pendingDocs.slice(0, 3).map((pDoc) => (
+              <button
+                key={`pending-${pDoc.path}`}
+                type="button"
+                onClick={() => setReaderDoc(pDoc)}
+                className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 hover:border-amber-400 text-xs font-semibold text-slate-800 truncate max-w-[260px]"
+              >
+                Review: {String(pDoc.body?.title ?? 'Untitled')}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <M3PullToRefresh onRefresh={refetch}>
-      <div className="space-y-4 pb-20 min-w-0">
-        {/* 1. Category Filter Chips */}
-        <div
-          role="group"
-          aria-label="Filter resources by category"
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-        >
-          {LAB_FILTER_CHIPS.map((chip) => (
-            <Chip
-              key={chip}
-              selected={activeChip === chip}
-              onClick={() => handleChipClick(chip)}
-              count={chipCounts[chip] ?? 0}
-            >
-              {chip}
-            </Chip>
-          ))}
-        </div>
+      <div className="min-w-0 pb-20">
+        <LibraryHubLayout
+          exitTo="/teach"
+          exitLabel="Exit Library"
+          brandTitle="Teachers Lab"
+          brandSubtitle="CBC Staff Library"
+          brandHomeTo="/teach/library"
+          searchQuery={query}
+          onSearchChange={setQuery}
+          searchPlaceholder="Search PDFs, videos, notes..."
+          navTabs={navTabs}
+          activeNavTab={hubNavTab}
+          onNavTabChange={handleNavTabChange}
+          groupsTitle="Collections"
+          groups={groups}
+          activeGroupId={activeChip}
+          onGroupChange={(id) => handleChipClick(id as LabFilterChip)}
+          contributorsTitle="Contributors"
+          contributors={contributors}
+          activeContributorId={filterAuthor}
+          onContributorChange={(id) => setFilterAuthor((prev) => (prev === id ? 'all' : id))}
+          highlights={highlights}
+          activeHighlightId={filterGrade}
+          onHighlightChange={setFilterGrade}
+          items={cardItems}
+          selectedId={selectedCardId}
+          onSelectItem={(item) => setSelectedCardId(item.id)}
+          onOpenItem={(item) => {
+            const doc = docById.get(item.id);
+            if (doc) setReaderDoc(doc);
+          }}
+          loading={loading}
+          emptyTitle="Nothing here yet"
+          emptyDescription="Tap Add Resource to upload PDFs, videos, or teaching notes, or clear your filters."
+          currentUserName={profile?.name || profile?.username || 'Teacher'}
+          currentUserRole={canApproveAsDos ? 'DOS / Academic' : 'Teacher'}
+          bookmarksStorageKey={`mh_teach_lab_bookmarks_${activeSchoolId ?? 'default'}`}
+          filterBookmarkedOnly={hubNavTab === 'saved'}
+          topBanner={topBannerNode}
+          headerRight={
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingDoc(null);
+                  setAddModalTab('teaching');
+                }}
+                className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 shrink-0"
+                title="Create teaching notes"
+              >
+                <NotebookPen className="h-3.5 w-3.5 text-[#1e40af]" aria-hidden="true" />
+                <span className="hidden sm:inline">Notes</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingDoc(null);
+                  setAddModalTab('upload');
+                }}
+                className="min-h-[36px] px-3 rounded-lg bg-[#1e40af] text-white text-xs font-bold hover:bg-[#1e3a8a] inline-flex items-center gap-1 shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Add Resource</span>
+              </button>
+            </div>
+          }
+          subHeaderSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter by subject"
+                value={filterSubj}
+                onChange={(e) => setFilterSubj(e.target.value)}
+                className="min-h-[36px] !py-1.5 !px-2.5 !rounded-xl !text-xs !bg-slate-50 !border-slate-200 text-slate-700"
+              >
+                <option value="all">All subjects</option>
+                {subjectFilterOptions.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
 
-        {/* Approval Filter Row */}
-        <div
-          role="group"
-          aria-label="Filter by DOS approval status"
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar"
-        >
-          <Chip
-            selected={filterApproval === 'all'}
-            onClick={() => setFilterApproval('all')}
-            count={libraryDocs.length}
-          >
-            All postings
-          </Chip>
-          <Chip
-            selected={filterApproval === 'pending'}
-            onClick={() => setFilterApproval('pending')}
-            count={pendingCount}
-          >
-            Pending DOS
-          </Chip>
-          <Chip
-            selected={filterApproval === 'approved'}
-            onClick={() => setFilterApproval('approved')}
-            count={libraryDocs.length - pendingCount}
-          >
-            DOS Approved
-          </Chip>
-        </div>
+              <select
+                aria-label="Filter by type"
+                value={filterType}
+                onChange={(e) => handleTypeSelect(e.target.value)}
+                className="min-h-[36px] !py-1.5 !px-2.5 !rounded-xl !text-xs !bg-slate-50 !border-slate-200 text-slate-700"
+              >
+                <option value="all">All types</option>
+                {typeFilterOptions.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
 
-        {/* Search + Grade/Subject/Type selectors + Make notes action */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[min(200px,100%)]">
-              <Search
-                className="pointer-events-none h-4 w-4 text-[var(--mh-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search PDFs, videos, courses, notes, subjects..."
-                aria-label="Search Teachers Lab resources"
-                className="w-full !pl-10 !pr-10 !text-sm"
-              />
-              {query && (
+              {(hasActiveFilters || filterAuthor !== 'all') && (
                 <button
                   type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[var(--mh-muted)] active:opacity-70 absolute right-1.5 top-1/2 -translate-y-1/2"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setEditingDoc(null);
-                setAddModalTab('teaching');
-              }}
-              className="btn-tonal min-h-[48px] px-4 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <NotebookPen className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
-              <span>Make notes</span>
-            </button>
-          </div>
-
-          <div className="m3-tile-grid">
-            <select
-              aria-label="Filter by grade"
-              value={filterGrade}
-              onChange={(e) => setFilterGrade(e.target.value)}
-              className="w-full !text-xs sm:!text-sm"
-            >
-              <option value="all">All grades</option>
-              {gradeChoices.map((g) => (
-                <option key={g} value={g}>
-                  {formatGradeLabel(g)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by subject"
-              value={filterSubj}
-              onChange={(e) => setFilterSubj(e.target.value)}
-              className="w-full !text-xs sm:!text-sm"
-            >
-              <option value="all">All subjects</option>
-              {subjectFilterOptions.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by type"
-              value={filterType}
-              onChange={(e) => handleTypeSelect(e.target.value)}
-              className="w-full !text-xs sm:!text-sm"
-            >
-              <option value="all">All types</option>
-              {typeFilterOptions.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* 2. Summary row */}
-        <StatGrid>
-          <StatTile icon={Eye} label="Showing" value={filteredDocs.length} />
-          <StatTile icon={FlaskConical} label="Total resources" value={libraryDocs.length} />
-          <StatTile
-            icon={Clock}
-            label="Pending DOS"
-            value={pendingCount}
-            gradientClass="bg-gradient-to-b from-[#d9a21b] to-[#855300]"
-          />
-          <StatTile
-            icon={Share2}
-            label="Live for learners"
-            value={
-              libraryDocs.filter((d) => d.body?.approved === true && d.body?.learners === true)
-                .length
-            }
-            gradientClass="bg-gradient-to-b from-[#0b6e47] to-[#085235]"
-          />
-        </StatGrid>
-
-        {libraryError && (
-          <QueryErrorBanner
-            error={libraryError}
-            title="Could not load Teachers Lab"
-            onRetry={() => void refetch()}
-          />
-        )}
-
-        {dosAssignedElsewhere && (
-          <GlassCard
-            padding="sm"
-            className="border border-[var(--mh-primary)]/20 bg-[var(--mh-primary)]/5 flex items-start gap-2.5"
-          >
-            <ShieldCheck className="h-4 w-4 text-[var(--mh-primary)] shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
-              Academic publishing to Learners Library is controlled by the appointed Director of Studies (DOS). You can inspect every resource in read-only mode here.
-            </p>
-          </GlassCard>
-        )}
-
-        {/* DOS Pending Review Queue Banner */}
-        {canApproveAsDos && pendingCount > 0 && (
-          <GlassCard
-            padding="md"
-            className="border border-[var(--mh-ae)]/35 bg-[var(--mh-ae-bg)]/45 dark:bg-[#2a2210]/60 space-y-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck className="h-5 w-5 text-[var(--mh-ae)] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)]">
-                    Awaiting DOS Reading &amp; Publish ({pendingCount})
-                  </p>
-                  <p className="text-xs text-[var(--mh-muted)]">
-                    Open and read each submission before unlocking “Publish to learners”.
-                  </p>
-                </div>
-              </div>
-              {filterApproval !== 'pending' && (
-                <button
-                  type="button"
-                  onClick={() => setFilterApproval('pending')}
-                  className="btn-tonal !min-h-[40px] !px-3 !text-xs whitespace-nowrap"
-                >
-                  Filter pending
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              {pendingDocs.slice(0, 3).map((pDoc) => {
-                const pBody = pDoc.body ?? {};
-                return (
-                  <div
-                    key={`pending-${pDoc.path}`}
-                    className="rounded-[14px] bg-[var(--mh-surface-solid)] dark:bg-[#141c2f] border border-[var(--mh-line)] px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs sm:text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
-                        {String(pBody.title ?? 'Untitled resource')}
-                      </p>
-                      <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">
-                        {[
-                          pBody.byName ? `By ${String(pBody.byName)}` : null,
-                          pBody.subj ? formatLabSubjectLabel(String(pBody.subj)) : null,
-                          pBody.grade ? formatGradeLabel(String(pBody.grade)) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setReaderDoc(pDoc)}
-                      className="btn-primary !min-h-[42px] !px-3.5 !text-xs shrink-0 self-start sm:self-auto whitespace-nowrap"
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Read &amp; review</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </GlassCard>
-        )}
-
-        {/* 3. Resource Cards */}
-        {loading ? (
-          <Skeleton variant="card" count={6} />
-        ) : libraryError && filteredDocs.length === 0 ? null : filteredDocs.length === 0 ? (
-          <EmptyState
-            icon={FlaskConical}
-            title="Nothing here yet"
-            description="Tap + to add a resource, or change the filters."
-            action={
-              hasActiveFilters ? (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="btn-tonal min-h-[48px] px-4 text-xs sm:text-sm"
+                  onClick={() => {
+                    resetFilters();
+                    setFilterAuthor('all');
+                    setHubNavTab('all');
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
                 >
                   Clear filters
                 </button>
-              ) : undefined
-            }
-          />
-        ) : (
-          <div
-            style={{
-              gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
-            }}
-            className="grid gap-3"
-          >
-            {filteredDocs.map((doc) => {
-              const body = doc.body ?? {};
-              const itemTitle = String(body.title ?? 'Untitled resource');
-              const itemKind = normalizeLabKind(body.kind, body);
-              const itemSubj = body.subj ? String(body.subj).trim() : '';
-              const itemGrade = body.grade ? formatGradeLabel(String(body.grade)) : 'All Grades';
-              const rawDesc = typeof body.desc === 'string' ? body.desc.trim() : '';
-              const notesText = extractNotesText(body);
-              const books = extractBooksList(body.books);
-              const objectives = extractObjectivesList(body.objectives);
-              const mode = extractNavigationMode(body);
-              const checkpoints = extractCourseCheckpoints(body.checkpoints);
-              const revisionQuiz = extractRevisionQuiz(body.revisionQuiz);
-              const hasPdf = Boolean(extractPdfDataUrl(body.file));
-              const totalPages = hasPdf ? extractTotalPages(body, extractPdfDataUrl(body.file)) : 0;
-              const hasYouTube = Boolean(getYouTubeVideoId(body.url));
+              )}
 
-              const previewDesc =
-                rawDesc ||
-                notesText ||
-                (books.length > 0 ? `Setbooks: ${books.join(', ')}` : '');
-              const byName = body.byName ? String(body.byName) : 'Staff';
-              const dateLabel = body.ts ? formatShortDate(body.ts) : '';
-              const isLearners = body.learners === true;
-              const isApproved = body.approved === true;
-              const canManage = canApproveAsDos || body.owner === profile?.id;
-              const isBusy = busyPath === doc.path;
-              const theme = getSubjectCoverTheme(itemSubj);
+              <span className="ml-auto text-[11px] font-semibold text-slate-500">
+                {authorFilteredDocs.length} showing · {pendingCount} pending DOS
+              </span>
+            </div>
+          }
+          cardActionsExtra={(item) => {
+            const doc = docById.get(item.id);
+            if (!doc) return null;
+            const body = doc.body ?? {};
+            const isLearners = body.learners === true;
+            const isApproved = body.approved === true;
+            const canManage = canApproveAsDos || body.owner === profile?.id;
+            const isBusy = busyPath === doc.path;
+            const itemTitle = String(body.title ?? 'resource');
 
-              return (
-                <GlassCard
-                  key={doc.path}
-                  as="article"
-                  padding="none"
-                  className="min-w-0 overflow-hidden flex flex-col justify-between"
+            return (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDownload(doc);
+                  }}
+                  aria-label={`Download ${itemTitle}`}
+                  title="Download resource"
+                  className="h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center shrink-0"
                 >
-                  <div className="min-w-0">
-                    {/* Cover-Style Gradient Tile by Subject */}
-                    <div className={`${theme.stripClass} p-4 text-white flex items-center justify-between gap-3`}>
-                      <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                        <span className="inline-block text-[11px] font-extrabold uppercase tracking-[0.04em] bg-white/20 px-2.5 py-0.5 rounded-full">
-                          {itemKind}
-                        </span>
-                        <span className="inline-block text-[11px] font-extrabold bg-black/20 px-2.5 py-0.5 rounded-full num">
-                          {itemGrade}
-                        </span>
-                      </div>
-                      <span className="h-10 w-10 rounded-[12px] bg-white/20 inline-flex items-center justify-center shrink-0">
-                        {hasYouTube ? (
-                          <PlayCircle className="h-5 w-5 text-white" aria-hidden="true" />
-                        ) : (
-                          <BookOpen className="h-5 w-5 text-white" aria-hidden="true" />
-                        )}
-                      </span>
-                    </div>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
 
-                    <div className="p-4 space-y-2.5 min-w-0">
-                      {/* Approval & Mode Pills */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {isApproved ? (
-                          <Pill tone={isLearners ? 'ee' : 'me'}>
-                            {isLearners ? 'DOS Approved · Live' : 'DOS Approved · Staff'}
-                          </Pill>
-                        ) : (
-                          <Pill tone="ae">Pending DOS approval</Pill>
-                        )}
-                        {mode === 'course' && checkpoints.length > 0 && (
-                          <Pill tone="primary">
-                            Course · {checkpoints.length}{' '}
-                            {checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'}
-                          </Pill>
-                        )}
-                        {mode === 'free' && revisionQuiz && (
-                          <Pill tone="gold">
-                            Revision quiz · {revisionQuiz.questions.length} Qs
-                          </Pill>
-                        )}
-                      </div>
+                {canApproveAsDos && isApproved && isLearners && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleUnpublishFromLearners(doc);
+                    }}
+                    title="Unpublish from learners"
+                    className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Live</span>
+                  </button>
+                )}
 
-                      {/* 2-line Title */}
-                      <h3
-                        className="text-base font-bold leading-snug text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 break-words"
-                        style={{ fontFamily: 'var(--font-head)' }}
-                      >
-                        {itemTitle}
-                      </h3>
-
-                      {/* Subject and Date */}
-                      <p className="text-xs text-[var(--mh-muted)] num truncate">
-                        {[formatLabSubjectLabel(itemSubj), dateLabel || null]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-
-                      {/* Short Description */}
-                      <p className="text-xs sm:text-sm text-[var(--mh-text)] line-clamp-2 break-words">
-                        {previewDesc || 'No description added.'}
-                      </p>
-
-                      {/* Content indicators */}
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-[var(--mh-muted)] pt-0.5">
-                        {hasPdf && (
-                          <span className="inline-flex items-center gap-1 num">
-                            <FileText className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-                            <span>PDF ({totalPages}p)</span>
-                          </span>
-                        )}
-                        {hasYouTube && (
-                          <span className="inline-flex items-center gap-1">
-                            <PlayCircle className="h-3.5 w-3.5 text-[var(--mh-be)]" aria-hidden="true" />
-                            <span>YouTube</span>
-                          </span>
-                        )}
-                        {objectives.length > 0 && (
-                          <span className="inline-flex items-center gap-1 num">
-                            <ListChecks className="h-3.5 w-3.5 text-[var(--mh-ee)]" aria-hidden="true" />
-                            <span>{objectives.length} objectives</span>
-                          </span>
-                        )}
-                        {mode === 'course' && checkpoints.length > 0 && (
-                          <span className="inline-flex items-center gap-1 num">
-                            <Bookmark className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-                            <span>
-                              Pg {checkpoints.map((c) => c.afterPage).join(', ')}
-                            </span>
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Uploader Name + Books indicator */}
-                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--mh-muted)] pt-0.5 min-w-0">
-                        <span className="truncate">By {byName}</span>
-                        {books.length > 0 && (
-                          <span className="inline-flex items-center gap-1 shrink-0 num">
-                            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{books.length}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Actions Footer */}
-                  <div className="px-4 pb-4 pt-3 border-t border-[var(--mh-line)] space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setReaderDoc(doc)}
-                        className="btn-tonal flex-1 min-h-[46px] px-3 text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>Open</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(doc)}
-                        className="btn-tonal flex-1 min-h-[46px] px-3 text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Download className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
-                        <span>Download</span>
-                      </button>
-                    </div>
-
-                    {canApproveAsDos && (
-                      isApproved && isLearners ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleUnpublishFromLearners(doc)}
-                          className="w-full min-h-[46px] px-3 rounded-[14px] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 border border-[var(--mh-ee)]/25 bg-[var(--mh-ee-bg)] text-[var(--mh-ee)]"
-                          style={{ fontFamily: 'var(--font-head)' }}
-                        >
-                          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          <span>Live for learners · Unpublish</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setReaderDoc(doc)}
-                          className="w-full min-h-[46px] px-3 rounded-[14px] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 bg-gradient-to-b from-[#1b5cff] to-[#0038c7] text-white shadow-[var(--mh-shadow-sm)]"
-                          style={{ fontFamily: 'var(--font-head)' }}
-                        >
-                          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          <span>Read &amp; Publish to learners</span>
-                        </button>
-                      )
-                    )}
-
-                    {canManage && (
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="text-[11px] font-bold text-[var(--mh-muted)] truncate flex-1 min-w-0">
-                          {isApproved && isLearners
-                            ? 'Published by DOS'
-                            : canApproveAsDos
-                            ? 'Staff view only'
-                            : 'Only DOS publishes to learners'}
-                        </span>
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            setEditingDoc(doc);
-                            setAddModalTab('upload');
-                          }}
-                          aria-label={`Edit ${itemTitle}`}
-                          className="min-h-[46px] min-w-[46px] px-3 rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] text-[var(--mh-navy)] dark:text-[var(--mh-text)] inline-flex items-center justify-center shrink-0 active:opacity-80"
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteDoc(doc)}
-                          aria-label={`Delete ${itemTitle}`}
-                          className="min-h-[46px] min-w-[46px] px-3 rounded-[14px] bg-[var(--mh-be-bg)] text-[var(--mh-be)] inline-flex items-center justify-center shrink-0 active:opacity-80"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </GlassCard>
-              );
-            })}
-          </div>
-        )}
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingDoc(doc);
+                        setAddModalTab('upload');
+                      }}
+                      aria-label={`Edit ${itemTitle}`}
+                      title="Edit resource"
+                      className="h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center shrink-0"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteDoc(doc);
+                      }}
+                      aria-label={`Delete ${itemTitle}`}
+                      title="Delete resource"
+                      className="h-8 w-8 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          }}
+        />
 
         <Fab
           icon={Plus}

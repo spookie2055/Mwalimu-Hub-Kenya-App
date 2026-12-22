@@ -41,6 +41,7 @@ import {
   missingCurriculumMessage,
   type CurriculumDesignDoc,
 } from '../../lib/kicdCurriculum';
+import { resolveSchemeDesignForGeneration } from '../../lib/curriculumApi';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
@@ -644,13 +645,22 @@ export function TeachSchemesScreen() {
 
       const subjLabel = getSubjectDisplayName(effectiveSubj);
       const expectedPath = curriculumDocPath(grade, subjLabel);
-      const loadedDesign =
+      let loadedDesign =
         curriculumDocs.find((d) => d.path === expectedPath)?.body ??
         curriculumDocs.find(
           (d) =>
             gradesMatch(`Grade ${d.body.grade}`, grade) &&
             d.body.learningArea.trim().toLowerCase() === subjLabel.trim().toLowerCase()
         )?.body;
+
+      let effectiveOverrideLpw: number | null = null;
+      if (!loadedDesign || !loadedDesign.subStrands?.length) {
+        const resolved = await resolveSchemeDesignForGeneration(grade, subjLabel, activeSchoolId);
+        if (resolved.design) {
+          loadedDesign = resolved.design;
+          effectiveOverrideLpw = resolved.effectiveArea?.lessonsPerWeek ?? null;
+        }
+      }
 
       if (!loadedDesign || !loadedDesign.subStrands?.length) {
         showError(missingCurriculumMessage(grade, subjLabel));
@@ -663,13 +673,13 @@ export function TeachSchemesScreen() {
         subjLabel,
         (settingsDoc?.body ?? null) as Record<string, unknown> | null
       );
-      if (allocCheck.error) {
+      if (allocCheck.error && effectiveOverrideLpw === null) {
         showError(allocCheck.error);
         setGenerating(false);
         return;
       }
 
-      const effectiveLpw = allocCheck.lessonsPerWeek ?? lpw;
+      const effectiveLpw = effectiveOverrideLpw ?? allocCheck.lessonsPerWeek ?? lpw;
       const calcWeeks = (() => {
         if (selectedTermCal?.open && selectedTermCal?.close) {
           const ms = Date.parse(selectedTermCal.close) - Date.parse(selectedTermCal.open);
@@ -955,13 +965,22 @@ export function TeachSchemesScreen() {
             );
 
         const subjLabel = getSubjectDisplayName(target.subj);
-        const loadedDesign =
+        let loadedDesign =
           curriculumDocs.find((d) => d.path === curriculumDocPath(target.grade, subjLabel))?.body ??
           curriculumDocs.find(
             (d) =>
               gradesMatch(`Grade ${d.body.grade}`, target.grade) &&
               d.body.learningArea.trim().toLowerCase() === subjLabel.trim().toLowerCase()
           )?.body;
+
+        let effectiveOverrideLpw: number | null = null;
+        if (!loadedDesign || !loadedDesign.subStrands?.length) {
+          const resolved = await resolveSchemeDesignForGeneration(target.grade, subjLabel, activeSchoolId);
+          if (resolved.design) {
+            loadedDesign = resolved.design;
+            effectiveOverrideLpw = resolved.effectiveArea?.lessonsPerWeek ?? null;
+          }
+        }
 
         if (!loadedDesign || !loadedDesign.subStrands?.length) {
           showError(missingCurriculumMessage(target.grade, subjLabel));
@@ -973,13 +992,13 @@ export function TeachSchemesScreen() {
           subjLabel,
           (settingsDoc?.body ?? null) as Record<string, unknown> | null
         );
-        if (allocCheck.error) {
+        if (allocCheck.error && effectiveOverrideLpw === null) {
           showError(allocCheck.error);
           continue;
         }
 
         const effectiveLpw = batchUseDefaultLpw
-          ? allocCheck.lessonsPerWeek ?? getDefaultLessonsPerWeek(target.subj)
+          ? effectiveOverrideLpw ?? allocCheck.lessonsPerWeek ?? getDefaultLessonsPerWeek(target.subj)
           : batchCustomLpw;
         const totalTermWeeks = (() => {
           if (termCal?.open && termCal?.close) {
@@ -1166,7 +1185,7 @@ export function TeachSchemesScreen() {
                 className="btn-tonal !min-h-[44px] !px-3.5 text-xs sm:text-sm"
               >
                 <BookMarked className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
-                <span>Curriculum library ({curriculumDocs.length})</span>
+                <span>CBC Curriculum</span>
               </button>
               <button
                 type="button"

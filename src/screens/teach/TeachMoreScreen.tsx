@@ -59,6 +59,13 @@ const PLAN_TILES: MoreTile[] = [
     tone: 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300',
   },
   {
+    to: '/library',
+    label: 'Public Library',
+    subtitle: 'Open learning materials (Hart Tech)',
+    icon: BookMarked,
+    tone: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-300',
+  },
+  {
     to: '/teach/register',
     label: 'Class register',
     subtitle: 'Daily roll call',
@@ -174,7 +181,7 @@ export function TeachMoreScreen() {
     {
       to: '/teach/wallet',
       label: isAdmin ? 'School Wallet' : 'My Wallet',
-      subtitle: 'Balance, M-Pesa & coupons',
+      subtitle: 'Wallet, Seller Wallet & payouts',
       icon: Wallet,
       tone: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300',
     },
@@ -217,8 +224,8 @@ export function TeachMoreScreen() {
           },
           {
             to: '/teach/insights',
-            label: 'Finance Insights',
-            subtitle: 'Income & spending ledger',
+            label: 'Finance Dashboard',
+            subtitle: 'All balances, sales, tax & reports',
             icon: BarChart3,
             tone: 'bg-[#0029b7]/10 text-[#0029b7] dark:bg-[#0029b7]/25 dark:text-[#8eaeff]',
           },

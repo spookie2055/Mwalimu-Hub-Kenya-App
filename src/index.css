@@ -1077,3 +1077,81 @@
     border: 1px solid rgba(13, 27, 94, .18) !important;
   }
 }
+
+/* Continuous rigged Wafula bird character animations */
+@keyframes wafula-breathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.032) translateY(-1.2px); }
+}
+@keyframes wafula-blink {
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(1); }
+  46%, 94% { transform: scaleY(0.1); }
+}
+@keyframes wafula-wave-wing {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-28deg); }
+  55% { transform: rotate(10deg); }
+  80% { transform: rotate(-22deg); }
+}
+@keyframes wafula-gesture-wing {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-14deg); }
+}
+@keyframes wafula-speak-beak {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  35% { transform: scaleY(1.38) translateY(1.2px); }
+  70% { transform: scaleY(0.88) translateY(-0.5px); }
+}
+@keyframes wafula-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-5.5deg); }
+  75% { transform: rotate(4deg); }
+}
+@keyframes wafula-bob-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.8px); }
+}
+@keyframes wafula-hop {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  40% { transform: translateY(-5px) scaleY(1.04); }
+  75% { transform: translateY(0.8px) scaleY(0.97); }
+}
+@keyframes wafula-sparkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+@keyframes wafula-dot-bounce {
+  0%, 80%, 100% { opacity: 0.35; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+.wafula-rig-breathe { animation: wafula-breathe 3.4s ease-in-out infinite; transform-origin: 50% 82%; }
+.wafula-rig-blink { animation: wafula-blink 4.8s ease-in-out infinite; transform-origin: center; }
+.wafula-rig-wave { animation: wafula-wave-wing 1.8s ease-in-out infinite; transform-origin: 72px 58px; }
+.wafula-rig-gesture { animation: wafula-gesture-wing 2.4s ease-in-out infinite; transform-origin: 72px 58px; }
+.wafula-rig-beak { animation: wafula-speak-beak 0.45s ease-in-out infinite; transform-origin: 50px 51px; }
+.wafula-rig-tilt { animation: wafula-tilt 3.6s ease-in-out infinite; transform-origin: 50px 44px; }
+.wafula-rig-bob { animation: wafula-bob-soft 2.2s ease-in-out infinite; }
+.wafula-rig-hop { animation: wafula-hop 1.25s ease-in-out infinite; transform-origin: 50% 86%; }
+.wafula-rig-sparkle { animation: wafula-sparkle 1.4s ease-in-out infinite; transform-origin: center; }
+.wafula-rig-dot-1 { animation: wafula-dot-bounce 1.2s ease-in-out infinite; }
+.wafula-rig-dot-2 { animation: wafula-dot-bounce 1.2s ease-in-out 0.18s infinite; }
+.wafula-rig-dot-3 { animation: wafula-dot-bounce 1.2s ease-in-out 0.36s infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wafula-rig-breathe,
+  .wafula-rig-blink,
+  .wafula-rig-wave,
+  .wafula-rig-gesture,
+  .wafula-rig-beak,
+  .wafula-rig-tilt,
+  .wafula-rig-bob,
+  .wafula-rig-hop,
+  .wafula-rig-sparkle,
+  .wafula-rig-dot-1,
+  .wafula-rig-dot-2,
+  .wafula-rig-dot-3 {
+    animation: none !important;
+  }
+}
+

@@ -7,27 +7,27 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
-  FileText,
-  Filter,
   GraduationCap,
-  ListChecks,
+  Layers,
   PlayCircle,
-  Search,
   ShieldCheck,
-  Sparkles,
-  X,
 } from 'lucide-react';
+import {
+  LibraryHubLayout,
+  type LibraryCardModel,
+  type LibraryContributorItem,
+  type LibraryGroupItem,
+  type LibraryHighlightItem,
+  type LibraryNavTab,
+} from '../../components/library/LibraryHubLayout';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { LabReaderModal } from '../../components/teach/LabReaderModal';
 import {
-  Chip,
   EmptyState,
   GlassCard,
   Pill,
   Sheet,
   Skeleton,
-  StatGrid,
-  StatTile,
   levelToPillTone,
 } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -43,7 +43,6 @@ import {
   extractRevisionQuiz,
   extractTotalPages,
   formatLabSubjectLabel,
-  getSubjectCoverTheme,
   getYouTubeVideoId,
   isResourceApprovedForLearners,
   loadLabProgress,
@@ -104,6 +103,9 @@ export function LearnLibraryScreen() {
   const [readerDoc, setReaderDoc] = useState<DocRecord<Record<string, unknown>> | null>(null);
   const [selectedRevision, setSelectedRevision] = useState<RevisionEntry | null>(null);
   const [progressTick, setProgressTick] = useState(0);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [hubNavTab, setHubNavTab] = useState<string>('study');
+  const [filterAuthor, setFilterAuthor] = useState<string>('all');
 
   const userId = profile?.learner_id || profile?.id || profile?.username || 'anon';
 
@@ -397,524 +399,503 @@ export function LearnLibraryScreen() {
     setModeFilter('all');
   };
 
+  const navTabs = useMemo<LibraryNavTab[]>(
+    () => [
+      { id: 'study', label: 'Study', icon: BookOpen },
+      { id: 'course', label: 'Courses', icon: GraduationCap },
+      { id: 'video', label: 'Videos', icon: PlayCircle },
+      { id: 'revision', label: 'Revision', icon: BookOpenCheck },
+      { id: 'saved', label: 'Saved', icon: Bookmark },
+    ],
+    []
+  );
+
+  const handleNavTabChange = (tabId: string) => {
+    setHubNavTab(tabId);
+    if (tabId === 'revision') {
+      setSectionTab('revision');
+      setModeFilter('all');
+    } else {
+      setSectionTab('resources');
+      if (tabId === 'course') setModeFilter('course');
+      else if (tabId === 'video') setModeFilter('video');
+      else setModeFilter('all');
+    }
+  };
+
+  const groups = useMemo<LibraryGroupItem[]>(() => {
+    const accents = [
+      { bg: 'bg-sky-50', text: 'text-sky-600' },
+      { bg: 'bg-indigo-50', text: 'text-indigo-600' },
+      { bg: 'bg-teal-50', text: 'text-teal-600' },
+      { bg: 'bg-cyan-50', text: 'text-cyan-600' },
+      { bg: 'bg-rose-50', text: 'text-rose-600' },
+      { bg: 'bg-amber-50', text: 'text-amber-600' },
+    ];
+    const items: LibraryGroupItem[] = [
+      {
+        id: 'all',
+        label: 'All Subjects',
+        count: sectionTab === 'revision' ? revisionEntries.length : approvedDocs.length,
+        icon: Layers,
+        accentBg: 'bg-sky-50',
+        accentText: 'text-[#1e40af]',
+      },
+    ];
+    subjectOptions.forEach((subj, idx) => {
+      const a = accents[idx % accents.length];
+      const count =
+        sectionTab === 'revision'
+          ? revisionEntries.filter(
+              (r) => r.subject.trim().toUpperCase() === subj.code.toUpperCase()
+            ).length
+          : approvedDocs.filter(
+              (d) =>
+                String(d.body?.subj ?? '').trim().toUpperCase() === subj.code.toUpperCase()
+            ).length;
+      items.push({
+        id: subj.code,
+        label: subj.label,
+        count,
+        icon: BookOpen,
+        accentBg: a.bg,
+        accentText: a.text,
+      });
+    });
+    return items;
+  }, [subjectOptions, sectionTab, approvedDocs, revisionEntries]);
+
+  const contributors = useMemo<LibraryContributorItem[]>(() => {
+    const counts = new Map<string, number>();
+    for (const d of approvedDocs) {
+      const name = String(d.body?.byName ?? d.body?.author ?? '').trim();
+      if (!name) continue;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([name, count]) => ({
+        id: name,
+        name,
+        subtitle: `${count} ${count === 1 ? 'lesson' : 'lessons'}`,
+        active: true,
+      }));
+  }, [approvedDocs]);
+
+  const highlights = useMemo<LibraryHighlightItem[]>(() => {
+    const palette = [
+      { ring: 'ring-sky-400', bg: 'bg-sky-100', text: 'text-sky-800' },
+      { ring: 'ring-cyan-400', bg: 'bg-cyan-100', text: 'text-cyan-800' },
+      { ring: 'ring-indigo-400', bg: 'bg-indigo-100', text: 'text-indigo-800' },
+      { ring: 'ring-teal-400', bg: 'bg-teal-100', text: 'text-teal-800' },
+      { ring: 'ring-rose-400', bg: 'bg-rose-100', text: 'text-rose-800' },
+      { ring: 'ring-amber-400', bg: 'bg-amber-100', text: 'text-amber-800' },
+    ];
+    const items: LibraryHighlightItem[] = [
+      {
+        id: 'all',
+        label: 'All',
+        initials: 'ALL',
+        ringClass: 'ring-[#1e40af]',
+        bgClass: 'bg-[#1e40af]',
+        textClass: 'text-white',
+      },
+    ];
+    subjectOptions.slice(0, 8).forEach((subj, idx) => {
+      const p = palette[idx % palette.length];
+      items.push({
+        id: subj.code,
+        label: subj.label,
+        initials: subj.code.slice(0, 3).toUpperCase(),
+        ringClass: p.ring,
+        bgClass: p.bg,
+        textClass: p.text,
+      });
+    });
+    return items;
+  }, [subjectOptions]);
+
+  const authorFilteredDocs = useMemo(() => {
+    if (filterAuthor === 'all') return filteredDocs;
+    return filteredDocs.filter((d) => {
+      const name = String(d.body?.byName ?? d.body?.author ?? '').trim().toLowerCase();
+      return name === filterAuthor.toLowerCase();
+    });
+  }, [filteredDocs, filterAuthor]);
+
+  const docById = useMemo(() => {
+    const map = new Map<string, DocRecord<Record<string, unknown>>>();
+    for (const d of authorFilteredDocs) map.set(d.path, d);
+    return map;
+  }, [authorFilteredDocs]);
+
+  const cardItems = useMemo<LibraryCardModel[]>(() => {
+    const tones: LibraryCardModel['coverTone'][] = ['cyan', 'sky', 'teal', 'cobalt', 'indigo', 'coral'];
+    return authorFilteredDocs.map((doc, idx) => {
+      const body = doc.body ?? {};
+      const title = String(body.title ?? 'Untitled resource');
+      const subj = body.subj ? String(body.subj).trim() : '';
+      const kind = normalizeLabKind(body.kind, body);
+      const gradeLabel = body.grade ? formatGradeLabel(String(body.grade)) : 'All Grades';
+      const rawDesc = body.desc ?? body.description;
+      const desc = rawDesc ? String(rawDesc).trim() : '';
+      const objectives = extractObjectivesList(body.objectives);
+      const mode = extractNavigationMode(body);
+      const checkpoints = extractCourseCheckpoints(body.checkpoints);
+      const revisionQuiz = extractRevisionQuiz(body.revisionQuiz);
+      const hasPdf = Boolean(extractPdfDataUrl(body.file));
+      const totalPages = hasPdf ? extractTotalPages(body, extractPdfDataUrl(body.file)) : 0;
+      const hasYouTube = Boolean(getYouTubeVideoId(body.url));
+      const byName = String(body.byName ?? body.author ?? 'Teacher').trim() || 'Teacher';
+
+      const progress =
+        progressTick >= 0 ? loadLabProgress(activeSchoolId, userId, doc.path) : null;
+      const passedCount = progress
+        ? checkpoints.filter((cp) => progress.passedCheckpoints.includes(cp.id)).length
+        : 0;
+      const isCourseDone =
+        mode === 'course' && checkpoints.length > 0 && passedCount >= checkpoints.length;
+
+      const ctaLabel =
+        mode === 'course' && checkpoints.length > 0
+          ? passedCount > 0 && !isCourseDone
+            ? 'Continue course'
+            : isCourseDone
+            ? 'Review course'
+            : 'Start course'
+          : hasYouTube && !hasPdf
+          ? 'Watch video'
+          : 'Open & read';
+
+      const gradeTop = gradeLabel === 'All Grades' ? 'ALL' : gradeLabel.split(/\s+/)[0].slice(0, 5).toUpperCase();
+      const gradeBottom = gradeLabel === 'All Grades' ? 'CBC' : gradeLabel.split(/\s+/).slice(1).join(' ') || 'READ';
+
+      const metaParts = [
+        hasPdf ? `PDF ${totalPages}p` : null,
+        hasYouTube ? 'Video lesson' : null,
+        mode === 'course' && checkpoints.length > 0
+          ? `${passedCount}/${checkpoints.length} done`
+          : null,
+        mode === 'free' && revisionQuiz ? `${revisionQuiz.questions.length} Qs` : null,
+      ].filter(Boolean);
+
+      return {
+        id: doc.path,
+        title,
+        subtitle: [formatLabSubjectLabel(subj), kind, gradeLabel].filter(Boolean).join(' · '),
+        description: desc || objectives[0] || 'DOS-approved study resource ready for reading.',
+        badgeTop: gradeTop,
+        badgeBottom: gradeBottom,
+        coverTone: hasYouTube ? 'coral' : tones[idx % tones.length],
+        formatLabel: kind,
+        authorName: byName,
+        authorRole: 'DOS Approved',
+        primaryCtaLabel: ctaLabel,
+        metaRight: metaParts.join(' · ') || kind,
+        pinnedNote:
+          objectives[0] ||
+          (mode === 'course' && checkpoints.length > 0
+            ? `Progress: ${passedCount} of ${checkpoints.length} checkpoints passed.`
+            : desc || 'Open to read full content and take study notes.'),
+        accessLabel: isCourseDone ? 'Completed' : 'DOS Approved',
+        isFeatured: mode === 'course' && !isCourseDone,
+        badgeSlot: isCourseDone ? (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            Done
+          </span>
+        ) : mode === 'course' && checkpoints.length > 0 ? (
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-50 text-[#1e40af]">
+            {passedCount}/{checkpoints.length} done
+          </span>
+        ) : undefined,
+      };
+    });
+  }, [authorFilteredDocs, progressTick, activeSchoolId, userId]);
+
+  const approvedCircularsBanner =
+    sectionTab === 'resources' && approvedSchoolCirculars.length > 0 ? (
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+          <p className="text-xs font-extrabold text-emerald-950">
+            Approved school documents ({approvedSchoolCirculars.length})
+          </p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {approvedSchoolCirculars.map((doc) => {
+            const b = doc.body ?? {};
+            const docUrl = typeof b.url === 'string' && /^https?:\/\//i.test(b.url) ? b.url : null;
+            const sigUrl = typeof b.approvedSignature === 'string' ? b.approvedSignature : null;
+            return (
+              <div
+                key={doc.path}
+                className="rounded-xl bg-white border border-emerald-200/80 px-3 py-2.5 flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    {String(b.category || 'Circular')}
+                  </p>
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {String(b.title ?? 'Official document')}
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {String(b.approvedByName || 'Administration')} ({String(b.approvedByRole || 'DOS')})
+                  </p>
+                </div>
+                {sigUrl && (
+                  <img
+                    src={sigUrl}
+                    alt="Official signature"
+                    className="h-6 w-auto max-w-[60px] object-contain shrink-0"
+                  />
+                )}
+                {docUrl && (
+                  <a
+                    href={docUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[#1e40af] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 hover:bg-[#1e3a8a]"
+                  >
+                    <span>Open</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : undefined;
+
+  const revisionContent =
+    sectionTab === 'revision' ? (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">My Revision Library</h2>
+            <p className="text-xs text-slate-500">
+              Past quizzes, scanned written assignments &amp; released RATs with marks and corrections.
+            </p>
+          </div>
+          <span className="text-xs font-bold text-[#1e40af] bg-sky-50 px-2.5 py-1 rounded-full">
+            {filteredRevisionEntries.length} items
+          </span>
+        </div>
+
+        {loadingAssignments || loadingSubmissions || loadingRats ? (
+          <Skeleton variant="card" count={3} />
+        ) : filteredRevisionEntries.length === 0 ? (
+          <EmptyState
+            icon={BookOpenCheck}
+            title={
+              revisionEntries.length === 0
+                ? 'No revision items saved yet'
+                : 'No matching revision items'
+            }
+            description={
+              revisionEntries.length === 0
+                ? 'Completed quizzes, scanned assignments, and released RATs/CATs with marks and corrections appear here automatically.'
+                : 'Try clearing your search or choosing another subject.'
+            }
+            actionLabel={query || selectedSubj !== 'all' ? 'Reset filters' : undefined}
+            onAction={query || selectedSubj !== 'all' ? resetFilters : undefined}
+          />
+        ) : (
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr))]">
+            {filteredRevisionEntries.map((entry) => {
+              const cbc = entry.percentage !== null ? markToCbc(entry.percentage) : null;
+              const tone = cbc ? levelToPillTone(cbc.level) : 'neutral';
+              const hasNotes = Boolean(
+                entry.corrections.trim() ||
+                  entry.markingScheme.trim() ||
+                  entry.revisionNotes.trim()
+              );
+
+              return (
+                <GlassCard
+                  key={entry.id}
+                  as="article"
+                  padding="md"
+                  className="flex flex-col justify-between gap-3 border border-slate-200/80 bg-white"
+                >
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Pill tone="me">{entry.subject}</Pill>
+                        <Pill tone="primary">{entry.kind}</Pill>
+                      </div>
+                      {cbc ? (
+                        <Pill tone={tone} className="num">
+                          {cbc.level} · {entry.percentage}%
+                        </Pill>
+                      ) : entry.score === 'A' ? (
+                        <Pill tone="ae">Absent</Pill>
+                      ) : !entry.released ? (
+                        <Pill tone="neutral">Pending mark</Pill>
+                      ) : null}
+                    </div>
+
+                    <h3 className="text-base font-extrabold text-slate-900 break-words font-[var(--font-head)]">
+                      {entry.title}
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{entry.doneDate}</span>
+                      </span>
+                      {entry.released && typeof entry.score === 'number' && (
+                        <span className="inline-flex items-center gap-1 font-extrabold text-slate-900 num">
+                          <ClipboardCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                          <span>
+                            {entry.score} / {entry.maxScore} marks
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    {entry.revisionNotes && (
+                      <p className="text-xs text-slate-600 line-clamp-2">{entry.revisionNotes}</p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRevision(entry)}
+                    className={`${
+                      hasNotes ? 'bg-[#1e40af] text-white hover:bg-[#1e3a8a]' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                    } min-h-[42px] w-full rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors`}
+                  >
+                    <BookOpenCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {hasNotes ? 'Open corrections & notes' : 'View score & work'}
+                    </span>
+                  </button>
+                </GlassCard>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ) : undefined;
+
   return (
     <M3PullToRefresh
       onRefresh={() =>
         Promise.all([refetch(), refetchAssignments(), refetchSubmissions(), refetchRats()])
       }
     >
-      <div className="space-y-4 pb-20">
-        {/* Top Switcher: DOS Library Resources vs My Revision Library */}
-        <div
-          role="tablist"
-          aria-label="Library sections"
-          className="inline-flex flex-wrap gap-1.5 rounded-[16px] bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sectionTab === 'resources'}
-            onClick={() => setSectionTab('resources')}
-            className={`min-h-[40px] px-3.5 rounded-[12px] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-              sectionTab === 'resources'
-                ? 'bg-[var(--mh-primary)] text-white shadow-sm'
-                : 'text-[var(--mh-muted)]'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" aria-hidden="true" />
-            <span>Study Resources ({approvedDocs.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sectionTab === 'revision'}
-            onClick={() => setSectionTab('revision')}
-            className={`min-h-[40px] px-3.5 rounded-[12px] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-              sectionTab === 'revision'
-                ? 'bg-[var(--mh-primary)] text-white shadow-sm'
-                : 'text-[var(--mh-muted)]'
-            }`}
-          >
-            <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
-            <span>My Revision Library ({revisionEntries.length})</span>
-          </button>
-        </div>
-
-        {/* Search & Subject Filter (shared across tabs) */}
-        <div className="space-y-2.5">
-          <div className="relative">
-            <Search
-              className="h-4 w-4 text-[var(--mh-muted)] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                sectionTab === 'revision'
-                  ? 'Search CATs, assignments, corrections, revision notes...'
-                  : 'Search PDFs, videos, courses, objectives...'
-              }
-              aria-label="Search library"
-              className="w-full !pl-10 !pr-10 !text-sm"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[var(--mh-muted)] absolute right-1.5 top-1/2 -translate-y-1/2"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          <div className={`grid gap-2.5 ${sectionTab === 'resources' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            <select
-              aria-label="Filter by subject"
-              value={selectedSubj}
-              onChange={(e) => setSelectedSubj(e.target.value)}
-              className="w-full min-w-0 !text-sm"
+      <div className="pb-20 min-w-0">
+        <LibraryHubLayout
+          exitTo="/learn"
+          exitLabel="Exit Library"
+          brandTitle="Study Library"
+          brandSubtitle="DOS-Approved CBC"
+          brandHomeTo="/learn/library"
+          searchQuery={query}
+          onSearchChange={setQuery}
+          searchPlaceholder={
+            sectionTab === 'revision'
+              ? 'Search CATs, corrections, notes...'
+              : 'Search PDFs, videos, courses...'
+          }
+          navTabs={navTabs}
+          activeNavTab={hubNavTab}
+          onNavTabChange={handleNavTabChange}
+          groupsTitle="Subjects"
+          groups={groups}
+          activeGroupId={selectedSubj}
+          onGroupChange={setSelectedSubj}
+          contributorsTitle="Teachers"
+          contributors={contributors}
+          activeContributorId={filterAuthor}
+          onContributorChange={(id) => setFilterAuthor((prev) => (prev === id ? 'all' : id))}
+          highlights={highlights}
+          activeHighlightId={selectedSubj}
+          onHighlightChange={setSelectedSubj}
+          items={cardItems}
+          selectedId={selectedCardId}
+          onSelectItem={(item) => setSelectedCardId(item.id)}
+          onOpenItem={(item) => {
+            const doc = docById.get(item.id);
+            if (doc) setReaderDoc(doc);
+          }}
+          loading={loading}
+          emptyTitle={
+            approvedDocs.length === 0 ? 'No approved resources yet' : 'No matching resources'
+          }
+          emptyDescription={
+            approvedDocs.length === 0
+              ? 'Resources posted by teachers appear here once approved by the DOS.'
+              : 'Try clearing your search or choosing another filter.'
+          }
+          currentUserName={profile?.name || profile?.username || 'Learner'}
+          currentUserRole="Learner"
+          bookmarksStorageKey={`mh_learn_lib_bookmarks_${activeSchoolId ?? 'default'}_${userId}`}
+          filterBookmarkedOnly={hubNavTab === 'saved'}
+          topBanner={approvedCircularsBanner}
+          customCenterContent={revisionContent}
+          headerRight={
+            <button
+              type="button"
+              onClick={() => handleNavTabChange(sectionTab === 'revision' ? 'study' : 'revision')}
+              className="min-h-[36px] px-3 rounded-lg bg-[#1e40af] text-white text-xs font-bold hover:bg-[#1e3a8a] inline-flex items-center gap-1.5 shrink-0"
             >
-              <option value="all">All subjects</option>
-              {subjectOptions.map((subj) => (
-                <option key={subj.code} value={subj.code}>
-                  {subj.label}
-                </option>
-              ))}
-            </select>
-
-            {sectionTab === 'resources' && (
-              <select
-                aria-label="Filter by type"
-                value={selectedKind}
-                onChange={(e) => setSelectedKind(e.target.value)}
-                className="w-full min-w-0 !text-sm"
-              >
-                <option value="all">All types</option>
-                {kindOptions.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {kind}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        </div>
-
-        {/* MY REVISION LIBRARY TAB */}
-        {sectionTab === 'revision' ? (
-          <div className="space-y-4">
-            <p className="mh-label">
-              Past quizzes, scanned written assignments &amp; RATs stored with marks, corrections, marking schemes &amp; revision notes
-            </p>
-
-            {loadingAssignments || loadingSubmissions || loadingRats ? (
-              <Skeleton variant="card" count={3} />
-            ) : filteredRevisionEntries.length === 0 ? (
-              <EmptyState
-                icon={BookOpenCheck}
-                title={
-                  revisionEntries.length === 0
-                    ? 'No revision items saved yet'
-                    : 'No matching revision items'
-                }
-                description={
-                  revisionEntries.length === 0
-                    ? 'Completed quizzes, scanned assignments, and released RATs/CATs with marks and corrections appear here automatically.'
-                    : 'Try clearing your search or choosing another subject.'
-                }
-                actionLabel={query || selectedSubj !== 'all' ? 'Reset filters' : undefined}
-                onAction={query || selectedSubj !== 'all' ? resetFilters : undefined}
-              />
-            ) : (
-              <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr))]">
-                {filteredRevisionEntries.map((entry) => {
-                  const cbc = entry.percentage !== null ? markToCbc(entry.percentage) : null;
-                  const tone = cbc ? levelToPillTone(cbc.level) : 'neutral';
-                  const hasNotes = Boolean(
-                    entry.corrections.trim() ||
-                      entry.markingScheme.trim() ||
-                      entry.revisionNotes.trim()
-                  );
-
-                  return (
-                    <GlassCard
-                      key={entry.id}
-                      as="article"
-                      padding="md"
-                      className="flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Pill tone="me">{entry.subject}</Pill>
-                            <Pill tone="primary">{entry.kind}</Pill>
-                          </div>
-                          {cbc ? (
-                            <Pill tone={tone} className="num">
-                              {cbc.level} · {entry.percentage}%
-                            </Pill>
-                          ) : entry.score === 'A' ? (
-                            <Pill tone="ae">Absent</Pill>
-                          ) : !entry.released ? (
-                            <Pill tone="neutral">Pending mark</Pill>
-                          ) : null}
-                        </div>
-
-                        <h3 className="text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] break-words font-[var(--font-head)]">
-                          {entry.title}
-                        </h3>
-
-                        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-[var(--mh-muted)]">
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{entry.doneDate}</span>
-                          </span>
-                          {entry.released && typeof entry.score === 'number' && (
-                            <span className="inline-flex items-center gap-1 font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] num">
-                              <ClipboardCheck className="h-3.5 w-3.5 text-[var(--mh-ee)]" aria-hidden="true" />
-                              <span>
-                                {entry.score} / {entry.maxScore} marks
-                              </span>
-                            </span>
-                          )}
-                        </div>
-
-                        {entry.revisionNotes && (
-                          <p className="text-xs text-[var(--mh-muted)] line-clamp-2">
-                            {entry.revisionNotes}
-                          </p>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedRevision(entry)}
-                        className={`${
-                          hasNotes ? 'btn-primary' : 'btn-tonal'
-                        } !min-h-[44px] w-full text-xs inline-flex items-center justify-center gap-1.5`}
-                      >
-                        <BookOpenCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>
-                          {hasNotes
-                            ? 'Open corrections & notes'
-                            : 'View score & work'}
-                        </span>
-                      </button>
-                    </GlassCard>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            <p className="mh-label">
-              DOS-approved PDFs, video lessons, courses &amp; revision notes
-            </p>
-
-            {/* Mode Filter Chips */}
-            {approvedDocs.length > 0 && (
-              <div
-                role="group"
-                aria-label="Filter library by format"
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-              >
-                <Chip
-                  selected={modeFilter === 'all'}
-                  onClick={() => setModeFilter('all')}
-                  count={modeCounts.all}
+              {sectionTab === 'revision' ? (
+                <>
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Study ({approvedDocs.length})</span>
+                </>
+              ) : (
+                <>
+                  <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Revision ({revisionEntries.length})</span>
+                </>
+              )}
+            </button>
+          }
+          subHeaderSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              {sectionTab === 'resources' && (
+                <select
+                  aria-label="Filter by type"
+                  value={selectedKind}
+                  onChange={(e) => setSelectedKind(e.target.value)}
+                  className="min-h-[36px] !py-1.5 !px-2.5 !rounded-xl !text-xs !bg-slate-50 !border-slate-200 text-slate-700"
                 >
-                  All
-                </Chip>
-                <Chip
-                  selected={modeFilter === 'course'}
-                  onClick={() => setModeFilter('course')}
-                  count={modeCounts.course}
+                  <option value="all">All types</option>
+                  {kindOptions.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {kind}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {(hasFilters || filterAuthor !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFilters();
+                    setFilterAuthor('all');
+                    setHubNavTab(sectionTab === 'revision' ? 'revision' : 'study');
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
                 >
-                  Courses
-                </Chip>
-                <Chip
-                  selected={modeFilter === 'video'}
-                  onClick={() => setModeFilter('video')}
-                  count={modeCounts.video}
-                >
-                  Videos
-                </Chip>
-                <Chip
-                  selected={modeFilter === 'free'}
-                  onClick={() => setModeFilter('free')}
-                  count={modeCounts.free}
-                >
-                  Free reading
-                </Chip>
-              </div>
-            )}
+                  Clear filters
+                </button>
+              )}
 
-            {/* Summary Strip */}
-            {!loading && approvedDocs.length > 0 && (
-              <StatGrid>
-                <StatTile
-                  icon={BookOpen}
-                  label="Approved"
-                  value={approvedDocs.length}
-                />
-                <StatTile
-                  icon={Filter}
-                  label="Showing"
-                  value={filteredDocs.length}
-                  gradientClass="bg-gradient-to-b from-[#0b6e47] to-[#085235]"
-                />
-              </StatGrid>
-            )}
-
-            {loading ? (
-              <Skeleton variant="card" count={3} />
-            ) : filteredDocs.length === 0 ? (
-              <EmptyState
-                icon={BookOpen}
-                title={
-                  approvedDocs.length === 0
-                    ? 'No approved resources yet'
-                    : 'No matching resources'
-                }
-                description={
-                  approvedDocs.length === 0
-                    ? 'Resources posted by teachers appear here once approved by the DOS.'
-                    : 'Try clearing your search or choosing another filter.'
-                }
-                actionLabel={hasFilters ? 'Reset filters' : undefined}
-                onAction={hasFilters ? resetFilters : undefined}
-              />
-            ) : (
-              <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))]">
-                {filteredDocs.map((doc) => {
-                  const body = doc.body ?? {};
-                  const title = String(body.title ?? 'Untitled resource');
-                  const subj = body.subj ? String(body.subj).trim() : '';
-                  const kind = normalizeLabKind(body.kind, body);
-                  const gradeLabel = body.grade ? formatGradeLabel(String(body.grade)) : '';
-                  const rawDesc = body.desc ?? body.description;
-                  const desc = rawDesc ? String(rawDesc).trim() : '';
-                  const objectives = extractObjectivesList(body.objectives);
-                  const mode = extractNavigationMode(body);
-                  const checkpoints = extractCourseCheckpoints(body.checkpoints);
-                  const revisionQuiz = extractRevisionQuiz(body.revisionQuiz);
-                  const hasPdf = Boolean(extractPdfDataUrl(body.file));
-                  const totalPages = hasPdf
-                    ? extractTotalPages(body, extractPdfDataUrl(body.file))
-                    : 0;
-                  const hasYouTube = Boolean(getYouTubeVideoId(body.url));
-                  const theme = getSubjectCoverTheme(subj);
-
-                  const progress =
-                    progressTick >= 0
-                      ? loadLabProgress(activeSchoolId, userId, doc.path)
-                      : null;
-                  const passedCount = progress
-                    ? checkpoints.filter((cp) => progress.passedCheckpoints.includes(cp.id)).length
-                    : 0;
-                  const isCourseDone =
-                    mode === 'course' &&
-                    checkpoints.length > 0 &&
-                    passedCount >= checkpoints.length;
-
-                  const ctaLabel =
-                    mode === 'course' && checkpoints.length > 0
-                      ? passedCount > 0 && !isCourseDone
-                        ? 'Continue course'
-                        : isCourseDone
-                        ? 'Review course'
-                        : 'Start course'
-                      : hasYouTube && !hasPdf
-                      ? 'Watch video'
-                      : 'Open & read';
-
-                  return (
-                    <GlassCard
-                      key={doc.path}
-                      as="article"
-                      padding="none"
-                      className="overflow-hidden flex flex-col justify-between"
-                    >
-                      <div className="min-w-0">
-                        <div className={`${theme.stripClass} p-4 text-white flex items-center justify-between gap-3`}>
-                          <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                            <span className="inline-block text-[11px] font-extrabold uppercase tracking-[0.04em] bg-white/20 px-2.5 py-0.5 rounded-full">
-                              {subj || kind || 'Resource'}
-                            </span>
-                            {gradeLabel && (
-                              <span className="inline-block text-[11px] font-extrabold bg-black/20 px-2.5 py-0.5 rounded-full num">
-                                {gradeLabel}
-                              </span>
-                            )}
-                          </div>
-                          <span className="h-10 w-10 rounded-[12px] bg-white/20 inline-flex items-center justify-center shrink-0">
-                            {hasYouTube ? (
-                              <PlayCircle className="h-5 w-5 text-white" aria-hidden="true" />
-                            ) : mode === 'course' ? (
-                              <GraduationCap className="h-5 w-5 text-white" aria-hidden="true" />
-                            ) : (
-                              <BookOpen className="h-5 w-5 text-white" aria-hidden="true" />
-                            )}
-                          </span>
-                        </div>
-
-                        <div className="p-4 space-y-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Pill tone="neutral">{kind}</Pill>
-                            {mode === 'course' && checkpoints.length > 0 ? (
-                              <Pill tone={isCourseDone ? 'ee' : 'primary'}>
-                                {isCourseDone
-                                  ? 'Course completed'
-                                  : `Course · ${passedCount}/${checkpoints.length} checkpoints`}
-                              </Pill>
-                            ) : (
-                              revisionQuiz && (
-                                <Pill tone="gold">
-                                  Optional revision · {revisionQuiz.questions.length} Qs
-                                </Pill>
-                              )
-                            )}
-                          </div>
-
-                          <h3 className="text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 break-words font-[var(--font-head)]">
-                            {title}
-                          </h3>
-
-                          {desc && (
-                            <p className="text-sm font-semibold text-[var(--mh-muted)] line-clamp-2 break-words">
-                              {desc}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-bold text-[var(--mh-muted)]">
-                            {hasPdf && (
-                              <span className="inline-flex items-center gap-1 num">
-                                <FileText className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-                                <span>In-app PDF ({totalPages}p)</span>
-                              </span>
-                            )}
-                            {hasYouTube && (
-                              <span className="inline-flex items-center gap-1">
-                                <PlayCircle className="h-3.5 w-3.5 text-[var(--mh-be)]" aria-hidden="true" />
-                                <span>YouTube lesson</span>
-                              </span>
-                            )}
-                            {objectives.length > 0 && (
-                              <span className="inline-flex items-center gap-1 num">
-                                <ListChecks className="h-3.5 w-3.5 text-[var(--mh-ee)]" aria-hidden="true" />
-                                <span>{objectives.length} objectives</span>
-                              </span>
-                            )}
-                            {mode === 'course' && checkpoints.length > 0 && (
-                              <span className="inline-flex items-center gap-1 num">
-                                <Bookmark className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-                                <span>Checkpoints: Pg {checkpoints.map((c) => c.afterPage).join(', ')}</span>
-                              </span>
-                            )}
-                          </div>
-
-                          {mode === 'course' && checkpoints.length > 0 && (
-                            <div className="space-y-1 pt-0.5">
-                              <div className="h-1.5 rounded-full bg-[var(--mh-bg-2)] dark:bg-[#10182e] overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-gradient-to-r from-[#1b5cff] to-[#0b6e47] transition-all"
-                                  style={{
-                                    width: `${Math.round((passedCount / checkpoints.length) * 100)}%`,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="px-4 pb-4 pt-2 border-t border-[var(--mh-line)]">
-                        <button
-                          type="button"
-                          onClick={() => setReaderDoc(doc)}
-                          className={`${
-                            mode === 'course' || hasYouTube ? 'btn-primary' : 'btn-tonal'
-                          } !min-h-[48px] w-full !px-4 inline-flex items-center justify-center gap-2`}
-                        >
-                          {isCourseDone ? (
-                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          ) : hasYouTube && !hasPdf ? (
-                            <PlayCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          ) : mode === 'free' && revisionQuiz ? (
-                            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          ) : (
-                            <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          )}
-                          <span>{ctaLabel}</span>
-                        </button>
-                      </div>
-                    </GlassCard>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* [7] DOS/Admin Approved & Signed School Circulars / Documents */}
-            {approvedSchoolCirculars.length > 0 && (
-              <section className="space-y-3 pt-2">
-                <div className="flex items-center gap-2 px-1">
-                  <ShieldCheck className="h-4 w-4 text-[var(--mh-ee)]" aria-hidden="true" />
-                  <h3 className="mh-label">Approved school documents ({approvedSchoolCirculars.length})</h3>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {approvedSchoolCirculars.map((doc) => {
-                    const b = doc.body ?? {};
-                    const docUrl = typeof b.url === 'string' && /^https?:\/\//i.test(b.url) ? b.url : null;
-                    const sigUrl = typeof b.approvedSignature === 'string' ? b.approvedSignature : null;
-                    return (
-                      <GlassCard key={doc.path} padding="md" className="space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <Pill tone="ee">{String(b.category || 'Circular')}</Pill>
-                            <h4 className="mt-1.5 text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)]">
-                              {String(b.title ?? 'Official document')}
-                            </h4>
-                          </div>
-                          {docUrl && (
-                            <a
-                              href={docUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn-primary !min-h-[42px] !px-3.5 !text-xs inline-flex items-center gap-1 shrink-0"
-                            >
-                              <span>Open</span>
-                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                            </a>
-                          )}
-                        </div>
-                        {typeof b.desc === 'string' && b.desc.trim() && (
-                          <p className="text-xs text-[var(--mh-muted)]">{b.desc}</p>
-                        )}
-                        <div className="rounded-[12px] bg-[var(--mh-ee-bg)]/60 border border-[var(--mh-ee)]/20 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-[var(--mh-ee)] truncate">
-                            Approved · {String(b.approvedByName || 'Administration')} ({String(b.approvedByRole || 'DOS / Admin')})
-                          </span>
-                          {sigUrl && (
-                            <img
-                              src={sigUrl}
-                              alt="Official signature stamp"
-                              className="h-7 w-auto max-w-[85px] object-contain bg-white rounded px-1"
-                            />
-                          )}
-                        </div>
-                      </GlassCard>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-          </>
-        )}
+              <span className="ml-auto text-[11px] font-semibold text-slate-500">
+                {sectionTab === 'revision'
+                  ? `${filteredRevisionEntries.length} revision items`
+                  : `${authorFilteredDocs.length} approved · ${modeCounts.course} courses`}
+              </span>
+            </div>
+          }
+        />
 
         {/* Full-Screen In-App Resource Reader */}
         {readerDoc && (

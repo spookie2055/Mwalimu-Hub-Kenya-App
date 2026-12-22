@@ -59,6 +59,16 @@ const WafulaLibraryScreen = lazy(() =>
     default: m.WafulaLibraryScreen,
   }))
 );
+const PublicLibraryScreen = lazy(() =>
+  import('../screens/PublicLibraryScreen').then((m) => ({
+    default: m.PublicLibraryScreen,
+  }))
+);
+const PublicLibraryAdminPanel = lazy(() =>
+  import('./publicLibrary/PublicLibraryAdminPanel').then((m) => ({
+    default: m.PublicLibraryAdminPanel,
+  }))
+);
 const WafulaWorkspaceScreen = lazy(() =>
   import('../screens/WafulaWorkspaceScreen').then((m) => ({
     default: m.WafulaWorkspaceScreen,
@@ -400,6 +410,8 @@ export function RoleRouter() {
               <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<SignInScreen />} />
               <Route path="/wafula" element={<WafulaLibraryScreen />} />
+              <Route path="/library" element={<PublicLibraryScreen />} />
+              <Route path="/library/:idOrSlug" element={<PublicLibraryScreen />} />
               <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
               <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
               <Route path="/portal" element={<ParentResultsPortalScreen />} />
@@ -459,13 +471,15 @@ export function RoleRouter() {
       <SplashOverlay visible={showSplash} />
       {/* Wafula Guided Tour (first visit only; replayable via More > Guide) */}
       <WafulaTour isDos={isDosUser} />
-      {isPlatformAdmin && <WhatsNewModal />}
+      <WhatsNewModal />
       <StaffEmailPrompt />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Navigate to={homePath} replace />} />
           <Route path="/login" element={<Navigate to={homePath} replace />} />
           <Route path="/wafula" element={<WafulaLibraryScreen />} />
+          <Route path="/library" element={<PublicLibraryScreen />} />
+          <Route path="/library/:idOrSlug" element={<PublicLibraryScreen />} />
           <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
           <Route path="/change-password" element={<Navigate to={homePath} replace />} />
           <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
@@ -514,6 +528,7 @@ export function RoleRouter() {
                   <Route path="data" element={<TeachDataScreen />} />
                   <Route path="audit" element={<TeachSystemAuditScreen />} />
                   <Route path="wafula-admin" element={<WafulaAdminScreen />} />
+                  <Route path="public-library-admin" element={<PublicLibraryAdminPanel />} />
                   <Route path="user-analytics" element={<TeachUserAnalyticsScreen />} />
                 </>
               )}

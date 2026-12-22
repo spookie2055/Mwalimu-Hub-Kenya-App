@@ -16,6 +16,7 @@ import {
   Share2,
   ShieldAlert,
   Smartphone,
+  Store,
   Ticket,
   Wallet,
   WifiOff,
@@ -33,6 +34,7 @@ import {
   type PillTone,
 } from '../../components/ui';
 import { MpesaTopUpSheet, getWalletStatusUi } from '../../components/wallet/MpesaTopUpSheet';
+import { SellerWalletPanel } from '../../components/wallet/SellerWalletPanel';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { formatShortDate } from '../../lib/learnHelpers';
@@ -118,6 +120,7 @@ export function TeachWalletScreen() {
   const [errorInfo, setErrorInfo] = useState<FormattedWalletError | null>(null);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [checkingTxnId, setCheckingTxnId] = useState<string | null>(null);
+  const [walletSection, setWalletSection] = useState<'main' | 'seller'>('main');
 
   // Staff list for head teacher coupon recipient picker & admin wallet selector
   const [staffList, setStaffList] = useState<UserProfile[]>([]);
@@ -619,6 +622,46 @@ export function TeachWalletScreen() {
   return (
     <M3PullToRefresh onRefresh={loadWalletStatus}>
       <div className="space-y-4 pb-6">
+        {/* Wallet Section Switcher: Main/School Wallet vs Public Library Seller Wallet */}
+        <div
+          role="tablist"
+          aria-label="Wallet sections"
+          className="inline-flex flex-wrap items-center gap-1.5 rounded-[16px] bg-[var(--mh-surface-solid)] border border-[var(--mh-line)] p-1.5 shadow-[var(--mh-shadow-xs)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={walletSection === 'main'}
+            onClick={() => setWalletSection('main')}
+            className={`min-h-[40px] rounded-[12px] px-3.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+              walletSection === 'main'
+                ? 'bg-[var(--mh-primary)] text-white shadow-[var(--mh-shadow-xs)]'
+                : 'text-[var(--mh-muted)] hover:bg-[var(--mh-me-bg)] hover:text-[var(--mh-navy)]'
+            }`}
+          >
+            <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isHead ? 'School Wallet & Coupons' : 'My Wallet & Coupons'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={walletSection === 'seller'}
+            onClick={() => setWalletSection('seller')}
+            className={`min-h-[40px] rounded-[12px] px-3.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+              walletSection === 'seller'
+                ? 'bg-[var(--mh-primary)] text-white shadow-[var(--mh-shadow-xs)]'
+                : 'text-[var(--mh-muted)] hover:bg-[var(--mh-me-bg)] hover:text-[var(--mh-navy)]'
+            }`}
+          >
+            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Seller Wallet &amp; Library Sales</span>
+          </button>
+        </div>
+
+        {walletSection === 'seller' ? (
+          <SellerWalletPanel adminMode={isHead || isPlatformAdmin} />
+        ) : (
+          <>
         {/* Inline Refresh Error (if wallet was already loaded earlier and a refresh failed) */}
         {errorInfo && (
           <GlassCard
@@ -1371,6 +1414,8 @@ export function TeachWalletScreen() {
               </GlassCard>
             )}
           </section>
+        )}
+          </>
         )}
       </div>
 

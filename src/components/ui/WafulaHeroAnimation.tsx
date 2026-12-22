@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MASCOT_ASSETS } from '../../lib/mascotAssets';
+import { useWafulaMinimized } from '../../lib/wafulaPrefs';
 
 export type WafulaHeroMood = 'morning' | 'afternoon' | 'evening';
 export type WafulaHeroMoment = 'idle' | 'celebrating' | 'notification' | 'loading';
@@ -32,7 +33,8 @@ const MOOD_OVERLAY_CLASSES: Record<WafulaHeroMood, string> = {
  * Seamless, muted, inline-autoplaying Wafula hero animation rendered behind
  * the Mwalimu Hub welcome tile. Keeps the static poster mounted underneath
  * so phones and desktops never flash a black frame, respects
- * `prefers-reduced-motion`, and falls back gracefully if autoplay is blocked.
+ * `prefers-reduced-motion`, pauses/hides when Wafula is minimized by the user,
+ * and falls back gracefully if autoplay is blocked.
  */
 export function WafulaHeroAnimation({
   mood = 'afternoon',
@@ -40,6 +42,7 @@ export function WafulaHeroAnimation({
   className = '',
 }: WafulaHeroAnimationProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { minimized } = useWafulaMinimized(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -59,8 +62,11 @@ export function WafulaHeroAnimation({
 
   // Ensure silent inline autoplay triggers cleanly on Android Chrome / iOS Safari
   useEffect(() => {
-    if (reducedMotion || videoFailed) return;
     const el = videoRef.current;
+    if (minimized || reducedMotion || videoFailed) {
+      if (el) el.pause();
+      return;
+    }
     if (!el) return;
     el.muted = true;
     const playAttempt = el.play();
@@ -70,9 +76,9 @@ export function WafulaHeroAnimation({
         setVideoReady(false);
       });
     }
-  }, [reducedMotion, videoFailed]);
+  }, [minimized, reducedMotion, videoFailed]);
 
-  const showVideo = !reducedMotion && !videoFailed;
+  const showVideo = !minimized && !reducedMotion && !videoFailed;
   const posterSrc = posterFailed ? MASCOT_ASSETS.heroBanner : WAFULA_HERO_MEDIA.poster;
 
   return (
@@ -80,6 +86,7 @@ export function WafulaHeroAnimation({
       aria-hidden="true"
       data-wafula-hero-mood={mood}
       data-wafula-hero-moment={moment}
+      data-wafula-hero-minimized={minimized ? 'true' : 'false'}
       className={`absolute inset-0 overflow-hidden pointer-events-none select-none ${className}`.trim()}
     >
       {/* Always-mounted static poster eliminates black frames & serves as reduced-motion / error fallback */}
