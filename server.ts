@@ -6,6 +6,7 @@ import {
   getSharedGeminiClient,
   resolveGeminiKey,
 } from './server/geminiClient.ts';
+import { registerEmailImapRoutes } from './server/emailImap.ts';
 import { registerWafulaAssistantRoutes } from './server/wafulaAssistant.ts';
 import { registerWafulaPlatformRoutes } from './server/wafulaApi.ts';
 import { describeOpenAiEndpointHosts, getConfiguredProviderSummary } from './server/wafulaProviders.ts';
@@ -4481,10 +4482,12 @@ async function startServer() {
     });
   });
 
-  // Public no-login concurrent Wafula AI Research Assistant (free-tier ticketed)
+  // Public no-login concurrent Wafula AI Research Assistant (free-tier life energy)
   registerWafulaAssistantRoutes(app);
   // Authenticated role-aware Wafula AI platform endpoints & Admin Control Centre
   registerWafulaPlatformRoutes(app);
+  // Platform Admin incoming email IMAP inbox & priority filtering
+  registerEmailImapRoutes(app, (req) => verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req)));
 
   // Safe Gemini & AI provider configuration status (never exposes key values)
   app.get('/api/gemini/health', (_req: Request, res: Response) => {

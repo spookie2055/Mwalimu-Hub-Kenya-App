@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowUp,
   BookOpen,
+  Check,
   Compass,
+  Copy,
   Lightbulb,
   ListChecks,
   Maximize2,
-  Send,
-  Ticket,
-  Trash2,
+  SlidersHorizontal,
+  SquarePen,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -15,13 +17,13 @@ import {
   askWafulaAssistant,
   clearWafulaHistory,
   fetchWafulaStatus,
-  loadWafulaHistory,
-  saveWafulaHistory,
   type WafulaChatMessage,
   type WafulaMode,
   type WafulaQuota,
 } from '../lib/wafulaAssistantApi';
+import { stripMarkdownForPlainText } from '../lib/wafulaFormat';
 import { WafulaAvatar } from './ui/WafulaAvatar';
+import { WafulaMessageBody } from './wafula/WafulaMessageBody';
 
 const MODES: ReadonlyArray<{
   id: WafulaMode;
@@ -33,33 +35,33 @@ const MODES: ReadonlyArray<{
     id: 'research',
     label: 'Research',
     icon: BookOpen,
-    placeholder: 'Ask Wafula to research any CBC topic, history event, or science concept…',
+    placeholder: 'Ask Wafula anything…',
   },
   {
     id: 'explain',
-    label: 'Explain simply',
+    label: 'Explain',
     icon: Lightbulb,
-    placeholder: 'What topic should Wafula break down step by step?',
+    placeholder: 'What should I break down for you?',
   },
   {
     id: 'quiz',
-    label: 'Practice quiz',
+    label: 'Quiz',
     icon: ListChecks,
-    placeholder: 'Enter a topic to get 3 quick practice questions with answers…',
+    placeholder: 'Pick a topic for 3 quick questions…',
   },
   {
     id: 'career',
     label: 'Careers',
     icon: Compass,
-    placeholder: 'Ask about Senior School CBC pathways or career ideas…',
+    placeholder: 'Ask about CBC pathways or careers…',
   },
 ];
 
 const STARTER_PROMPTS = [
-  'Summarize photosynthesis and why it matters for Kenyan agriculture.',
-  'Explain the causes and results of the Mau Mau movement simply.',
-  'Give me 3 Grade 8 Integrated Science revision questions on acids and bases.',
-  'Which CBC Senior School pathway fits someone who loves coding and math?',
+  'How does photosynthesis help Kenyan farmers grow better crops?',
+  'Walk me through the Mau Mau movement in plain language.',
+  'Quiz me on Grade 8 Integrated Science: acids and bases.',
+  'Which Senior School pathway suits someone who enjoys coding and math?',
 ];
 
 const GRADE_OPTIONS = [
@@ -78,15 +80,17 @@ interface WafulaAssistantPanelProps {
 }
 
 export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssistantPanelProps) {
-  const [messages, setMessages] = useState<WafulaChatMessage[]>(() => loadWafulaHistory());
+  const [messages, setMessages] = useState<WafulaChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState<WafulaMode>('research');
   const [grade, setGrade] = useState('');
   const [subject, setSubject] = useState('');
+  const [showContext, setShowContext] = useState(false);
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<WafulaQuota | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -108,17 +112,46 @@ export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssist
     };
   }, []);
 
+  // Public conversations stay ephemeral and wipe cleanly when opened fresh or closed
   useEffect(() => {
-    saveWafulaHistory(messages);
+    clearWafulaHistory();
+    return () => {
+      clearWafulaHistory();
+    };
+  }, []);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, sending]);
 
+  // Auto-resize textarea smoothly like ChatGPT
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 148)}px`;
+  }, [question]);
+
   const activeModeMeta = MODES.find((m) => m.id === mode) ?? MODES[0];
+
+  const lifePct =
+    quota && quota.limitPerDay > 0
+      ? Math.max(0, Math.min(100, Math.round((quota.remaining / quota.limitPerDay) * 100)))
+      : null;
+  const isResting = quota !== null && quota.remaining <= 0;
+  const lifeBarClass =
+    lifePct === null
+      ? 'bg-emerald-500'
+      : lifePct <= 0
+        ? 'bg-slate-300 dark:bg-slate-700'
+        : lifePct <= 25
+          ? 'bg-amber-500'
+          : 'bg-emerald-500';
 
   const handleSend = useCallback(
     async (presetQuestion?: string) => {
       const text = (presetQuestion ?? question).trim();
-      if (!text || sending) return;
+      if (!text || sending || isResting) return;
 
       setErrorMsg(null);
       const userMsg: WafulaChatMessage = {
@@ -162,77 +195,130 @@ export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssist
         inputRef.current?.focus();
       }
     },
-    [question, sending, mode, grade, subject, messages]
+    [question, sending, isResting, mode, grade, subject, messages]
   );
 
   const handleClear = () => {
     clearWafulaHistory();
     setMessages([]);
     setErrorMsg(null);
+    inputRef.current?.focus();
   };
+
+  const handleClosePanel = () => {
+    clearWafulaHistory();
+    setMessages([]);
+    setErrorMsg(null);
+    onClose?.();
+  };
+
+  const handleCopy = (msg: WafulaChatMessage) => {
+    void navigator.clipboard.writeText(stripMarkdownForPlainText(msg.content)).then(() => {
+      setCopiedId(msg.id);
+      setTimeout(() => setCopiedId((prev) => (prev === msg.id ? null : prev)), 1800);
+    });
+  };
+
+  const hasFilters = Boolean(grade || subject.trim());
 
   return (
     <div
-      className={`flex flex-col bg-[#f5faff] text-[var(--mh-text)] ${
+      className={`flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
         fullPage
-          ? 'min-h-[calc(100dvh-100px)] rounded-[28px] border border-white shadow-[0_18px_48px_-16px_rgba(30,64,145,0.18)] overflow-hidden'
-          : 'h-full w-full overflow-hidden rounded-t-[28px] sm:rounded-[28px] border border-white shadow-[0_24px_60px_-14px_rgba(15,45,110,0.32)]'
+          ? 'h-[calc(100dvh-96px)] min-h-[540px] rounded-[24px] border border-slate-200/90 dark:border-slate-800 shadow-[0_18px_50px_-24px_rgba(15,23,42,0.18)] overflow-hidden'
+          : 'h-full w-full overflow-hidden rounded-t-[24px] sm:rounded-[24px] border border-slate-200/90 dark:border-slate-800 shadow-[0_24px_64px_-18px_rgba(15,23,42,0.34)]'
       }`}
     >
-      {/* Header with Wafula the Bird */}
-      <div className="bg-gradient-to-r from-[#dff0ff] via-[#eaf5ff] to-[#f4f8ff] border-b border-[rgba(30,64,145,0.08)] px-4 py-3.5 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <WafulaAvatar size={46} pose="wave" animated={sending} />
+      {/* Minimal ChatGPT-style top bar with Life energy bar */}
+      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3 shrink-0 bg-white/95 dark:bg-slate-950/95">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <WafulaAvatar
+            size={34}
+            pose="wave"
+            state={isResting ? 'idle' : undefined}
+            paused={isResting}
+            animated={sending && !isResting}
+          />
           <div className="min-w-0">
-            <h2 className="font-[var(--font-head)] text-[15px] sm:text-base font-extrabold text-[var(--mh-navy)] truncate">
-              Wafula · AI Assistant
+            <h2 className="font-[var(--font-head)] text-[14.5px] font-semibold text-slate-950 dark:text-white leading-tight truncate">
+              Wafula
             </h2>
-            <p className="text-[11.5px] font-bold text-[#415780] truncate">
-              Free library research helper · No login needed
-            </p>
+            {quota && lifePct !== null ? (
+              <div
+                className="flex items-center gap-2 mt-0.5"
+                title={isResting ? 'The bird is resting' : `${quota.remaining} of ${quota.limitPerDay} life remaining today`}
+              >
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {isResting ? 'Resting' : 'Life'}
+                </span>
+                <div
+                  className="w-20 sm:w-24 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                  role="progressbar"
+                  aria-label="Wafula life"
+                  aria-valuemin={0}
+                  aria-valuemax={quota.limitPerDay}
+                  aria-valuenow={quota.remaining}
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${lifeBarClass}`}
+                    style={{ width: `${lifePct}%` }}
+                  />
+                </div>
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                  {isResting ? '0' : `${quota.remaining}/${quota.limitPerDay}`}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+                Library assistant
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {quota && (
-            <span
-              title={`${quota.remaining} of ${quota.limitPerDay} free questions remaining today on this device`}
-              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/90 border border-[#cfe3ff] px-2.5 py-1 text-[11px] font-extrabold text-[var(--mh-primary)] num shadow-xs"
-            >
-              <Ticket className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>
-                {quota.remaining}/{quota.limitPerDay} free
-              </span>
-            </span>
-          )}
-          {!fullPage && (
-            <Link
-              to="/wafula"
-              onClick={onClose}
-              aria-label="Open full library assistant page"
-              title="Open full library screen"
-              className="h-9 w-9 min-h-[36px] rounded-full bg-white/90 hover:bg-white border border-white inline-flex items-center justify-center text-[var(--mh-navy)] shadow-xs mh-bounce-tap"
-            >
-              <Maximize2 className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          )}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowContext((v) => !v)}
+            aria-label="Filter by grade or subject"
+            title="Grade & subject context"
+            className={`h-9 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+              showContext || hasFilters
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            {hasFilters && <span className="hidden sm:inline text-[11px]">Context</span>}
+          </button>
           {messages.length > 0 && (
             <button
               type="button"
               onClick={handleClear}
-              aria-label="Clear chat history"
-              title="New research topic"
-              className="h-9 w-9 min-h-[36px] rounded-full bg-white/90 hover:bg-white border border-white inline-flex items-center justify-center text-[var(--mh-muted)] hover:text-red-600 shadow-xs mh-bounce-tap"
+              aria-label="Start a new chat"
+              title="New chat"
+              className="h-9 w-9 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <SquarePen className="h-4 w-4" aria-hidden="true" />
             </button>
+          )}
+          {!fullPage && (
+            <Link
+              to="/wafula"
+              onClick={handleClosePanel}
+              aria-label="Open full screen"
+              title="Open full screen"
+              className="h-9 w-9 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            </Link>
           )}
           {onClose && (
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Close Wafula AI Assistant"
-              className="h-9 w-9 min-h-[36px] rounded-full bg-white/90 hover:bg-white border border-white inline-flex items-center justify-center text-[var(--mh-navy)] shadow-xs mh-bounce-tap"
+              onClick={handleClosePanel}
+              aria-label="Close Wafula"
+              className="h-9 w-9 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -240,9 +326,13 @@ export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssist
         </div>
       </div>
 
-      {/* Mode chips + compact mobile free-ticket readout + optional class/subject filters */}
-      <div className="px-3.5 py-2.5 bg-white/85 border-b border-[rgba(30,64,145,0.07)] space-y-2 shrink-0">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {/* Collapsible segmented mode & grade/subject context */}
+      <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-900 bg-slate-50/60 dark:bg-slate-900/35 shrink-0 space-y-2">
+        <div
+          className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-200/60 dark:bg-slate-800/80 overflow-x-auto max-w-full no-scrollbar"
+          role="tablist"
+          aria-label="Conversation style"
+        >
           {MODES.map((m) => {
             const Icon = m.icon;
             const active = mode === m.id;
@@ -250,166 +340,208 @@ export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssist
               <button
                 key={m.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setMode(m.id)}
-                className={`min-h-[34px] px-3 rounded-full text-[11.5px] font-extrabold font-[var(--font-head)] inline-flex items-center gap-1.5 whitespace-nowrap transition-all shrink-0 ${
+                className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shrink-0 ${
                   active
-                    ? 'bg-[var(--mh-primary)] text-[var(--mh-primary-fg,#ffffff)] shadow-xs'
-                    : 'bg-[#edf5ff] text-[#294375] hover:bg-[#dfeeff]'
+                    ? 'bg-white dark:bg-slate-950 text-slate-950 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
                 <span>{m.label}</span>
               </button>
             );
           })}
-          {quota && (
-            <span className="sm:hidden inline-flex items-center gap-1 rounded-full bg-[#fef9e7] border border-[#f5d576] px-2.5 py-1 text-[11px] font-extrabold text-[#8f6200] whitespace-nowrap shrink-0 num">
-              <Ticket className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>
-                {quota.remaining}/{quota.limitPerDay}
-              </span>
-            </span>
-          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <select
-            aria-label="Grade level"
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-            className="!min-h-[36px] !h-[36px] !rounded-xl !text-xs !px-2.5 !py-0 !bg-[#f3f8ff]"
-          >
-            <option value="">All grades</option>
-            {GRADE_OPTIONS.filter(Boolean).map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            aria-label="Subject focus"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value.slice(0, 60))}
-            placeholder="Subject (optional)"
-            className="!min-h-[36px] !h-[36px] !rounded-xl !text-xs !px-2.5 !py-0 !bg-[#f3f8ff]"
-          />
-        </div>
-      </div>
-
-      {/* Chat message area */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3.5">
-        {configured === false && (
-          <div className="rounded-[18px] bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
-            Wafula&apos;s live AI connection is not active on this server yet. Add{' '}
-            <span className="font-extrabold">GEMINI_API_KEY</span> in Settings &gt; Secrets (or open
-            from the live Mwalimu Hub server) to enable real-time answers.
+        {showContext && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+            <select
+              aria-label="Grade level"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+              className="!min-h-[36px] !h-[36px] !rounded-lg !text-xs !px-2.5 !py-0 !bg-white dark:!bg-slate-900 !border-slate-200 dark:!border-slate-700 !text-slate-800 dark:!text-slate-100"
+            >
+              <option value="">All grades</option>
+              {GRADE_OPTIONS.filter(Boolean).map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              aria-label="Subject focus"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value.slice(0, 60))}
+              placeholder="Subject focus (optional)"
+              className="!min-h-[36px] !h-[36px] !rounded-lg !text-xs !px-2.5 !py-0 !bg-white dark:!bg-slate-900 !border-slate-200 dark:!border-slate-700 !text-slate-800 dark:!text-slate-100"
+            />
           </div>
         )}
+      </div>
 
-        {messages.length === 0 ? (
-          <div className="py-4 text-center space-y-4 mh-pop-in">
-            <div className="flex justify-center">
-              <WafulaAvatar size={fullPage ? 84 : 72} pose="read" animated />
+      {/* Calm open reading canvas */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+        <div className={`${fullPage ? 'max-w-3xl' : 'w-full'} mx-auto space-y-6`}>
+          {configured === false && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              Live AI is not configured on this server yet. Add{' '}
+              <span className="font-semibold">GEMINI_API_KEY</span> in Settings &gt; Secrets to enable replies.
             </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <h3 className="font-[var(--font-head)] text-[16px] font-extrabold text-[var(--mh-navy)]">
-                Hi! I&apos;m Wafula, your research assistant
-              </h3>
-              <p className="text-xs sm:text-[13px] font-semibold text-[var(--mh-muted)] leading-relaxed">
-                Ask anything for class, homework, revision, or library research — no sign-in needed.
-                Multiple learners in the library can use me at the same time using free daily
-                tickets.
-              </p>
-            </div>
+          )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left max-w-xl mx-auto pt-1">
-              {STARTER_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => void handleSend(prompt)}
-                  className="rounded-[16px] bg-white border border-[#dbeafe] hover:border-[var(--mh-primary)]/40 hover:bg-[#edf5ff] px-3.5 py-2.5 text-xs font-bold text-[#1e3562] text-left shadow-xs mh-card-lift"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex gap-2.5 mh-pop-in ${
-                msg.role === 'user' ? 'justify-end' : 'justify-start items-start'
-              }`}
-            >
-              {msg.role === 'assistant' && <WafulaAvatar size={32} pose="wave" className="mt-0.5" />}
-              <div
-                className={`max-w-[85%] rounded-[20px] px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words shadow-xs ${
-                  msg.role === 'user'
-                    ? 'bg-[var(--mh-primary)] text-[var(--mh-primary-fg,#ffffff)] font-semibold rounded-br-[6px]'
-                    : 'bg-white border border-[#dceaff] text-[#172c54] font-semibold rounded-bl-[6px]'
-                }`}
-              >
-                {msg.content}
+          {messages.length === 0 ? (
+            <div className={`flex flex-col items-center justify-center text-center ${fullPage ? 'py-14' : 'py-8'} space-y-5`}>
+              <WafulaAvatar size={fullPage ? 68 : 56} pose="read" animated />
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="font-[var(--font-head)] text-lg sm:text-[22px] font-semibold tracking-[-0.02em] text-slate-950 dark:text-white">
+                  What are you curious about today?
+                </h3>
+                <p className="text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Ask anything about schoolwork, revision, or CBC pathways. No sign-in needed.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-xl text-left pt-1">
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void handleSend(prompt)}
+                    className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800/80 px-3.5 py-3 text-[12.5px] font-medium text-slate-700 dark:text-slate-200 text-left leading-snug transition-colors"
+                  >
+                    {prompt}
+                  </button>
+                ))}
               </div>
             </div>
-          ))
-        )}
+          ) : (
+            messages.map((msg) =>
+              msg.role === 'user' ? (
+                <div key={msg.id} className="flex justify-end">
+                  <div className="max-w-[82%] rounded-[20px] rounded-br-[6px] bg-slate-100 dark:bg-slate-800 px-4 py-2.5 text-[14.25px] leading-[1.6] text-slate-900 dark:text-slate-50 whitespace-pre-wrap break-words">
+                    {msg.content}
+                  </div>
+                </div>
+              ) : (
+                <div key={msg.id} className="flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    <WafulaAvatar size={28} pose="wave" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <WafulaMessageBody content={msg.content} compact={!fullPage} />
+                    <div className="flex items-center gap-1 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(msg)}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                        title="Copy response"
+                      >
+                        {copiedId === msg.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            )
+          )}
 
-        {sending && (
-          <div className="flex items-center gap-2.5 mh-pop-in" role="status" aria-live="polite">
-            <WafulaAvatar size={32} pose="wave" animated />
-            <div className="rounded-[18px] bg-white border border-[#dceaff] px-4 py-2.5 inline-flex items-center gap-2 shadow-xs">
-              <span className="text-xs font-bold text-[var(--mh-muted)]">Wafula is thinking</span>
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--mh-primary)] mh-loader-dot" />
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400 mh-loader-dot mh-loader-dot-2" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--mh-gold)] mh-loader-dot mh-loader-dot-3" />
+          {sending && (
+            <div className="flex items-start gap-3" role="status" aria-live="polite">
+              <div className="mt-0.5 shrink-0">
+                <WafulaAvatar size={28} pose="wave" animated />
+              </div>
+              <div className="flex items-center gap-1.5 pt-2 text-[13px] text-slate-500 dark:text-slate-400">
+                <span>Thinking</span>
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {errorMsg && (
-          <div className="rounded-[16px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-800">
-            {errorMsg}
-          </div>
-        )}
+          {isResting && (
+            <div className="rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3.5 flex items-center gap-3">
+              <WafulaAvatar size={38} state="idle" paused />
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                  The bird is resting
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Wafula has used up his energy for today and will be back fresh tomorrow.
+                </p>
+              </div>
+            </div>
+          )}
 
-        <div ref={endRef} />
+          {errorMsg && (
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200">
+              {errorMsg}
+            </div>
+          )}
+
+          <div ref={endRef} />
+        </div>
       </div>
 
-      {/* Input composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSend();
-        }}
-        className="p-3 bg-white border-t border-[rgba(30,64,145,0.08)] flex items-end gap-2 shrink-0"
-      >
-        <textarea
-          ref={inputRef}
-          rows={1}
-          value={question}
-          onChange={(e) => setQuestion(e.target.value.slice(0, 1200))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void handleSend();
-            }
+      {/* ChatGPT-style floating rounded composer */}
+      <div className="px-3.5 sm:px-6 pb-3.5 pt-2 bg-white dark:bg-slate-950 shrink-0">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSend();
           }}
-          placeholder={activeModeMeta.placeholder}
-          className="flex-1 !min-h-[46px] max-h-[120px] !py-2.5 !px-3.5 !rounded-[18px] !text-[13.5px] !bg-[#f3f8ff] resize-none"
-        />
-        <button
-          type="submit"
-          disabled={sending || !question.trim()}
-          aria-label="Send question to Wafula"
-          className="btn-primary !min-h-[46px] !h-[46px] !w-[46px] !p-0 !rounded-[16px] shrink-0 mh-bounce-tap"
+          className={`${fullPage ? 'max-w-3xl' : 'w-full'} mx-auto`}
         >
-          <Send className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </form>
+          <div className="flex items-end gap-2 rounded-[24px] border border-slate-300/85 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 shadow-[0_6px_22px_-12px_rgba(15,23,42,0.2)] focus-within:border-slate-400 dark:focus-within:border-slate-500 transition-colors">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              disabled={isResting}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value.slice(0, 1200))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder={isResting ? 'The bird is resting right now…' : activeModeMeta.placeholder}
+              className="flex-1 min-h-[36px] max-h-[148px] py-1.5 bg-transparent border-0 text-[14.25px] leading-[1.5] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none focus:ring-0 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={sending || isResting || !question.trim()}
+              aria-label={isResting ? 'The bird is resting' : 'Send message'}
+              className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-all ${
+                sending || isResting || !question.trim()
+                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                  : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 active:scale-95'
+              }`}
+            >
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-[10.5px] text-center text-slate-400 dark:text-slate-500 mt-1.5">
+            {isResting
+              ? 'The bird is resting — life refills automatically tomorrow.'
+              : 'Chats clear when you close this window. Double-check schoolwork with your teacher.'}
+          </p>
+        </form>
+      </div>
     </div>
   );
 }

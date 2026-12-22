@@ -15,33 +15,30 @@ export function WafulaLibraryScreen() {
   const backLabel = session && profile ? 'Back to dashboard' : 'Back to login';
 
   return (
-    <div className="min-h-dvh bg-gradient-to-b from-[#eaf4ff] via-[#f1f7ff] to-[#e4f0ff] px-3 sm:px-6 py-4 flex flex-col">
-      <header className="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 pb-3.5">
+    <div className="min-h-dvh bg-[#f7f8fa] dark:bg-slate-950 px-3 sm:px-6 py-3 flex flex-col">
+      <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-4 pb-3">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to={backPath}
-            className="min-h-[42px] px-3 rounded-full bg-white/90 hover:bg-white border border-white shadow-xs inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--mh-navy)] mh-bounce-tap"
+            className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 transition-colors"
           >
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{backLabel}</span>
           </Link>
 
           <ProductLogo
             variant="wide"
-            className="!border-0 !bg-transparent !shadow-none !p-0"
-            imgClassName="h-7 w-auto object-contain select-none"
+            className="!border-0 !bg-transparent !shadow-none !p-0 shrink-0"
+            imgClassName="h-6 w-auto object-contain select-none"
           />
         </div>
 
-        <div className="flex items-center gap-2 text-[11.5px] font-bold text-[#38507d]">
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/85 px-3 py-1 border border-white shadow-xs">
-            <BookOpen className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-            <span>Library Research Mode</span>
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/85 px-3 py-1 border border-white shadow-xs">
-            <Users className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-            <span>Multi-user · No login</span>
-          </span>
+        <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+          <BookOpen className="h-3.5 w-3.5 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+          <span>Library Research</span>
+          <span aria-hidden="true">·</span>
+          <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+          <span>No login needed</span>
         </div>
       </header>
 

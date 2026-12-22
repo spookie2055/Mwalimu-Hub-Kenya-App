@@ -1,5 +1,6 @@
 import { buildReportPdfBlob } from './pdfGenerator';
 import { SUPABASE_ANON_KEY, supabase } from './supabase';
+import { stripMarkdownForPlainText } from './wafulaFormat';
 import type { WafulaMascotState } from './wafulaMascot';
 
 export type WafulaMode = 'learner' | 'teacher' | 'admin' | 'research' | 'career';
@@ -872,9 +873,9 @@ export function exportWafulaNotePdf(params: {
   subtitle?: string;
   content: string;
 }): void {
-  const lines = params.content
+  const lines = stripMarkdownForPlainText(params.content)
     .split('\n')
-    .map((line) => line.replace(/[*#`]/g, '').trim())
+    .map((line) => line.trim())
     .filter((line) => line.length > 0);
 
   const blob = buildReportPdfBlob({

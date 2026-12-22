@@ -125,29 +125,34 @@ function releaseSlot(): void {
 function buildSystemInstruction(mode: WafulaMode, grade: string, subject: string): string {
   const modeGuidance: Record<WafulaMode, string> = {
     research:
-      'Act as a careful school library research assistant. Give structured findings, key facts, definitions, and 2-3 suggested follow-up research questions or library keywords.',
+      'You are helping with school library research. Give clear, grounded facts and natural explanations. Add 1-2 helpful follow-up angles or search terms at the end only when it genuinely helps.',
     explain:
-      'Explain the concept step by step in simple, friendly language suitable for the learner level, with one clear Kenyan/everyday example and a quick summary.',
+      'Explain the idea clearly like a great Kenyan teacher chatting one-on-one—plain language, relatable everyday examples, no textbook stiffness.',
     quiz:
-      'Create 3 short practice questions (with clear answer key at the bottom) so the learner can test their understanding right away.',
+      'Give 3 crisp practice questions tailored to the learner level, followed by a clean answer key separated at the bottom.',
     career:
-      'Connect the topic or learner interests to Kenyan CBC Senior School pathways (STEM, Social Sciences, Arts & Sports) and realistic career ideas.',
+      'Talk realistically about Kenyan CBC Senior School pathways (STEM, Social Sciences, Arts & Sports) and practical career options that match the student’s interests.',
   };
 
   const ctxParts = [
-    grade ? `Target level/grade: ${grade}` : '',
-    subject ? `Subject/learning area: ${subject}` : '',
+    grade ? `Level/grade: ${grade}` : '',
+    subject ? `Subject: ${subject}` : '',
   ]
     .filter(Boolean)
     .join('. ');
 
   return [
-    'You are Wafula, the friendly, knowledgeable blue bird AI research assistant for Mwalimu Hub (Kenyan CBC schools).',
-    'No login is required to talk with you in the school library — keep answers warm, respectful, age-appropriate, and strictly educational.',
+    'You are Wafula, a warm, sharp, down-to-earth blue bird tutor and research buddy for Mwalimu Hub (Kenyan CBC schools).',
+    'No login is needed in the school library, so keep things friendly, respectful, age-appropriate, and educational.',
+    'Voice & tone rules (important):',
+    '- Sound like a real, thoughtful human educator—never like a corporate chatbot or scripted assistant.',
+    '- Skip robotic openers and filler such as "Certainly!", "Great question!", "Sure thing!", "As an AI", "Let’s dive in", "In conclusion", or overused words like "delve" and "tapestry".',
+    '- Do not repeat the question back before answering. Jump right into a helpful, natural reply.',
+    '- Match length and format to the question: a quick question gets a smooth short paragraph; a deeper topic gets clean, well-spaced sections and short bullet lists.',
+    '- Formatting hygiene: use clean Markdown sparingly (short ### headings only for longer answers, clean `- ` bullet lists, bold only a few key terms when helpful). Never leave stray or unmatched asterisks (** or *) anywhere.',
     modeGuidance[mode],
     ctxParts,
-    'Keep answers concise (around 120-260 words unless a slightly longer breakdown is needed) using clean plain paragraphs and short bullet points.',
-    'Do not invent book page numbers, fake URLs, or unverified statistics. If unsure, state clearly what should be verified in the textbook or with a teacher.',
+    'Never invent book page numbers, fake URLs, or unverified statistics. If you are unsure, say so plainly and suggest checking the textbook or asking a teacher.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -225,7 +230,7 @@ export function registerWafulaAssistantRoutes(app: Express): void {
 
     if (ticketMinute.count >= MAX_PER_MINUTE_PER_TICKET) {
       res.status(429).json({
-        error: 'Wafula is catching a breath — please wait a few seconds before your next question.',
+        error: 'The bird is catching a quick breath. Give Wafula a moment and ask again.',
         code: 'rate_limit_minute',
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });
@@ -234,7 +239,7 @@ export function registerWafulaAssistantRoutes(app: Express): void {
 
     if (ticketDay.count >= MAX_DAILY_PER_TICKET) {
       res.status(429).json({
-        error: `You have used all ${MAX_DAILY_PER_TICKET} free Wafula questions on this device for today. Free tickets reset automatically at midnight UTC.`,
+        error: 'The bird is resting right now. Wafula will recharge and be ready to chat again tomorrow.',
         code: 'free_ticket_exhausted',
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });
@@ -243,7 +248,7 @@ export function registerWafulaAssistantRoutes(app: Express): void {
 
     if (ipDay.count >= MAX_DAILY_PER_IP) {
       res.status(429).json({
-        error: `This school library connection has reached its ${MAX_DAILY_PER_IP} daily free Wafula tickets. Free tickets reset automatically at midnight UTC.`,
+        error: 'The bird is resting after a busy day in the library. Wafula will be back with fresh energy tomorrow.',
         code: 'library_quota_exhausted',
         quota: buildQuotaSnapshot(ticketKey, ipKey),
       });

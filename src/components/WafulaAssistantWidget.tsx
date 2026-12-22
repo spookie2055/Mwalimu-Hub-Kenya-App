@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Minimize2, Sparkles } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useAuth } from '../context/AuthContext';
+import { clearWafulaHistory } from '../lib/wafulaAssistantApi';
 import { useWafulaMinimized } from '../lib/wafulaPrefs';
 import { WafulaAssistantPanel } from './WafulaAssistantPanel';
 import { WafulaAvatar } from './ui/WafulaAvatar';
@@ -18,14 +19,18 @@ export function openWafulaAssistant(): void {
 /**
  * Floating "Ask Wafula" AI assistant button and popup drawer.
  * Accessible everywhere — signed in OR signed out (no login required).
- * Users can persistently minimize Wafula to a compact static icon launcher;
- * it stays minimized across sessions until explicitly reopened.
+ * Public chats clear automatically whenever the drawer is closed.
  */
 export function WafulaAssistantWidget() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const { user } = useAuth();
   const { minimized, setMinimized } = useWafulaMinimized(Boolean(user));
+
+  const handleClose = () => {
+    clearWafulaHistory();
+    setOpen(false);
+  };
 
   useEffect(() => {
     const handler = () => setOpen(true);
@@ -100,11 +105,11 @@ export function WafulaAssistantWidget() {
             aria-label="Wafula AI Research Assistant"
             className="fixed inset-0 z-[110] bg-slate-950/35 backdrop-blur-xs flex items-end sm:items-end sm:justify-end p-0 sm:p-5 m3-backdrop-enter"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
+              if (e.target === e.currentTarget) handleClose();
             }}
           >
             <div className="w-full h-[86dvh] sm:h-[640px] sm:max-h-[88dvh] sm:w-[440px] mh-modal-pop">
-              <WafulaAssistantPanel onClose={() => setOpen(false)} />
+              <WafulaAssistantPanel onClose={handleClose} />
             </div>
           </div>,
           document.body

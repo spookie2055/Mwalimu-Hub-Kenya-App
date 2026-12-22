@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertOctagon,
   AlertTriangle,
   CheckCircle2,
   Clock,
   FileText,
+  Inbox,
   LifeBuoy,
   Lock,
   Mail,
+  MailOpen,
+  Paperclip,
   RefreshCw,
   RotateCcw,
   Send,
@@ -49,9 +53,38 @@ import {
   type EmailQueueItem,
   type SupportTicketSummary,
 } from '../../lib/emailService';
+import {
+  getImapStatus,
+  listIncomingEmails,
+  syncIncomingEmails,
+  updateIncomingEmail,
+  type IncomingEmailCounts,
+  type IncomingEmailItem,
+  type IncomingEmailPriority,
+  type IncomingEmailStatus,
+} from '../../lib/emailImapClient';
 import { formatShortDate } from '../../lib/learnHelpers';
 
-type AdminEmailTab = 'overview' | 'config' | 'queue';
+type AdminEmailTab = 'overview' | 'incoming' | 'config' | 'queue';
+
+const INCOMING_PRIORITY_META: Record<
+  IncomingEmailPriority,
+  { label: string; tone: PillTone; hint: string }
+> = {
+  critical: { label: 'Critical', tone: 'be', hint: 'Security, outage, safeguarding, or payment failure' },
+  urgent: { label: 'Urgent', tone: 'ae', hint: 'Time-sensitive issue, lockout, or complaint' },
+  high: { label: 'High', tone: 'me', hint: 'Support, billing, or bug report' },
+  normal: { label: 'Normal', tone: 'neutral', hint: 'General correspondence' },
+};
+
+const EMPTY_INCOMING_COUNTS: IncomingEmailCounts = {
+  total: 0,
+  unread: 0,
+  critical: 0,
+  urgent: 0,
+  high: 0,
+  normal: 0,
+};
 
 const QUEUE_STATUS_META: Record<string, { label: string; tone: PillTone }> = {
   QUEUED: { label: 'Queued', tone: 'me' },
@@ -120,6 +153,38 @@ export function TeachEmailAdminScreen() {
   const [deliveryLogs, setDeliveryLogs] = useState<EmailDeliveryLogItem[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
 
+  // Incoming IMAP mailbox state
+  const [imapStatus, setImapStatus] = useState<IncomingEmailStatus | null>(null);
+  const [incomingMessages, setIncomingMessages] = useState<IncomingEmailItem[]>([]);
+  const [incomingCounts, setIncomingCounts] = useState<IncomingEmailCounts>(EMPTY_INCOMING_COUNTS);
+  const [incomingPriorityFilter, setIncomingPriorityFilter] = useState<'all' | IncomingEmailPriority>('all');
+  const [incomingUnreadOnly, setIncomingUnreadOnly] = useState(false);
+  const [incomingAliasFilter, setIncomingAliasFilter] = useState<string>('all');
+  const [incomingSearch, setIncomingSearch] = useState('');
+  const [syncingInbox, setSyncingInbox] = useState(false);
+  const [selectedIncoming, setSelectedIncoming] = useState<IncomingEmailItem | null>(null);
+  const [updatingIncomingId, setUpdatingIncomingId] = useState<string | null>(null);
+
+  const loadIncoming = useCallback(async () => {
+    if (!isPlatformAdmin) return;
+    try {
+      const [st, list] = await Promise.all([
+        getImapStatus(),
+        listIncomingEmails().catch(() => ({
+          messages: [] as IncomingEmailItem[],
+          counts: EMPTY_INCOMING_COUNTS,
+          lastSyncAt: null,
+          lastSyncError: null,
+        })),
+      ]);
+      setImapStatus(st);
+      setIncomingMessages(list.messages);
+      setIncomingCounts(list.counts ?? st.counts ?? EMPTY_INCOMING_COUNTS);
+    } catch {
+      // Keep UI calm if live IMAP server is not yet attached
+    }
+  }, [isPlatformAdmin]);
+
   const loadAll = useCallback(async () => {
     if (!isPlatformAdmin) {
       setLoading(false);
@@ -128,25 +193,80 @@ export function TeachEmailAdminScreen() {
     setLoading(true);
     try {
       const [statusRes, aliasesRes, queueRes, ticketRes] = await Promise.all([
-        getEmailAdminStatus(),
-        listEmailAliases(),
-        listEmailQueue({ limit: 200 }),
+        getEmailAdminStatus().catch((err) => {
+          showError(err);
+          return null;
+        }),
+        listEmailAliases().catch(() => [] as EmailAliasRecord[]),
+        listEmailQueue({ limit: 200 }).catch(() => [] as EmailQueueItem[]),
         listSupportTickets().catch(() => [] as SupportTicketSummary[]),
       ]);
-      setStatusData(statusRes);
+      if (statusRes) setStatusData(statusRes);
       setAliases(aliasesRes);
       setQueueItems(queueRes);
       setTickets(ticketRes);
+      await loadIncoming();
     } catch (err) {
       showError(err);
     } finally {
       setLoading(false);
     }
-  }, [isPlatformAdmin, showError]);
+  }, [isPlatformAdmin, loadIncoming, showError]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const handleSyncInbox = async () => {
+    setSyncingInbox(true);
+    try {
+      const res = await syncIncomingEmails();
+      showSuccess(
+        res.added > 0
+          ? `Synced ${res.added} new incoming message${res.added === 1 ? '' : 's'}.`
+          : 'Inbox is already up to date.'
+      );
+      await loadIncoming();
+    } catch (err) {
+      showError(err);
+      await loadIncoming();
+    } finally {
+      setSyncingInbox(false);
+    }
+  };
+
+  const handleOpenIncoming = async (msg: IncomingEmailItem) => {
+    setSelectedIncoming(msg);
+    if (!msg.read) {
+      try {
+        const res = await updateIncomingEmail(msg.id, { read: true });
+        setSelectedIncoming(res.message);
+        setIncomingCounts(res.counts);
+        setIncomingMessages((prev) => prev.map((m) => (m.id === msg.id ? res.message : m)));
+      } catch {
+        // Keep drawer open even if read-sync fails
+      }
+    }
+  };
+
+  const handleUpdateIncoming = async (
+    msg: IncomingEmailItem,
+    patch: { read?: boolean; manualPriority?: IncomingEmailPriority | null }
+  ) => {
+    setUpdatingIncomingId(msg.id);
+    try {
+      const res = await updateIncomingEmail(msg.id, patch);
+      setIncomingCounts(res.counts);
+      setIncomingMessages((prev) => prev.map((m) => (m.id === msg.id ? res.message : m)));
+      if (selectedIncoming?.id === msg.id) {
+        setSelectedIncoming(res.message);
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setUpdatingIncomingId(null);
+    }
+  };
 
   const handleVerifyConnection = async () => {
     setVerifying(true);
@@ -291,17 +411,45 @@ export function TeachEmailAdminScreen() {
 
   const supportStats = useMemo(() => {
     let open = 0;
-    let urgentOrCritical = 0;
+    let urgent = 0;
+    let critical = 0;
     for (const t of tickets) {
       if (t.status !== 'RESOLVED' && t.status !== 'CLOSED') {
         open += 1;
-        if (t.priority === 'URGENT' || t.priority === 'CRITICAL') {
-          urgentOrCritical += 1;
-        }
+        if (t.priority === 'CRITICAL') critical += 1;
+        if (t.priority === 'URGENT') urgent += 1;
       }
     }
-    return { open, urgentOrCritical };
+    return { open, urgent, critical, urgentOrCritical: urgent + critical };
   }, [tickets]);
+
+  const incomingAliasOptions = useMemo(() => {
+    const set = new Set<string>(['admin', 'support', 'info', 'billing', 'schools', 'complaints', 'security', 'noreply']);
+    for (const m of incomingMessages) {
+      if (m.recipientAlias) set.add(m.recipientAlias);
+    }
+    return Array.from(set).sort();
+  }, [incomingMessages]);
+
+  const filteredIncoming = useMemo(() => {
+    const needle = incomingSearch.trim().toLowerCase();
+    return incomingMessages.filter((m) => {
+      if (incomingPriorityFilter !== 'all' && m.priority !== incomingPriorityFilter) return false;
+      if (incomingUnreadOnly && m.read) return false;
+      if (incomingAliasFilter !== 'all' && m.recipientAlias !== incomingAliasFilter) return false;
+      if (needle) {
+        const hay = `${m.fromName} ${m.fromAddress} ${m.subject} ${m.snippet} ${m.recipientAlias}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [incomingAliasFilter, incomingMessages, incomingPriorityFilter, incomingSearch, incomingUnreadOnly]);
+
+  const openFilteredInbox = (priority: 'all' | IncomingEmailPriority, unread = false) => {
+    setIncomingPriorityFilter(priority);
+    setIncomingUnreadOnly(unread);
+    setActiveTab('incoming');
+  };
 
   if (!isPlatformAdmin) {
     return (
@@ -357,6 +505,9 @@ export function TeachEmailAdminScreen() {
           <Chip selected={activeTab === 'overview'} onClick={() => setActiveTab('overview')}>
             Overview
           </Chip>
+          <Chip selected={activeTab === 'incoming'} onClick={() => setActiveTab('incoming')}>
+            Incoming Inbox ({incomingCounts.total})
+          </Chip>
           <Chip selected={activeTab === 'config'} onClick={() => setActiveTab('config')}>
             Provider & Aliases
           </Chip>
@@ -365,7 +516,7 @@ export function TeachEmailAdminScreen() {
           </Chip>
         </div>
 
-        {loading && !statusData ? (
+        {loading && !statusData && !imapStatus ? (
           <Skeleton variant="card" count={3} />
         ) : (
           <>
@@ -396,6 +547,30 @@ export function TeachEmailAdminScreen() {
                     gradientClass="bg-gradient-to-b from-[#0b6e47] to-[#085235]"
                   />
                 </StatGrid>
+
+                {/* Clickable Urgent & Critical Message Tiles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <StatTile
+                    icon={AlertOctagon}
+                    label="Critical Messages"
+                    value={incomingCounts.critical + supportStats.critical}
+                    sublabel={`${incomingCounts.critical} incoming email${incomingCounts.critical === 1 ? '' : 's'} · ${supportStats.critical} open ticket${supportStats.critical === 1 ? '' : 's'}`}
+                    delta={incomingCounts.critical + supportStats.critical > 0 ? 'Action now' : 'Clear'}
+                    deltaTone={incomingCounts.critical + supportStats.critical > 0 ? 'be' : 'ee'}
+                    gradientClass="bg-gradient-to-b from-[#d92d20] to-[#912018]"
+                    onClick={() => openFilteredInbox('critical')}
+                  />
+                  <StatTile
+                    icon={AlertTriangle}
+                    label="Urgent Messages"
+                    value={incomingCounts.urgent + supportStats.urgent}
+                    sublabel={`${incomingCounts.urgent} incoming email${incomingCounts.urgent === 1 ? '' : 's'} · ${supportStats.urgent} open ticket${supportStats.urgent === 1 ? '' : 's'}`}
+                    delta={incomingCounts.urgent + supportStats.urgent > 0 ? 'Review' : 'Clear'}
+                    deltaTone={incomingCounts.urgent + supportStats.urgent > 0 ? 'ae' : 'ee'}
+                    gradientClass="bg-gradient-to-b from-[#f79009] to-[#b54708]"
+                    onClick={() => openFilteredInbox('urgent')}
+                  />
+                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Connection & Provider Health */}
@@ -513,6 +688,231 @@ export function TeachEmailAdminScreen() {
                     </GlassCard>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {activeTab === 'incoming' && (
+              <div className="space-y-4">
+                {/* IMAP Connection & Sync Card */}
+                <GlassCard padding="md" className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="h-9 w-9 rounded-[12px] bg-[var(--mh-primary)]/12 text-[var(--mh-primary)] inline-flex items-center justify-center shrink-0">
+                        <Inbox className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                          Incoming Mailbox (IMAP)
+                        </h3>
+                        <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] truncate">
+                          {imapStatus?.configured
+                            ? `${imapStatus.mailbox} · ${imapStatus.host}:${imapStatus.port}${imapStatus.lastSyncAt ? ` · Last synced ${formatShortDate(imapStatus.lastSyncAt)}` : ''}`
+                            : 'Connect Spacemail IMAP to pull incoming messages and sort urgent/critical alerts.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Pill tone={imapStatus?.configured ? 'ee' : 'ae'}>
+                        {imapStatus?.configured ? 'Connected' : 'IMAP setup needed'}
+                      </Pill>
+                      <button
+                        type="button"
+                        disabled={syncingInbox || !imapStatus?.configured}
+                        onClick={() => void handleSyncInbox()}
+                        className="btn-primary !min-h-[38px] !px-3.5 !text-xs"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncingInbox ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        <span>{syncingInbox ? 'Syncing…' : 'Sync inbox now'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {!imapStatus?.configured && (
+                    <div className="rounded-[14px] border border-amber-200 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/35 p-3 text-xs text-amber-950 dark:text-amber-100 space-y-1.5 leading-relaxed">
+                      <p className="font-extrabold">
+                        App server IMAP secrets needed: {(imapStatus?.missing ?? ['IMAP_HOST', 'IMAP_USERNAME', 'IMAP_PASSWORD']).join(', ')}
+                      </p>
+                      <p className="text-[11.5px]">
+                        Supabase Edge Function secrets only feed outbound sending. To read incoming mail inside this screen, add{' '}
+                        <span className="font-mono font-bold">IMAP_HOST=mail.spacemail.com</span>,{' '}
+                        <span className="font-mono font-bold">IMAP_PORT=993</span>,{' '}
+                        <span className="font-mono font-bold">IMAP_SECURE=true</span>,{' '}
+                        <span className="font-mono font-bold">IMAP_USERNAME</span>, and{' '}
+                        <span className="font-mono font-bold">IMAP_PASSWORD</span> in <span className="font-bold">Settings → Secrets</span>.
+                      </p>
+                    </div>
+                  )}
+
+                  {imapStatus?.lastSyncError && (
+                    <p className="text-xs font-bold text-[var(--mh-be)] flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Last sync error: {imapStatus.lastSyncError}</span>
+                    </p>
+                  )}
+                </GlassCard>
+
+                {/* Priority Filter Tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <StatTile
+                    icon={AlertOctagon}
+                    label="Critical"
+                    value={incomingCounts.critical}
+                    gradientClass="bg-gradient-to-b from-[#d92d20] to-[#912018]"
+                    onClick={() => {
+                      setIncomingPriorityFilter('critical');
+                      setIncomingUnreadOnly(false);
+                    }}
+                  />
+                  <StatTile
+                    icon={AlertTriangle}
+                    label="Urgent"
+                    value={incomingCounts.urgent}
+                    gradientClass="bg-gradient-to-b from-[#f79009] to-[#b54708]"
+                    onClick={() => {
+                      setIncomingPriorityFilter('urgent');
+                      setIncomingUnreadOnly(false);
+                    }}
+                  />
+                  <StatTile
+                    icon={Mail}
+                    label="Unread"
+                    value={incomingCounts.unread}
+                    onClick={() => {
+                      setIncomingPriorityFilter('all');
+                      setIncomingUnreadOnly(true);
+                    }}
+                  />
+                  <StatTile
+                    icon={Inbox}
+                    label="All Inbox"
+                    value={incomingCounts.total}
+                    gradientClass="bg-gradient-to-b from-[#344054] to-[#1d2939]"
+                    onClick={() => {
+                      setIncomingPriorityFilter('all');
+                      setIncomingUnreadOnly(false);
+                    }}
+                  />
+                </div>
+
+                {/* Search & Filters */}
+                <GlassCard padding="sm" className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['all', 'critical', 'urgent', 'high', 'normal'] as const).map((p) => (
+                      <Chip
+                        key={p}
+                        selected={!incomingUnreadOnly && incomingPriorityFilter === p}
+                        onClick={() => {
+                          setIncomingPriorityFilter(p);
+                          setIncomingUnreadOnly(false);
+                        }}
+                      >
+                        {p === 'all' ? 'All' : INCOMING_PRIORITY_META[p].label}
+                      </Chip>
+                    ))}
+                    <Chip
+                      selected={incomingUnreadOnly}
+                      onClick={() => setIncomingUnreadOnly((v) => !v)}
+                    >
+                      Unread only
+                    </Chip>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="search"
+                      value={incomingSearch}
+                      onChange={(e) => setIncomingSearch(e.target.value)}
+                      placeholder="Search sender, subject, or message…"
+                      className="w-full !text-xs"
+                      aria-label="Search incoming emails"
+                    />
+                    <select
+                      value={incomingAliasFilter}
+                      onChange={(e) => setIncomingAliasFilter(e.target.value)}
+                      className="w-full !text-xs"
+                      aria-label="Filter incoming emails by alias"
+                    >
+                      <option value="all">All recipient aliases</option>
+                      {incomingAliasOptions.map((a) => (
+                        <option key={a} value={a}>
+                          {a}@mwalimuhubkenya.co.ke
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </GlassCard>
+
+                {/* Incoming Message List */}
+                {filteredIncoming.length === 0 ? (
+                  <EmptyState
+                    icon={Inbox}
+                    title={incomingMessages.length === 0 ? 'No incoming emails synced yet' : 'No messages match these filters'}
+                    description={
+                      incomingMessages.length === 0
+                        ? 'Once IMAP secrets are configured on the server, tap "Sync inbox now" to pull messages and auto-flag urgent or critical alerts.'
+                        : 'Try clearing the search query or switching to All.'
+                    }
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {filteredIncoming.map((msg) => {
+                      const meta = INCOMING_PRIORITY_META[msg.priority];
+                      return (
+                        <button
+                          key={msg.id}
+                          type="button"
+                          onClick={() => void handleOpenIncoming(msg)}
+                          className={`w-full text-left rounded-[18px] border p-3.5 transition-colors space-y-1.5 ${
+                            msg.read
+                              ? 'border-[var(--mh-line)] bg-white/80 dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-900'
+                              : 'border-[var(--mh-primary)]/35 bg-sky-50/60 dark:bg-sky-950/25 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <Pill tone={meta.tone} className="!text-[10px]">
+                                {meta.label}
+                              </Pill>
+                              <span className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                                {msg.recipientAlias}@mwalimuhubkenya.co.ke
+                              </span>
+                              {!msg.read && (
+                                <span className="text-[10.5px] font-extrabold text-[var(--mh-primary)]">
+                                  · Unread
+                                </span>
+                              )}
+                              {msg.attachments.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--mh-muted)]">
+                                  <Paperclip className="h-3 w-3" aria-hidden="true" />
+                                  {msg.attachments.length}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-semibold text-[var(--mh-muted)] num shrink-0">
+                              {formatShortDate(msg.date)}
+                            </span>
+                          </div>
+
+                          <p className={`text-sm break-words ${msg.read ? 'font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]' : 'font-extrabold text-slate-950 dark:text-white'}`}>
+                            {msg.subject}
+                          </p>
+                          <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] truncate">
+                            From: {msg.fromName} &lt;{msg.fromAddress}&gt;
+                          </p>
+                          {msg.snippet && (
+                            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                              {msg.snippet}
+                            </p>
+                          )}
+                          <p className="text-[10.5px] font-semibold text-[var(--mh-muted)]">
+                            {msg.manualPriority ? 'Priority set manually' : msg.classificationReason}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -864,6 +1264,114 @@ export function TeachEmailAdminScreen() {
                       </p>
                     </GlassCard>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+        </Sheet>
+        {/* Incoming Email Safe Plain-Text Reader Sheet */}
+        <Sheet
+          open={Boolean(selectedIncoming)}
+          onClose={() => setSelectedIncoming(null)}
+          title={selectedIncoming?.subject || 'Incoming Message'}
+          subtitle={
+            selectedIncoming
+              ? `From ${selectedIncoming.fromName} <${selectedIncoming.fromAddress}>`
+              : ''
+          }
+        >
+          {selectedIncoming && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone={INCOMING_PRIORITY_META[selectedIncoming.priority].tone}>
+                    {INCOMING_PRIORITY_META[selectedIncoming.priority].label}
+                  </Pill>
+                  <span className="text-[var(--mh-muted)] font-semibold">
+                    To: {selectedIncoming.recipientAlias}@mwalimuhubkenya.co.ke · {formatShortDate(selectedIncoming.date)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={updatingIncomingId === selectedIncoming.id}
+                  onClick={() =>
+                    void handleUpdateIncoming(selectedIncoming, { read: !selectedIncoming.read })
+                  }
+                  className="btn-tonal !min-h-[34px] !px-3 !text-[11px]"
+                >
+                  {selectedIncoming.read ? (
+                    <>
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Mark unread</span>
+                    </>
+                  ) : (
+                    <>
+                      <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Mark read</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Priority override controls */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-[var(--mh-muted)]">
+                  Priority classification ({selectedIncoming.manualPriority ? 'manual override' : selectedIncoming.classificationReason})
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['critical', 'urgent', 'high', 'normal'] as const).map((p) => (
+                    <Chip
+                      key={p}
+                      selected={selectedIncoming.priority === p}
+                      onClick={() =>
+                        void handleUpdateIncoming(selectedIncoming, { manualPriority: p })
+                      }
+                    >
+                      {INCOMING_PRIORITY_META[p].label}
+                    </Chip>
+                  ))}
+                  {selectedIncoming.manualPriority && (
+                    <button
+                      type="button"
+                      disabled={updatingIncomingId === selectedIncoming.id}
+                      onClick={() =>
+                        void handleUpdateIncoming(selectedIncoming, { manualPriority: null })
+                      }
+                      className="text-[11px] font-bold text-[var(--mh-primary)] hover:underline px-1.5"
+                    >
+                      Reset to auto
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Safe plain-text email body rendered strictly as React text */}
+              <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)] p-4 text-[13.5px] leading-relaxed text-[var(--mh-navy)] dark:text-[var(--mh-text)] whitespace-pre-wrap break-words max-h-[420px] overflow-y-auto">
+                {selectedIncoming.textBody || 'No readable text content found in this email.'}
+              </div>
+
+              {selectedIncoming.attachments.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[var(--mh-muted)] flex items-center gap-1">
+                    <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Attachments (metadata only)</span>
+                  </p>
+                  <div className="space-y-1">
+                    {selectedIncoming.attachments.map((att, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-[var(--mh-line)] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="font-semibold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                          {att.filename}
+                        </span>
+                        <span className="text-[11px] text-[var(--mh-muted)] shrink-0 num">
+                          {Math.max(1, Math.round(att.size / 1024))} KB
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
