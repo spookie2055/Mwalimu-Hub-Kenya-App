@@ -506,25 +506,32 @@ export function buildReportPdfBlob(spec: PdfReportSpec): Blob {
   const leftFooter = spec.footerNote ? `${dateText} | ${spec.footerNote}` : dateText;
 
   pages.forEach((canvas, idx) => {
-    const footerY = 22;
-    canvas.drawLine(marginX, footerY + 11, marginX + contentWidth, footerY + 11, COLORS.line, 0.5);
+    const footerRuleY = 31;
+    const footerY = 18;
+    const leftW = contentWidth * 0.34;
+    const centerX = marginX + contentWidth * 0.35;
+    const centerW = contentWidth * 0.36;
+    const rightX = marginX + contentWidth * 0.72;
+    const rightW = contentWidth * 0.28;
+
+    canvas.drawLine(marginX, footerRuleY, marginX + contentWidth, footerRuleY, COLORS.line, 0.6);
     canvas.drawText(
-      truncateToWidth(leftFooter, contentWidth * 0.42, 7.5),
+      truncateToWidth(leftFooter, leftW - 6, 7.5),
       marginX,
       footerY,
-      { font: 'F1', size: 7.5, color: COLORS.muted }
+      { font: 'F1', size: 7.5, color: COLORS.muted, align: 'left', boxWidth: leftW }
     );
     canvas.drawText(
-      truncateToWidth(PRODUCT_ATTRIBUTION, contentWidth * 0.36, 7.5),
-      marginX + contentWidth * 0.32,
+      truncateToWidth(PRODUCT_ATTRIBUTION, centerW - 4, 7.5),
+      centerX,
       footerY,
-      { font: 'F1', size: 7.5, color: COLORS.muted, align: 'center', boxWidth: contentWidth * 0.36 }
+      { font: 'F1', size: 7.5, color: COLORS.muted, align: 'center', boxWidth: centerW }
     );
     canvas.drawText(
       `Page ${idx + 1} of ${pages.length}`,
-      marginX + contentWidth * 0.72,
+      rightX,
       footerY,
-      { font: 'F2', size: 7.5, color: COLORS.navy, align: 'right', boxWidth: contentWidth * 0.28 }
+      { font: 'F2', size: 7.5, color: COLORS.navy, align: 'right', boxWidth: rightW }
     );
   });
 

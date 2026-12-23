@@ -12,6 +12,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  setLogLevel,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -22,11 +23,17 @@ export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function createFirestoreInstance(firebaseApp: FirebaseApp, databaseId: string): Firestore {
+  // Prevent transient WebChannel transport errors in proxied/mobile browsers
+  try {
+    setLogLevel('error');
+  } catch {
+    // Ignore if unsupported
+  }
   try {
     return initializeFirestore(
       firebaseApp,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       databaseId

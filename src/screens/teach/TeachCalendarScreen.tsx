@@ -54,7 +54,7 @@ import {
 import { saveDoc } from '../../lib/docs';
 import { formatServerError } from '../../lib/errors';
 import { parseDateMs } from '../../lib/learnHelpers';
-import { isHeadTeacher } from '../../lib/teachHelpers';
+import { canEditSchoolCalendar } from '../../lib/teachHelpers';
 
 const TERMS = ['Term 1', 'Term 2', 'Term 3'] as const;
 
@@ -66,7 +66,7 @@ const KIND_BADGE_TONE: Record<TimelineEntry['kindLabel'], PillTone> = {
 };
 
 export function TeachCalendarScreen() {
-  const { profile } = useAuth();
+  const { profile, isPlatformAdmin } = useAuth();
   const { showError, showSuccess } = useToast();
   const {
     docs: schoolDocs,
@@ -82,7 +82,7 @@ export function TeachCalendarScreen() {
   } = useDocs('exams');
 
   const brand = useSchoolBrandSettings(schoolDocs);
-  const headTeacher = isHeadTeacher(profile);
+  const headTeacher = canEditSchoolCalendar(profile, isPlatformAdmin);
   const currentYear = String(new Date().getFullYear());
 
   const settingsDoc = useMemo(
@@ -943,7 +943,7 @@ export function TeachCalendarScreen() {
                   description={
                     headTeacher
                       ? 'Enter an opening date above or click "Suggest from opening date" to populate the term.'
-                      : 'The head teacher has not published dates for this term yet.'
+                      : 'The head teacher or school administrator has not published dates for this term yet.'
                   }
                 />
               </div>

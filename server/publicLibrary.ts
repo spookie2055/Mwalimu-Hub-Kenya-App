@@ -788,6 +788,51 @@ export function registerPublicLibraryRoutes(
     }
   });
 
+  // Safaricom Daraja STK Push callback for paid Public Library unlocks
+  app.post('/api/public-library/mpesa/callback', (req: Request, res: Response) => {
+    const stkCallback = (req.body as {
+      Body?: {
+        stkCallback?: {
+          CheckoutRequestID?: unknown;
+          ResultCode?: unknown;
+          ResultDesc?: unknown;
+          CallbackMetadata?: { Item?: Array<{ Name?: unknown; Value?: unknown }> };
+        };
+      };
+    })?.Body?.stkCallback;
+
+    // Acknowledge Safaricom immediately so callbacks never retry indefinitely
+    res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+
+    const checkoutRequestId = cleanStr(stkCallback?.CheckoutRequestID, 120);
+    if (!checkoutRequestId) return;
+
+    const resultCode =
+      stkCallback?.ResultCode !== undefined && stkCallback?.ResultCode !== null
+        ? String(stkCallback.ResultCode).trim()
+        : '';
+
+    const store = loadStore();
+    const purchase = store.purchases.find((p) => p.checkoutRequestId === checkoutRequestId);
+    if (!purchase || purchase.status === 'verified') return;
+
+    if (resultCode === '0') {
+      const items = Array.isArray(stkCallback?.CallbackMetadata?.Item)
+        ? stkCallback!.CallbackMetadata!.Item!
+        : [];
+      const receiptItem = items.find((item) => item?.Name === 'MpesaReceiptNumber');
+      const mpesaReceipt = cleanStr(receiptItem?.Value, 40);
+      purchase.status = 'verified';
+      purchase.verifiedAt = new Date().toISOString();
+      if (mpesaReceipt) purchase.mpesaReceipt = mpesaReceipt;
+      creditSellerEarningsForVerifiedPurchase(store, purchase);
+      saveStore(store);
+    } else if (resultCode && resultCode !== '0') {
+      purchase.status = 'failed';
+      saveStore(store);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // SELLER WALLET & TAX SYSTEM (Strictly authenticated Mwalimu Hub teachers/admins)
   // ---------------------------------------------------------------------------

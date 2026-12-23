@@ -81,7 +81,8 @@ import {
   prepareSchemeTemplateAssets,
 } from '../../lib/schemeTemplatePdf';
 import { PRODUCT_ATTRIBUTION } from '../../lib/brand';
-import { supabase } from '../../lib/supabase';
+import { fetchAllRows, supabase } from '../../lib/supabase';
+import { resolveSubjectTeacherForDoc } from '../../lib/subjectTeacher';
 import {
   canControlAcademic,
   formatGradeLabel,
@@ -89,7 +90,7 @@ import {
   isDosOrHeadTeacher,
   isLearnerArchived,
 } from '../../lib/teachHelpers';
-import type { DocRecord } from '../../types/app';
+import type { DocRecord, UserProfile } from '../../types/app';
 
 function renderBookLabel(book: string | SchemeBook): string {
   if (typeof book === 'string') return book;
@@ -285,8 +286,34 @@ export function TeachSchemeDetailScreen() {
   }, [schemeId]);
 
   const [doc, setDoc] = useState<DocRecord<Record<string, unknown>> | null>(null);
+  const [schoolTeachers, setSchoolTeachers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeSchoolId) {
+      setSchoolTeachers([]);
+      return;
+    }
+    let active = true;
+    fetchAllRows<UserProfile>((from, to) =>
+      supabase
+        .from('profiles')
+        .select('id, school_id, name, username, role, assign, trole, cgrade, must_change, photo, learner_id, tsc')
+        .eq('school_id', activeSchoolId)
+        .range(from, to)
+    )
+      .then((rows) => {
+        if (!active) return;
+        setSchoolTeachers(rows.filter((r) => r.role !== 'student'));
+      })
+      .catch(() => {
+        if (active) setSchoolTeachers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSchoolId]);
 
   const fetchScheme = useCallback(async () => {
     if (!activeSchoolId || !schemePath) {
@@ -832,13 +859,38 @@ export function TeachSchemeDetailScreen() {
 
   const [exportingPdf, setExportingPdf] = useState(false);
 
+  const resolvedSubjectTeacher = useMemo(
+    () =>
+      resolveSubjectTeacherForDoc({
+        grade,
+        subjectCode: subj,
+        subjectName: subjName,
+        teachers: schoolTeachers,
+        ownerId,
+        ownerName,
+        currentUser: profile,
+      }),
+    [grade, subj, subjName, schoolTeachers, ownerId, ownerName, profile]
+  );
+
+  const resolvedTeacherTsc = useMemo(() => {
+    if (resolvedSubjectTeacher.id) {
+      const matched = schoolTeachers.find((t) => String(t.id) === String(resolvedSubjectTeacher.id));
+      if (matched?.tsc) return String(matched.tsc);
+    }
+    if (resolvedSubjectTeacher.id && profile?.id === resolvedSubjectTeacher.id && profile?.tsc) {
+      return String(profile.tsc);
+    }
+    return '';
+  }, [resolvedSubjectTeacher.id, schoolTeachers, profile?.id, profile?.tsc]);
+
   const schemeTemplateDoc = useMemo(
     () =>
       buildSchemeTemplateFromSchoolScheme({
         schoolName: brand.schoolName,
         schoolLogoUrl: brand.badgeUrl,
         schoolInitials: brand.initials,
-        teacherName: ownerName || profile?.name || '',
+        teacherName: resolvedSubjectTeacher.name,
         learningArea: subjName,
         gradeLabel: formatGradeLabel(grade),
         term,
@@ -859,8 +911,7 @@ export function TeachSchemeDetailScreen() {
       brand.schoolName,
       brand.badgeUrl,
       brand.initials,
-      ownerName,
-      profile?.name,
+      resolvedSubjectTeacher.name,
       subjName,
       grade,
       term,
@@ -1044,8 +1095,8 @@ export function TeachSchemeDetailScreen() {
               subj && subjName.toUpperCase() !== subj.toUpperCase() ? ` (${subj})` : ''
             } · ${term} ${year}`.trim()}
             rightMeta={[
-              ownerName ? `Teacher: ${ownerName}` : null,
-              profile?.tsc ? `TSC No: ${profile.tsc}` : null,
+              resolvedSubjectTeacher.name ? `Teacher: ${resolvedSubjectTeacher.name}` : null,
+              resolvedTeacherTsc ? `TSC No: ${resolvedTeacherTsc}` : null,
               status === 'approved'
                 ? `Checked by: ${dosApprovedName || 'Head Teacher'}`
                 : 'Draft',
@@ -1140,7 +1191,7 @@ export function TeachSchemeDetailScreen() {
           })()
         ) : (
           <div>
-            {/* PAGE 1: DOUBLE-FRAMED COVER PAGE (no watermark) */}
+            {/* PAGE 1: SINGLE-LINE FRAMED COVER PAGE (no watermark) */}
             <div className="scheme-cover-page">
               <div className="scheme-cover-inner">
                 <p style={{ fontSize: '14pt', fontWeight: 700, letterSpacing: '0.5pt', color: '#222222', marginBottom: '26pt' }}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Copy,
   Download,
@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { fetchAllRows, supabase } from '../../lib/supabase';
+import { resolveSubjectTeacherForDoc } from '../../lib/subjectTeacher';
 import {
   exportLessonPlanPdf,
   exportLessonPlanWord,
@@ -25,6 +27,7 @@ import {
   type SchemeOfWorkPayload,
   type SchemeRow,
 } from '../../lib/wafulaApi';
+import type { UserProfile } from '../../types/app';
 import { GlassCard } from '../ui/GlassCard';
 
 const GRADES = [
@@ -84,8 +87,47 @@ export function WafulaTeacherGenerators() {
   const { showToast: toast } = useToast();
   const [subTab, setSubTab] = useState<'scheme' | 'lesson' | 'saved'>('scheme');
 
-  // Teacher & school auto-population from profile
-  const defaultTeacher = profile?.name || '';
+  // Teacher & school auto-population from subject assignment (never stamp admin as subject teacher)
+  const schoolId = activeSchool?.id || profile?.school_id || '';
+  const isAdminLike = useMemo(() => {
+    const r = String(profile?.role ?? '').trim().toLowerCase();
+    return (
+      r === 'admin' ||
+      r === 'head' ||
+      r === 'headteacher' ||
+      r === 'head_teacher' ||
+      r === 'school_admin' ||
+      r === 'super_admin'
+    );
+  }, [profile?.role]);
+  const [schoolTeachers, setSchoolTeachers] = useState<UserProfile[]>([]);
+
+  useEffect(() => {
+    if (!schoolId) {
+      setSchoolTeachers([]);
+      return;
+    }
+    let active = true;
+    fetchAllRows<UserProfile>((from, to) =>
+      supabase
+        .from('profiles')
+        .select('id, school_id, name, username, role, assign, trole, cgrade, must_change, photo, learner_id')
+        .eq('school_id', schoolId)
+        .range(from, to)
+    )
+      .then((rows) => {
+        if (!active) return;
+        setSchoolTeachers(rows.filter((r) => r.role !== 'student'));
+      })
+      .catch(() => {
+        if (active) setSchoolTeachers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [schoolId]);
+
+  const defaultTeacher = isAdminLike ? '' : profile?.name || '';
   const defaultSchool = activeSchool?.name || '';
 
   // Scheme of Work state
@@ -132,10 +174,41 @@ export function WafulaTeacherGenerators() {
   const [savedFilterArea, setSavedFilterArea] = useState('');
   const [loadingSaved, setLoadingSaved] = useState(false);
 
+  const resolvedSchemeTeacher = useMemo(
+    () =>
+      resolveSubjectTeacherForDoc({
+        grade: schemeGrade,
+        subjectName: schemeArea,
+        teachers: schoolTeachers,
+        currentUser: profile,
+      }),
+    [schemeGrade, schemeArea, schoolTeachers, profile]
+  );
+
+  const resolvedLpTeacher = useMemo(
+    () =>
+      resolveSubjectTeacherForDoc({
+        grade: lpGrade,
+        subjectName: lpArea,
+        teachers: schoolTeachers,
+        currentUser: profile,
+      }),
+    [lpGrade, lpArea, schoolTeachers, profile]
+  );
+
   useEffect(() => {
-    if (defaultTeacher && !lpTeacher) setLpTeacher(defaultTeacher);
+    if (resolvedLpTeacher.name) {
+      setLpTeacher(resolvedLpTeacher.name);
+    } else if (isAdminLike) {
+      setLpTeacher('');
+    } else if (defaultTeacher) {
+      setLpTeacher((prev) => prev || defaultTeacher);
+    }
+  }, [resolvedLpTeacher.name, isAdminLike, defaultTeacher]);
+
+  useEffect(() => {
     if (defaultSchool && !lpSchool) setLpSchool(defaultSchool);
-  }, [defaultTeacher, defaultSchool, lpTeacher, lpSchool]);
+  }, [defaultSchool, lpSchool]);
 
   const loadSaved = useCallback(async () => {
     setLoadingSaved(true);
@@ -178,9 +251,10 @@ export function WafulaTeacherGenerators() {
         schoolName: defaultSchool || 'Mwalimu Hub School',
       });
       if (res.ok && res.scheme) {
+        const subjectTeacherName = resolvedSchemeTeacher.name || (isAdminLike ? '' : defaultTeacher);
         setSchemeDraft({
           ...res.scheme,
-          teacherName: res.scheme.teacherName || defaultTeacher,
+          teacherName: subjectTeacherName || res.scheme.teacherName || '',
           schoolName: res.scheme.schoolName || defaultSchool,
         });
         setSchemeSavedId(null);
@@ -282,8 +356,9 @@ export function WafulaTeacherGenerators() {
     }
     setGeneratingLp(true);
     try {
+      const effectiveLpTeacher = lpTeacher.trim() || resolvedLpTeacher.name || (isAdminLike ? '' : defaultTeacher);
       const res = await wafulaApi.generateLessonPlan({
-        teacherName: lpTeacher || defaultTeacher,
+        teacherName: effectiveLpTeacher,
         schoolName: lpSchool || defaultSchool,
         gradeLevel: lpGrade,
         learningArea: lpArea,
@@ -297,7 +372,13 @@ export function WafulaTeacherGenerators() {
         previousKnowledge: lpPrevKnowledge,
       });
       if (res.ok && res.lessonPlan) {
-        setLpDraft(res.lessonPlan);
+        setLpDraft({
+          ...res.lessonPlan,
+          identification: {
+            ...res.lessonPlan.identification,
+            teacherName: effectiveLpTeacher || res.lessonPlan.identification.teacherName || '',
+          },
+        });
         setLpSavedId(null);
         setLpTitle(`${lpGrade} ${lpArea} — ${res.lessonPlan.identification.subStrand || 'Lesson Plan'}`);
         toast('12-section lesson plan drafted. Review and edit before saving.', 'success');

@@ -1,4 +1,13 @@
 import { buildReportPdfBlob } from './pdfGenerator';
+import {
+  fallbackApplySellerWallet,
+  fallbackGetAdminSellerWalletOverview,
+  fallbackGetSellerWalletMe,
+  fallbackPublishTeacherPublicLibrary,
+  fallbackRequestSellerPayout,
+  fallbackReviewSellerApplication,
+  fallbackUpdateTaxConfig,
+} from './publicLibraryFallback';
 import { SUPABASE_ANON_KEY, supabase } from './supabase';
 import { stripMarkdownForPlainText } from './wafulaFormat';
 import type { WafulaMascotState } from './wafulaMascot';
@@ -429,14 +438,48 @@ async function authHeaders(extra?: Record<string, string>): Promise<Record<strin
   return headers;
 }
 
+class ApiEndpointUnavailableError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiEndpointUnavailableError';
+    this.status = status;
+  }
+}
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = await authHeaders(init?.headers as Record<string, string> | undefined);
   const res = await fetch(url, { ...init, headers });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const data = (isJson ? await res.json().catch(() => ({})) : {}) as T & { error?: string };
+  if (res.status === 405 || (!isJson && (res.status === 404 || res.status >= 400))) {
+    throw new ApiEndpointUnavailableError(
+      res.status,
+      res.status === 405
+        ? 'This action could not reach the backend API route on this deployment (HTTP 405).'
+        : `Backend route unavailable (${res.status}).`
+    );
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
+}
+
+async function apiJsonWithFallback<T>(
+  url: string,
+  init: RequestInit | undefined,
+  fallback: () => Promise<T>
+): Promise<T> {
+  try {
+    return await apiJson<T>(url, init);
+  } catch (err) {
+    if (err instanceof ApiEndpointUnavailableError) {
+      return fallback();
+    }
+    throw err;
+  }
 }
 
 export const wafulaApi = {
@@ -634,33 +677,39 @@ export const wafulaApi = {
       method: 'DELETE',
     }),
 
-  // Teacher Seller Wallet & Direct Public Library Publishing
+  // Teacher Seller Wallet & Direct Public Library Publishing (falls back to Supabase on static hosts)
   getSellerWalletMe: () =>
-    apiJson<{
+    apiJsonWithFallback<{
       ok: boolean;
       wallet: SellerWalletRecord | null;
       taxPercent: number;
       resources: PublicLibraryItem[];
       sales: SellerSalesLedgerEntry[];
       payouts: SellerPayoutRequest[];
-    }>('/api/seller-wallet/me'),
+    }>('/api/seller-wallet/me', undefined, fallbackGetSellerWalletMe),
   applySellerWallet: (payload: { displayName: string; phone: string; bio?: string }) =>
-    apiJson<{ ok: boolean; wallet: SellerWalletRecord }>('/api/seller-wallet/apply', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    apiJsonWithFallback<{ ok: boolean; wallet: SellerWalletRecord }>(
+      '/api/seller-wallet/apply',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      () => fallbackApplySellerWallet(payload)
+    ),
   requestSellerPayout: (payload: { amountKes: number; phone: string }) =>
-    apiJson<{ ok: boolean; payout: SellerPayoutRequest; wallet: SellerWalletRecord }>(
+    apiJsonWithFallback<{ ok: boolean; payout: SellerPayoutRequest; wallet: SellerWalletRecord }>(
       '/api/seller-wallet/withdraw',
-      { method: 'POST', body: JSON.stringify(payload) }
+      { method: 'POST', body: JSON.stringify(payload) },
+      () => fallbackRequestSellerPayout(payload)
     ),
   publishTeacherPublicLibrary: (payload: Record<string, unknown>) =>
-    apiJson<{ ok: boolean; resource: PublicLibraryItem; taxPercent: number }>(
+    apiJsonWithFallback<{ ok: boolean; resource: PublicLibraryItem; taxPercent: number }>(
       '/api/public-library/teacher/publish',
-      { method: 'POST', body: JSON.stringify(payload) }
+      { method: 'POST', body: JSON.stringify(payload) },
+      () => fallbackPublishTeacherPublicLibrary(payload)
     ),
   getAdminSellerWalletOverview: () =>
-    apiJson<{
+    apiJsonWithFallback<{
       ok: boolean;
       taxConfig: PublicLibraryTaxConfig;
       totals: {
@@ -677,16 +726,18 @@ export const wafulaApi = {
       wallets: SellerWalletRecord[];
       salesLedger: SellerSalesLedgerEntry[];
       payoutRequests: SellerPayoutRequest[];
-    }>('/api/seller-wallet/admin/overview'),
+    }>('/api/seller-wallet/admin/overview', undefined, fallbackGetAdminSellerWalletOverview),
   reviewSellerApplication: (userId: string, status: 'approved' | 'rejected', note?: string) =>
-    apiJson<{ ok: boolean; wallet: SellerWalletRecord }>(
+    apiJsonWithFallback<{ ok: boolean; wallet: SellerWalletRecord }>(
       `/api/seller-wallet/admin/applications/${encodeURIComponent(userId)}/review`,
-      { method: 'POST', body: JSON.stringify({ status, note }) }
+      { method: 'POST', body: JSON.stringify({ status, note }) },
+      () => fallbackReviewSellerApplication(userId, status, note)
     ),
   updatePublicLibraryTaxConfig: (taxPercent: number) =>
-    apiJson<{ ok: boolean; taxConfig: PublicLibraryTaxConfig }>(
+    apiJsonWithFallback<{ ok: boolean; taxConfig: PublicLibraryTaxConfig }>(
       '/api/seller-wallet/admin/tax-config',
-      { method: 'PUT', body: JSON.stringify({ taxPercent }) }
+      { method: 'PUT', body: JSON.stringify({ taxPercent }) },
+      () => fallbackUpdateTaxConfig(taxPercent)
     ),
 
   // Admin Control Centre

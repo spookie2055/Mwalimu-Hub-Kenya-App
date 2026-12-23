@@ -352,28 +352,34 @@ export function TeachLibraryScreen() {
             : payload.kind === 'Video lesson'
             ? 'interactive_learning'
             : 'teacher_resources';
-        await wafulaApi.publishTeacherPublicLibrary({
-          sourceSchoolDocPath: targetPath,
-          sellerName: profile.name || profile.username || 'Mwalimu Hub Educator',
-          title: payload.title,
-          shortDescription: (payload.desc || payload.notes || payload.title).slice(0, 300),
-          fullDescription: payload.desc || payload.notes || '',
-          fullContentText: payload.notes || '',
-          previewText: (payload.notes || payload.desc || '').slice(0, 600),
-          category,
-          gradeLevel: payload.grade || 'All Grades',
-          learningArea: formatLabSubjectLabel(payload.subj || 'GEN'),
-          format: payload.file ? 'PDF' : payload.url ? 'Video' : 'Notes',
-          externalUrl: payload.url || '',
-          fileName: payload.fileName || (payload.file ? 'resource.pdf' : ''),
-          fileBase64: payload.file || undefined,
-          pricingMode: payload.publicPricingMode,
-          priceKes: payload.publicPriceKes,
-        });
-        publicPublishedNote =
-          payload.publicPricingMode === 'paid'
-            ? ` Published to Public Library (view-only, KSh ${payload.publicPriceKes}).`
-            : ' Published to Public Library (free view-only).';
+        try {
+          await wafulaApi.publishTeacherPublicLibrary({
+            sourceSchoolDocPath: targetPath,
+            sellerName: profile.name || profile.username || 'Mwalimu Hub Educator',
+            title: payload.title,
+            shortDescription: (payload.desc || payload.notes || payload.title).slice(0, 300),
+            fullDescription: payload.desc || payload.notes || '',
+            fullContentText: payload.notes || '',
+            previewText: (payload.notes || payload.desc || '').slice(0, 600),
+            category,
+            gradeLevel: payload.grade || 'All Grades',
+            learningArea: formatLabSubjectLabel(payload.subj || 'GEN'),
+            format: payload.file ? 'PDF' : payload.url ? 'Video' : 'Notes',
+            externalUrl: payload.url || '',
+            fileName: payload.fileName || (payload.file ? 'resource.pdf' : ''),
+            fileBase64: payload.file || undefined,
+            pricingMode: payload.publicPricingMode,
+            priceKes: payload.publicPriceKes,
+          });
+          publicPublishedNote =
+            payload.publicPricingMode === 'paid'
+              ? ` Published to Public Library (view-only, KSh ${payload.publicPriceKes}).`
+              : ' Published to Public Library (free view-only).';
+        } catch (pubErr) {
+          const pubMsg =
+            pubErr instanceof Error ? pubErr.message : 'Public Library sync unavailable right now.';
+          showError(`Saved to Teachers Lab, but Public Library publish failed: ${pubMsg}`);
+        }
       }
 
       showSuccess(

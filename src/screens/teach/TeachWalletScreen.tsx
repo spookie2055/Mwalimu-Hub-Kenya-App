@@ -252,6 +252,33 @@ export function TeachWalletScreen() {
 
       setErrorInfo(null);
       setStatusData(res.statusData);
+
+      // Automatically reconcile pending M-Pesa top-ups once per load in case Daraja confirmed
+      // after the sheet closed or callback was delayed.
+      const pendingToCheck = (res.statusData.transactions ?? [])
+        .filter((tx) => tx.status === 'pending' && tx.kind === 'topup' && tx.id)
+        .slice(0, 3);
+      if (pendingToCheck.length > 0) {
+        void Promise.all(
+          pendingToCheck.map((tx) =>
+            fetchWalletStatusWithResult({
+              txn: tx.id,
+              ...(chosenSchool ? { school: chosenSchool } : {}),
+              ...(adminTargetTeacher
+                ? { account: 'teacher' as const, targetUserId: adminTargetTeacher.id }
+                : isPlatformAdmin
+                  ? { account: 'school' as const }
+                  : {}),
+              isPlatformAdmin,
+            }).catch(() => null)
+          )
+        ).then((results) => {
+          const latestOk = results.reverse().find((r) => r && r.ok);
+          if (latestOk && latestOk.ok) {
+            setStatusData(latestOk.statusData);
+          }
+        });
+      }
     },
     [isStudent, platformSchoolArg, isPlatformAdmin, adminTargetTeacher]
   );

@@ -85,6 +85,7 @@ export interface LearnerFormValues {
   name: string;
   adm: string;
   grade: string;
+  originalGrade?: string;
   assessmentNo: string;
   upi: string;
   dob: string;
@@ -108,11 +109,13 @@ export function buildLearnerFormValues(
   defaultGrade: string
 ): LearnerFormValues {
   const b = doc?.body ?? {};
+  const rawGrade = b.grade !== undefined && b.grade !== null ? String(b.grade).trim() : '';
   return {
     path: doc?.path ?? null,
     name: String(b.name ?? ''),
     adm: String(b.adm ?? ''),
-    grade: formatGradeLabel(b.grade ?? defaultGrade) || defaultGrade,
+    grade: formatGradeLabel(rawGrade || defaultGrade) || defaultGrade,
+    originalGrade: doc ? rawGrade : undefined,
     assessmentNo: String(b.assessmentNo ?? b.assessment_no ?? b.assess ?? ''),
     upi: String(b.upi ?? b.nemis ?? ''),
     dob: String(b.dob ?? ''),
@@ -239,10 +242,19 @@ export function LearnerFormModal({
             : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
         }`;
 
+      // Preserve exact stored grade representation when a class teacher edits an existing learner
+      // so strict DB equality checks comparing doc.body.grade vs profile.cgrade never raise PT403.
+      const gradeToSave =
+        lockGrade && form.path && form.originalGrade
+          ? form.originalGrade
+          : lockGrade && !form.path && profile?.cgrade
+          ? String(profile.cgrade).trim() || trimmedGrade
+          : trimmedGrade;
+
       const payload: Record<string, unknown> = {
         name: trimmedName,
         adm: trimmedAdm,
-        grade: trimmedGrade,
+        grade: gradeToSave,
         assessmentNo: form.assessmentNo.trim(),
         upi: form.upi.trim(),
         dob: form.dob.trim(),

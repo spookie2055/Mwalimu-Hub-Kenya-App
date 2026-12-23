@@ -1,6 +1,10 @@
 export function isForbiddenError(err: unknown): boolean {
+  if (err && typeof err === 'object') {
+    const code = String((err as { code?: unknown }).code ?? '').trim().toUpperCase();
+    if (code === 'PT403' || code === '42501') return true;
+  }
   const msg = extractRawMessage(err);
-  return msg.trim().toLowerCase().startsWith('forbidden:');
+  return msg.trim().toLowerCase().startsWith('forbidden:') || msg.toUpperCase().includes('PT403');
 }
 
 export function isNetworkError(err: unknown): boolean {
@@ -94,12 +98,15 @@ export function formatServerError(err: unknown): string {
     return `Your session has expired. Please sign in again.${codeSuffix}`;
   }
 
-  if (lower.startsWith('forbidden:')) {
-    const detail = raw.slice('forbidden:'.length).trim();
+  if (lower.startsWith('forbidden:') || (code && (code.toUpperCase() === 'PT403' || code === '42501'))) {
+    const detail = lower.startsWith('forbidden:') ? raw.slice('forbidden:'.length).trim() : raw;
     if (!detail) {
       return `You do not have permission to do this.${codeSuffix}`;
     }
     const detailLower = detail.toLowerCase();
+    if (detailLower.includes('learner') || detailLower.includes('student') || detailLower.includes('class') || detailLower.includes('grade')) {
+      return `Permission denied while updating this learner record. Ask the Head Teacher to confirm you are assigned as this class's teacher and that class-teacher edits are enabled for this grade.${codeSuffix}`;
+    }
     if (detailLower.includes('read') || detailLower.includes('view')) {
       return `You are not allowed to view this record.${codeSuffix}`;
     }
@@ -109,8 +116,11 @@ export function formatServerError(err: unknown): string {
     if (detailLower.includes('admin') || detailLower.includes('head')) {
       return `Only a school administrator can perform this action.${codeSuffix}`;
     }
-    if (detailLower.includes('grade') || detailLower.includes('class') || detailLower.includes('subject')) {
-      return `Access restricted: you are not assigned to this ${detailLower.includes('grade') ? 'grade' : 'subject'}.${codeSuffix}`;
+    if (detailLower.includes('subject')) {
+      return `Access restricted: you are not assigned to this subject.${codeSuffix}`;
+    }
+    if (code && code.toUpperCase() === 'PT403') {
+      return `Permission denied (PT403). Confirm your role allows editing this record in this class.${codeSuffix}`;
     }
     return `You do not have permission: ${detail}.${codeSuffix}`;
   }

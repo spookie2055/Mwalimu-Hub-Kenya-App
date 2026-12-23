@@ -615,6 +615,16 @@ export function TeachEmailAdminScreen() {
                       </p>
                     </div>
 
+                    {!statusData?.connection?.ok && statusData?.config_missing && (
+                      <div className="rounded-[12px] border border-amber-200 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/35 p-2.5 text-[11px] text-amber-950 dark:text-amber-100 leading-relaxed space-y-1">
+                        <p className="font-extrabold">Outbound email setup (Supabase Edge Function Secrets):</p>
+                        <p>
+                          Add your Spacemail SMTP username, mailbox password, host (<span className="font-mono font-bold">mail.spacemail.com</span>), and port (<span className="font-mono font-bold">465</span>) in{' '}
+                          <span className="font-bold">Supabase Dashboard → Edge Functions → Secrets</span>, then tap Verify below.
+                        </p>
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       disabled={verifying}

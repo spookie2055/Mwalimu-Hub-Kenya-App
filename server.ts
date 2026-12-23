@@ -2503,6 +2503,37 @@ async function startServer() {
       const resultDesc = typeof qData.ResultDesc === 'string' ? qData.ResultDesc : '';
       if (resultCode === '0') {
         const amountKes = Number(match.body?.amountKes ?? 0);
+        const isFirst = recordCallbackIfNew({
+          gateway: 'mpesa_daraja',
+          externalReference: checkoutRequestId,
+          eventType: 'stk_success',
+          amountKes: Number.isFinite(amountKes) ? amountKes : 0,
+          gatewayFeeKes: 0,
+        });
+        if (!isFirst) {
+          if (String(match.body?.status ?? '').toLowerCase() !== 'completed') {
+            await upsertSchoolDoc(
+              s.schoolId,
+              match.path,
+              'sms_tx',
+              {
+                status: 'completed',
+                completedAt: Date.now(),
+                resultDesc: resultDesc || 'Confirmed',
+              },
+              s.token,
+              s.anonKey
+            );
+          }
+          const balanceKes = await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+          res.json({
+            status: 'completed',
+            balanceKes,
+            message: 'M-Pesa payment already credited to wallet.',
+          });
+          return;
+        }
+
         await upsertSchoolDoc(
           s.schoolId,
           match.path,
@@ -2515,7 +2546,20 @@ async function startServer() {
           s.token,
           s.anonKey
         );
-        const balanceKes = await adjustWalletBalanceKes(s.schoolId, amountKes, s.token, s.anonKey);
+        const balanceKes =
+          Number.isFinite(amountKes) && amountKes > 0
+            ? await adjustWalletBalanceKes(s.schoolId, amountKes, s.token, s.anonKey)
+            : await getWalletBalanceKes(s.schoolId, s.token, s.anonKey);
+        if (Number.isFinite(amountKes) && amountKes > 0) {
+          recordWalletDepositLiability({
+            txId: String(match.body?.id ?? checkoutRequestId),
+            accountType: match.body?.walletType === 'teacher' ? 'teacher' : 'school',
+            schoolId: s.schoolId,
+            userId: typeof match.body?.byId === 'string' ? match.body.byId : null,
+            amountKes,
+            channel: 'M-Pesa Daraja',
+          });
+        }
         res.json({
           status: 'completed',
           balanceKes,
@@ -2617,12 +2661,30 @@ async function startServer() {
         const amountKes = Number(match.body?.amountKes ?? 0);
         const isFirst = recordCallbackIfNew({
           gateway: 'mpesa_daraja',
-          externalReference: mpesaReceipt || checkoutRequestId,
+          externalReference: checkoutRequestId,
           eventType: 'stk_success',
           amountKes: Number.isFinite(amountKes) ? amountKes : 0,
           gatewayFeeKes: 0,
         });
-        if (!isFirst) return;
+        if (!isFirst) {
+          if (currentStatus !== 'completed') {
+            await upsertSchoolDoc(
+              match.school,
+              match.path,
+              'sms_tx',
+              {
+                status: 'completed',
+                completedAt: Date.now(),
+                resultDesc: resultDesc || 'Confirmed',
+                ...(mpesaReceipt ? { mpesaReceipt } : {}),
+              },
+              serviceKey,
+              SUPABASE_ANON_KEY,
+              true
+            );
+          }
+          return;
+        }
 
         await upsertSchoolDoc(
           match.school,

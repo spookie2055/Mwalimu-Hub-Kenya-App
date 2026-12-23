@@ -852,7 +852,7 @@ export function TeachLearnersScreen() {
               setFormGeneratedAdm(undefined);
             }}
             onSaved={async () => {
-              if (!formValues.path) {
+              if (!formValues.path && headTeacher) {
                 await saveDoc('school/settings', {
                   admissionOpts: {
                     ...admOpts,
@@ -1363,7 +1363,7 @@ export function TeachLearnersScreen() {
               setFormGeneratedAdm(undefined);
             }}
             onSaved={async () => {
-              if (!formValues.path) {
+              if (!formValues.path && headTeacher) {
                 await saveDoc('school/settings', {
                   admissionOpts: {
                     ...admOpts,

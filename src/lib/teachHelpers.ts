@@ -45,7 +45,26 @@ export function sortGrades(grades: ReadonlyArray<unknown>): string[] {
 export function isHeadTeacher(profile: UserProfile | null): boolean {
   if (!profile) return false;
   const role = String(profile.role ?? '').trim().toLowerCase();
-  return role === 'admin' || role === 'head';
+  return (
+    role === 'admin' ||
+    role === 'head' ||
+    role === 'headteacher' ||
+    role === 'head_teacher' ||
+    role === 'school_admin' ||
+    role === 'super_admin'
+  );
+}
+
+/**
+ * School calendar editing is strictly limited to the Head Teacher of the school and Admins.
+ * Regular teachers and learners have read-only access.
+ */
+export function canEditSchoolCalendar(
+  profile: UserProfile | null,
+  isPlatformAdmin = false
+): boolean {
+  if (isPlatformAdmin) return true;
+  return isHeadTeacher(profile);
 }
 
 export function hasAssignedDos(

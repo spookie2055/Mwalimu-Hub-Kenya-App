@@ -511,14 +511,46 @@ export function LabAddResourceModal({
         }),
       });
 
-      const data = (await res.json().catch(() => ({}))) as {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      let data = (contentType.includes('application/json')
+        ? await res.json().catch(() => ({}))
+        : {}) as {
         title?: string;
         desc?: string;
         notes?: string;
         error?: string;
       };
 
-      if (!res.ok) {
+      if (res.status === 405 || (!contentType.includes('application/json') && res.status >= 400)) {
+        const gradeText = formatGradeLabel(grade) || grade;
+        const subjectText = getSubjectDisplayName(subj);
+        const prompt =
+          genMode === 'learner'
+            ? `Write clear Kenyan CBC learner study notes for ${gradeText} ${subjectText}, strand "${genStrand.trim()}"${genBook.trim() ? `, reference book "${genBook.trim()}"` : ''}. ${genDetails.trim() ? `Details: ${genDetails.trim()}.` : ''} Use clean plain headings (no markdown asterisks): 1. Simple explanation, 2. Key idea, 3. Example, 4. Two tasks to try, 5. Homework, 6. KJSEA revision points, 7. References. Never invent page or chapter numbers.`
+            : `Write concise Kenyan CBC teaching notes for a teacher teaching ${gradeText} ${subjectText}, strand "${genStrand.trim()}"${genBook.trim() ? `, reference book "${genBook.trim()}"` : ''}. ${genDetails.trim() ? `Details: ${genDetails.trim()}.` : ''} Use clean plain headings (no markdown asterisks): 1. Lesson focus, 2. Key points & common misconceptions, 3. Board example & delivery tip, 4. Quick check questions, 5. References. Never invent page or chapter numbers.`;
+
+        const { data: edgeData, error: edgeErr } = await supabase.functions.invoke('wafula-gemini', {
+          body: {
+            question: prompt,
+            systemInstruction:
+              'You are a Kenyan CBC curriculum specialist. Write accurate, classroom-ready notes in clean plain text without markdown asterisks.',
+          },
+        });
+        const reply =
+          edgeData && typeof (edgeData as { reply?: unknown }).reply === 'string'
+            ? String((edgeData as { reply: string }).reply).trim()
+            : '';
+        if (edgeErr || !reply) {
+          throw new Error(
+            'Note generation could not reach the backend API (HTTP 405). You can write or paste notes manually below, or deploy the wafula-gemini Edge Function.'
+          );
+        }
+        data = {
+          title: `${gradeText} ${subjectText} — ${genStrand.trim()} (${genMode === 'learner' ? 'Learner Notes' : 'Teaching Notes'})`,
+          desc: `${genMode === 'learner' ? 'Learner study notes' : 'Concise teaching notes'} for ${gradeText} ${subjectText}.`,
+          notes: reply.replace(/\*\*/g, ''),
+        };
+      } else if (!res.ok) {
         throw new Error(data.error || `Generation failed (${res.status}).`);
       }
 

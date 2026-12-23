@@ -71,9 +71,8 @@ const A4_LANDSCAPE_W = 841.89;
 const A4_LANDSCAPE_H = 595.28;
 const MARGIN_X = 28;
 const CONTENT_W = A4_LANDSCAPE_W - MARGIN_X * 2;
-const FOOTER_RULE_Y = 33;
-const FOOTER_TOP_TEXT_Y = 22.5;
-const FOOTER_BOT_TEXT_Y = 13.5;
+const FOOTER_RULE_Y = 30;
+const FOOTER_TEXT_Y = 17.5;
 const TABLE_MIN_Y = 44;
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -523,14 +522,14 @@ export function buildSchemeTemplatePdfBytes(
   const pages: SchemePdfCanvas[] = [];
 
   // ---------------------------------------------------------------------------
-  // PAGE 1 — OFFICIAL DOUBLE-FRAMED COVER PAGE (NO WATERMARK)
+  // PAGE 1 — OFFICIAL SINGLE-FRAME COVER PAGE (interconnects with footer rule)
   // ---------------------------------------------------------------------------
   const cover = new SchemePdfCanvas();
-  const outerBottom = 42;
+  const outerBottom = FOOTER_RULE_Y;
   const outerTop = A4_LANDSCAPE_H - 26;
   const outerH = outerTop - outerBottom;
-  cover.strokeRectGray(MARGIN_X, outerBottom, CONTENT_W, outerH, 0, 1.0);
-  cover.strokeRectGray(MARGIN_X + 2.6, outerBottom + 2.6, CONTENT_W - 5.2, outerH - 5.2, 0, 0.7);
+  // Single clean hairline frame whose bottom sits directly on FOOTER_RULE_Y
+  cover.strokeRectGray(MARGIN_X, outerBottom, CONTENT_W, outerH, 0, 0.75);
 
   cover.drawText('SCHEME OF WORK', MARGIN_X, outerTop - 42, {
     font: 'F2',
@@ -857,30 +856,51 @@ export function buildSchemeTemplatePdfBytes(
   }
 
   // ---------------------------------------------------------------------------
-  // UNIVERSAL FOOTER ON EVERY PAGE (PAGES 1 TO N)
+  // UNIVERSAL FOOTER ON EVERY PAGE (PAGES 1 TO N) — aligned non-overlapping row
   // ---------------------------------------------------------------------------
-  const leftFooter = getSchemeFooterTitle(doc);
+  const leftFooter = sanitizeSingleLine(getSchemeFooterTitle(doc));
+  const leftBoxW = CONTENT_W * 0.36;
+  const centerBoxX = MARGIN_X + CONTENT_W * 0.36;
+  const centerBoxW = CONTENT_W * 0.34;
+  const rightBoxX = MARGIN_X + CONTENT_W * 0.72;
+  const rightBoxW = CONTENT_W * 0.28;
+
+  const fitSingleLine = (text: string, maxW: number, size: number, bold = false): string => {
+    if (timesWidth(text, size, bold) <= maxW) return text;
+    let out = text;
+    while (out.length > 4 && timesWidth(`${out}...`, size, bold) > maxW) {
+      out = out.slice(0, -1);
+    }
+    return `${out.trimEnd()}...`;
+  };
+
   pages.forEach((canvas, idx) => {
-    canvas.lineGray(MARGIN_X, FOOTER_RULE_Y, MARGIN_X + CONTENT_W, FOOTER_RULE_Y, 0, 0.6);
-    canvas.drawText(PRODUCT_ATTRIBUTION, MARGIN_X, FOOTER_TOP_TEXT_Y, {
-      font: 'F2',
-      size: 7.8,
-      gray: 0,
-      align: 'center',
-      boxWidth: CONTENT_W,
-    });
-    canvas.drawText(leftFooter, MARGIN_X, FOOTER_BOT_TEXT_Y, {
+    canvas.lineGray(MARGIN_X, FOOTER_RULE_Y, MARGIN_X + CONTENT_W, FOOTER_RULE_Y, 0, 0.75);
+    canvas.drawText(fitSingleLine(leftFooter, leftBoxW - 6, 7.6, false), MARGIN_X, FOOTER_TEXT_Y, {
       font: 'F3',
-      size: 7.8,
+      size: 7.6,
       gray: 0.15,
       align: 'left',
+      boxWidth: leftBoxW,
     });
-    canvas.drawText(`Page ${idx + 1} of ${pages.length}`, MARGIN_X, FOOTER_BOT_TEXT_Y, {
+    canvas.drawText(
+      fitSingleLine(PRODUCT_ATTRIBUTION, centerBoxW - 4, 7.6, true),
+      centerBoxX,
+      FOOTER_TEXT_Y,
+      {
+        font: 'F2',
+        size: 7.6,
+        gray: 0,
+        align: 'center',
+        boxWidth: centerBoxW,
+      }
+    );
+    canvas.drawText(`Page ${idx + 1} of ${pages.length}`, rightBoxX, FOOTER_TEXT_Y, {
       font: 'F3',
-      size: 7.8,
+      size: 7.6,
       gray: 0.15,
       align: 'right',
-      boxWidth: CONTENT_W,
+      boxWidth: rightBoxW,
     });
   });
 

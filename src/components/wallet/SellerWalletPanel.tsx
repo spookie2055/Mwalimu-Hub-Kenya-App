@@ -75,8 +75,11 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
   const [allSales, setAllSales] = useState<SellerSalesLedgerEntry[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const me = await wafulaApi.getSellerWalletMe();
       setWallet(me.wallet);
@@ -84,8 +87,8 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
       setMyResources(me.resources ?? []);
       setMySales(me.sales ?? []);
       setMyPayouts(me.payouts ?? []);
-      if (me.wallet?.displayName && !displayName) {
-        setDisplayName(me.wallet.displayName);
+      if (me.wallet?.displayName) {
+        setDisplayName((prev) => prev || me.wallet!.displayName);
       }
 
       if (adminMode) {
@@ -97,11 +100,13 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
         setAllSales(adm.salesLedger ?? []);
       }
     } catch (err) {
-      showError(err);
+      const msg = err instanceof Error ? err.message : 'Could not load Seller Wallet right now.';
+      setLoadError(msg);
+      showError(msg);
     } finally {
       setLoading(false);
     }
-  }, [adminMode, displayName, showError]);
+  }, [adminMode, showError]);
 
   useEffect(() => {
     void loadData();
@@ -245,6 +250,22 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
           Refresh
         </button>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="underline font-extrabold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* TEACHER PERSONAL SELLER WALLET */}
       {!wallet || wallet.status === 'rejected' ? (
