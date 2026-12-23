@@ -63,7 +63,7 @@ export function Skeleton({
         {Array.from({ length: count }).map((_, i) => (
           <div
             key={i}
-            className="glass !rounded-[24px] p-5 space-y-3 mh-pop-in"
+            className="glass !rounded-[24px] p-5 space-y-3"
             style={{ animationDelay: `${i * 70}ms` }}
           >
             <div className="skeleton h-4 w-1/3" />

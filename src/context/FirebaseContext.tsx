@@ -115,17 +115,17 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
-  // Startup connection check + live online/offline updates (required by Firestore SDK guidance)
+  // Startup connection check + live online/offline updates
   useEffect(() => {
     let active = true;
-    void testConnection().then((state) => {
+    void testConnection(false, false).then((state) => {
       if (active) setConnectionState(state);
     });
     const handleOffline = () => {
       if (active) setConnectionState('offline');
     };
     const handleOnline = () => {
-      void testConnection(true).then((state) => {
+      void testConnection(true, Boolean(auth.currentUser)).then((state) => {
         if (active) setConnectionState(state);
       });
     };
@@ -143,7 +143,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        void testConnection(true, true).then((state) => {
+          setConnectionState(state);
+        });
+      } else {
         setNotes([]);
         setNotesLoading(false);
       }

@@ -219,9 +219,9 @@ export function LearnOverviewScreen() {
           }
         />
 
-        <div className="mt-5 px-3 sm:px-5 max-w-6xl mx-auto space-y-5">
+        <div className="mt-4 px-3 sm:px-4 lg:px-6 max-w-[1520px] mx-auto space-y-5">
           {/* Friendly illustrated Continue Learning + GoalRing companion row */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 mh-pop-in">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4">
             <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
               <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
                 <img
@@ -483,7 +483,7 @@ export function LearnOverviewScreen() {
           <LiveOverviewFunWidget />
 
           {/* Direct Wafula Career Guidance illustrated highlight card */}
-          <Link to="/learn/career" className="block min-w-0 mh-pop-in" style={{ animationDelay: '90ms' }}>
+          <Link to="/learn/career" className="block min-w-0">
             <div className="rounded-[26px] bg-gradient-to-r from-[#e0f0ff] via-[#eef6ff] to-[#f4f2ff] border border-white shadow-[0_12px_28px_-14px_rgba(30,64,145,0.16)] p-4 flex items-center justify-between gap-3 mh-card-lift">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="h-16 w-16 rounded-[20px] overflow-hidden shrink-0 bg-[#e4f2ff] border-2 border-white shadow-[0_8px_18px_-8px_rgba(30,64,145,0.22)] mh-float-slow">

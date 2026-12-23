@@ -136,6 +136,169 @@ export interface PortalExamMeta {
   examTitle: string;
   term: string;
   dateLabel: string;
+  publishedDateLabel?: string;
+  grades?: string[];
+}
+
+export function extractFirstName(fullName: string): string {
+  const cleaned = String(fullName ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned.split(' ')[0].toLowerCase();
+}
+
+export function firstNameMatches(entered: string, fullName: string): boolean {
+  const normEntered = String(entered ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const normFull = String(fullName ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!normEntered || !normFull) return false;
+  if (normEntered.length < 2) return false;
+  const firstToken = normFull.split(' ')[0];
+  if (normEntered === firstToken) return true;
+  if (normEntered.includes(' ') && (normFull === normEntered || normFull.startsWith(`${normEntered} `))) {
+    return true;
+  }
+  return false;
+}
+
+interface PromotionChangeLike {
+  path?: string;
+  id?: string;
+  name?: string;
+  prevGrade?: string;
+  nextGrade?: string;
+}
+
+interface PromotionRecordLike {
+  at?: string;
+  examId?: string | null;
+  changes?: PromotionChangeLike[];
+}
+
+function parseEpochMs(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) return num;
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Resolves the grade a learner actually sat an exam in, so promoting learners
+ * for the next academic year never relabels previous exam results with the new grade.
+ */
+export function resolveLearnerExamGrade(
+  learnerDoc: DocRecord<Record<string, unknown>>,
+  examDoc: DocRecord<Record<string, unknown>>,
+  settingsBody: Record<string, unknown>,
+  examMarksMap?: Map<string, DocRecord<Record<string, unknown>>>
+): string {
+  const b = learnerDoc.body ?? {};
+  const learnerId = String(b.id ?? getDocIdFromPath(learnerDoc.path));
+  const examId = String(examDoc.body?.id ?? getDocIdFromPath(examDoc.path));
+  const currentGrade = String(b.grade ?? '').trim();
+
+  // 1. Explicit grade snapshot saved on the mark document for this exam
+  const markDoc = examMarksMap?.get(learnerId);
+  const markGrade = markDoc?.body?.examGrade ?? markDoc?.body?.grade;
+  if (typeof markGrade === 'string' && markGrade.trim()) {
+    return formatGradeLabel(markGrade.trim());
+  }
+
+  const examTs =
+    parseEpochMs(examDoc.body?.publishedAt) ??
+    parseEpochMs(examDoc.body?.closed_at) ??
+    parseEpochMs(examDoc.body?.created) ??
+    parseEpochMs(examDoc.updated_at);
+
+  // 2. Promotion records (lastPromotion + optional promotionHistory) in school/settings
+  const promoRecords: PromotionRecordLike[] = [];
+  if (Array.isArray(settingsBody.promotionHistory)) {
+    for (const item of settingsBody.promotionHistory) {
+      if (item && typeof item === 'object') promoRecords.push(item as PromotionRecordLike);
+    }
+  }
+  if (settingsBody.lastPromotion && typeof settingsBody.lastPromotion === 'object') {
+    const lastPromo = settingsBody.lastPromotion as PromotionRecordLike;
+    const alreadyAdded = promoRecords.some((p) => p.at && lastPromo.at && p.at === lastPromo.at);
+    if (!alreadyAdded) promoRecords.push(lastPromo);
+  }
+
+  // Sort oldest -> newest so the earliest promotion after this exam gives the exam-time grade
+  promoRecords.sort((a, c) => (parseEpochMs(a.at) ?? 0) - (parseEpochMs(c.at) ?? 0));
+
+  for (const promo of promoRecords) {
+    const changes = Array.isArray(promo.changes) ? promo.changes : [];
+    const hit = changes.find(
+      (ch) =>
+        (ch.id && learnerId && String(ch.id) === learnerId) ||
+        (ch.path && ch.path === learnerDoc.path)
+    );
+    if (!hit || !hit.prevGrade) continue;
+
+    const promoTs = parseEpochMs(promo.at);
+    const matchesExamId = Boolean(promo.examId && examId && String(promo.examId) === examId);
+    const occurredAfterExam =
+      examTs !== null && promoTs !== null ? promoTs >= examTs - 60_000 : false;
+    // If promotion has no timestamp or exam has no timestamp, trust it when it matches examId
+    // or when the learner's current grade matches nextGrade (indicating the promotion applies).
+    const looksLikeActivePromotion =
+      matchesExamId ||
+      occurredAfterExam ||
+      (examTs === null &&
+        Boolean(hit.nextGrade) &&
+        normalizeGradeKey(currentGrade) === normalizeGradeKey(String(hit.nextGrade)));
+
+    if (looksLikeActivePromotion) {
+      return formatGradeLabel(String(hit.prevGrade));
+    }
+  }
+
+  // 3. Learner-level gradeHistory entries written during promotion
+  if (Array.isArray(b.gradeHistory)) {
+    const entries = [...(b.gradeHistory as Array<Record<string, unknown>>)].sort(
+      (a, c) => (parseEpochMs(a.at) ?? 0) - (parseEpochMs(c.at) ?? 0)
+    );
+    for (const entry of entries) {
+      const fromGrade = typeof entry?.from === 'string' ? entry.from.trim() : '';
+      if (!fromGrade) continue;
+      const entryExamId = typeof entry?.examId === 'string' ? entry.examId.trim() : '';
+      const entryTs = parseEpochMs(entry?.at);
+      if (
+        (entryExamId && examId && entryExamId === examId) ||
+        (examTs !== null && entryTs !== null && entryTs >= examTs - 60_000)
+      ) {
+        return formatGradeLabel(fromGrade);
+      }
+    }
+  }
+
+  // 4. Direct promotedFrom fallback (Senior School graduation or post-exam promotion)
+  const promotedFrom = typeof b.promotedFrom === 'string' ? b.promotedFrom.trim() : '';
+  if (promotedFrom) {
+    const promotedAtTs = parseEpochMs(b.promotedAt);
+    const isSeniorGrad =
+      normalizeGradeKey(currentGrade) === 'senior school' ||
+      b.seniorSchool === true ||
+      b.graduated === true;
+    if (
+      isSeniorGrad ||
+      (examTs !== null && promotedAtTs !== null && promotedAtTs >= examTs - 60_000)
+    ) {
+      return formatGradeLabel(promotedFrom);
+    }
+  }
+
+  return formatGradeLabel(currentGrade);
 }
 
 export interface PortalSyncResult {
@@ -236,16 +399,29 @@ export async function syncExamToParentPortal({
   const examGradesRaw = Array.isArray(examDoc.body?.grades)
     ? (examDoc.body?.grades as unknown[]).map(String).filter(Boolean)
     : [];
+  // Build learners grouped by the grade they ACTUALLY sat the exam in (not post-promotion grade)
+  const learnerEntriesWithExamGrade = learnerDocs
+    .filter((l) => {
+      const lid = String(l.body?.id ?? getDocIdFromPath(l.path));
+      // Include active learners, plus archived/graduated learners who have marks in this exam
+      return !isLearnerArchived(l.body) || (lid !== '' && marksMap.has(lid));
+    })
+    .map((l) => {
+      const b = l.body ?? {};
+      const lid = String(b.id ?? getDocIdFromPath(l.path));
+      const examGrade = resolveLearnerExamGrade(l, examDoc, settingsBody, marksMap);
+      return { doc: l, lid, examGrade };
+    })
+    .filter((item) => Boolean(item.examGrade));
+
   const gradeMap = new Map<string, string>();
   for (const g of examGradesRaw) {
     const norm = normalizeGradeKey(g);
     if (norm && !gradeMap.has(norm)) gradeMap.set(norm, formatGradeLabel(g));
   }
-  for (const l of learnerDocs) {
-    if (!isLearnerArchived(l.body) && l.body?.grade) {
-      const norm = normalizeGradeKey(String(l.body.grade));
-      if (norm && !gradeMap.has(norm)) gradeMap.set(norm, formatGradeLabel(String(l.body.grade)));
-    }
+  for (const item of learnerEntriesWithExamGrade) {
+    const norm = normalizeGradeKey(item.examGrade);
+    if (norm && !gradeMap.has(norm)) gradeMap.set(norm, item.examGrade);
   }
   const allGrades = sortGrades(Array.from(gradeMap.values()));
 
@@ -261,10 +437,31 @@ export async function syncExamToParentPortal({
   }
 
   const portalLearnersRaw: Array<Record<string, unknown>> = [];
+  const participatingGrades: string[] = [];
 
   for (const gradeLabel of allGrades) {
-    const gLearners = extractGradeLearners(learnerDocs, gradeLabel);
+    const targetNorm = normalizeGradeKey(gradeLabel);
+    const matchingDocs = learnerEntriesWithExamGrade.filter(
+      (item) => normalizeGradeKey(item.examGrade) === targetNorm
+    );
+    const gLearners = matchingDocs
+      .map(({ doc, lid }) => {
+        const b = doc.body ?? {};
+        return {
+          id: lid,
+          name: String(b.name ?? 'Unnamed'),
+          adm: b.adm ? String(b.adm) : '—',
+          grade: gradeLabel,
+        };
+      })
+      .sort((a, c) => a.name.localeCompare(c.name));
     if (gLearners.length === 0) continue;
+
+    // Exclude grades with zero marks entries in this exam
+    const hasAnyMarks = gLearners.some((gl) => marksMap.has(gl.id));
+    if (examGradesRaw.length === 0 && !hasAnyMarks) continue;
+
+    participatingGrades.push(gradeLabel);
     const subjects = resolveGradeSubjects(gradeLabel, gLearners, marksMap, selectedExamSubjects);
     const merit = buildMeritList(gLearners, subjects, marksMap);
 
@@ -291,7 +488,7 @@ export async function syncExamToParentPortal({
         assessmentNo,
         upi,
         photoUrl,
-        grade: formatGradeLabel(row.learner.grade),
+        grade: formatGradeLabel(gradeLabel),
         position: row.position,
         cohortSize: merit.length,
         totalPoints: row.totalPoints,
@@ -300,6 +497,44 @@ export async function syncExamToParentPortal({
         meanLevel: row.meanLevel,
         scores: scoreCells,
       });
+    }
+  }
+
+  // Fallback if an exam had marks/active learners before filtering
+  if (portalLearnersRaw.length === 0) {
+    for (const gradeLabel of allGrades) {
+      const gLearners = extractGradeLearners(learnerDocs, gradeLabel);
+      if (gLearners.length === 0) continue;
+      const subjects = resolveGradeSubjects(gradeLabel, gLearners, marksMap, selectedExamSubjects);
+      const merit = buildMeritList(gLearners, subjects, marksMap);
+      for (const row of merit) {
+        const meta = metaById.get(row.learner.id);
+        portalLearnersRaw.push({
+          name: row.learner.name,
+          adm: row.learner.adm,
+          assessmentNo: meta?.assessmentNo || '',
+          upi: meta?.upi || '',
+          photoUrl: meta?.photoUrl ?? null,
+          grade: formatGradeLabel(row.learner.grade),
+          position: row.position,
+          cohortSize: merit.length,
+          totalPoints: row.totalPoints,
+          maxPoints: subjects.length * CBC_POINTS_PER_SUBJECT,
+          meanMark: row.meanMark,
+          meanLevel: row.meanLevel,
+          scores: subjects.map((subj) => {
+            const cell = row.scores[subj];
+            return {
+              code: subj,
+              mark: cell?.mark ?? null,
+              absent: Boolean(cell?.absent),
+              level: cell?.level ?? null,
+              points: cell?.points ?? null,
+              category: cell?.category ?? null,
+            };
+          }),
+        });
+      }
     }
   }
 
@@ -528,7 +763,7 @@ export async function fetchParentPortalMeta(params: {
 }
 
 /**
- * Looks up ONE learner's released result by Admission Number.
+ * Looks up ONE learner's released result by Admission Number AND First Name.
  * Tries /api/portal/lookup first, then falls back cleanly to the Supabase RPC
  * so links opened on static Cloudflare hosting work in any external browser.
  */
@@ -537,8 +772,14 @@ export async function lookupParentPortalResult(params: {
   schoolId?: string;
   examId?: string;
   adm: string;
+  firstName: string;
   assessmentNo?: string;
 }): Promise<PortalLookupResponse> {
+  const cleanFirstName = params.firstName.trim();
+  if (!cleanFirstName) {
+    throw new Error('Enter your child’s First Name along with their Admission Number.');
+  }
+
   let apiNotFoundMessage = '';
 
   try {
@@ -550,6 +791,7 @@ export async function lookupParentPortalResult(params: {
         schoolId: params.schoolId || undefined,
         examId: params.examId || undefined,
         adm: params.adm,
+        firstName: cleanFirstName,
         assessmentNo: params.assessmentNo || undefined,
       }),
     });
@@ -559,23 +801,49 @@ export async function lookupParentPortalResult(params: {
         error?: string;
       };
       if (res.ok && data.ok && data.learner && data.exam && data.school) {
+        if (!firstNameMatches(cleanFirstName, data.learner.name)) {
+          throw new Error(
+            'No matching result found. Please check both the Admission Number and First Name.'
+          );
+        }
         return data as PortalLookupResponse;
       }
       if (res.status === 400 || res.status === 404) {
         apiNotFoundMessage = data.error || '';
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('No matching result found')) {
+      throw err;
+    }
     // Fall through to Supabase RPC
   }
 
-  const { data, error } = await supabase.rpc('lookup_parent_portal_result', {
+  // Prefer the 6-arg RPC that checks first name server-side; fall back to legacy 5-arg RPC
+  // only if PostgREST reports the new parameter signature isn't migrated yet.
+  let rpcCall = await supabase.rpc('lookup_parent_portal_result', {
     p_adm: params.adm,
     p_slug: params.slug || null,
     p_school_id: params.schoolId || null,
     p_exam_id: params.examId || null,
     p_assessment_no: params.assessmentNo || null,
+    p_first_name: cleanFirstName,
   });
+
+  if (
+    rpcCall.error &&
+    /p_first_name|PGRST202|Could not find the function/i.test(rpcCall.error.message || '')
+  ) {
+    rpcCall = await supabase.rpc('lookup_parent_portal_result', {
+      p_adm: params.adm,
+      p_slug: params.slug || null,
+      p_school_id: params.schoolId || null,
+      p_exam_id: params.examId || null,
+      p_assessment_no: params.assessmentNo || null,
+    });
+  }
+
+  const { data, error } = rpcCall;
 
   if (error) {
     if (apiNotFoundMessage) {
@@ -594,7 +862,14 @@ export async function lookupParentPortalResult(params: {
     throw new Error(
       result.error ||
         apiNotFoundMessage ||
-        'No matching result found for that Admission Number.'
+        'No matching result found. Please check both the Admission Number and First Name.'
+    );
+  }
+
+  // Defense-in-depth: never reveal marks unless First Name matches the learner record
+  if (!firstNameMatches(cleanFirstName, result.learner.name)) {
+    throw new Error(
+      'No matching result found. Please check both the Admission Number and First Name.'
     );
   }
 

@@ -32,7 +32,7 @@ export function EmptyState({
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <GlassCard padding="lg" className={`text-center space-y-4 mh-pop-in ${className}`.trim()}>
+    <GlassCard padding="lg" className={`text-center space-y-4 ${className}`.trim()}>
       {!plainIcon && !imgFailed ? (
         <div className="mx-auto h-28 w-28 rounded-[28px] overflow-hidden bg-[#f4f8ff] border-2 border-white shadow-[0_12px_28px_-12px_rgba(30,64,145,0.20)] mh-float-slow">
           <img

@@ -415,6 +415,20 @@ export function PromoteLearnersSection() {
             const prevArchived =
               b.archived === true || String(b.archived).toLowerCase() === 'true';
 
+            const promoAtIso = new Date().toISOString();
+            const existingHistory = Array.isArray(b.gradeHistory)
+              ? (b.gradeHistory as Array<Record<string, unknown>>)
+              : [];
+            const nextHistory = [
+              ...existingHistory.slice(-19),
+              {
+                from: prevGrade,
+                to: row.toSeniorSchool ? 'Senior School' : row.nextGrade,
+                at: promoAtIso,
+                examId: selectedExamId || null,
+              },
+            ];
+
             const patch: Record<string, unknown> = row.toSeniorSchool
               ? {
                   grade: 'Senior School',
@@ -423,9 +437,14 @@ export function PromoteLearnersSection() {
                   seniorSchool: true,
                   graduated: true,
                   promotedFrom: prevGrade,
+                  promotedAt: promoAtIso,
+                  gradeHistory: nextHistory,
                 }
               : {
                   grade: row.nextGrade,
+                  promotedFrom: prevGrade,
+                  promotedAt: promoAtIso,
+                  gradeHistory: nextHistory,
                 };
 
             await saveDoc(row.doc.path, patch);
@@ -460,8 +479,12 @@ export function PromoteLearnersSection() {
         changes,
       };
 
+      const existingPromoHistory = Array.isArray(settingsDoc?.body?.promotionHistory)
+        ? (settingsDoc.body.promotionHistory as LastPromotionRecord[])
+        : [];
       await saveDoc('school/settings', {
         lastPromotion: snapshot,
+        promotionHistory: [...existingPromoHistory.slice(-19), snapshot],
       });
 
       setConfirmPromoteOpen(false);

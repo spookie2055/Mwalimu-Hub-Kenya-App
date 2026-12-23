@@ -236,8 +236,8 @@ export function AppShell() {
           <main
             className={
               isHome
-                ? 'flex-1 min-w-0 p-0 pb-24 min-[600px]:pb-10 w-full'
-                : 'flex-1 min-w-0 p-4 pb-24 min-[600px]:p-6 min-[600px]:pb-10 max-w-6xl w-full mx-auto'
+                ? 'flex-1 min-w-0 p-0 pb-24 min-[600px]:pb-8 w-full'
+                : 'flex-1 min-w-0 px-3 py-4 pb-24 sm:px-4 lg:px-6 min-[600px]:pb-8 max-w-[1520px] w-full mx-auto'
             }
           >
             <ErrorBoundary resetKey={location.pathname} inline>

@@ -49,8 +49,8 @@ export function TopHero({
   const { greeting, mood } = getTimeContext();
 
   return (
-    <header className="px-3 sm:px-5 pt-3 sm:pt-4 print:hidden">
-      <div className="max-w-6xl mx-auto relative overflow-hidden rounded-[28px] sm:rounded-[32px] bg-gradient-to-br from-[#d9eeff] via-[#e8f4ff] to-[#f4f9ff] border border-white/90 shadow-[0_14px_34px_-16px_rgba(30,64,145,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] min-h-[168px] sm:min-h-[196px] flex flex-col justify-between mh-pop-in">
+    <header className="px-3 sm:px-4 lg:px-6 pt-3 sm:pt-4 print:hidden">
+      <div className="max-w-[1520px] mx-auto relative overflow-hidden rounded-[24px] sm:rounded-[28px] bg-gradient-to-br from-[#d9eeff] via-[#e8f4ff] to-[#f4f9ff] border border-white/90 shadow-[0_10px_28px_-16px_rgba(30,64,145,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] min-h-[168px] sm:min-h-[192px] flex flex-col justify-between">
         {/* Live muted seamless autoplay Wafula hero scene with poster, reduced-motion & contrast scrim */}
         <WafulaHeroAnimation mood={mood} moment={moment} />
 

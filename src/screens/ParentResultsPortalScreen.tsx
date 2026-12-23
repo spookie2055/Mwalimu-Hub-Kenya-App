@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  ArrowLeft,
   Award,
-  Calendar,
   CheckCircle2,
   Download,
   FileSearch,
@@ -11,11 +9,10 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { useLocation, useParams, useSearchParams } from 'react-router';
 import { ProductLogo } from '../components/brand/ProductLogo';
 import { KnecPathwaysCard } from '../components/results/ResultsAnalysisPanel';
 import { GlassCard, Pill, SaveButton, StatGrid, StatTile, levelToPillTone } from '../components/ui';
-import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
@@ -24,6 +21,7 @@ import {
   buildParentPortalReportSpec,
   fetchParentPortalMeta,
   lookupParentPortalResult,
+  type PortalExamMeta,
   type PortalLookupResponse,
 } from '../lib/portalSync';
 import { computeKnecPathwayPercentages } from '../lib/resultsAnalysis';
@@ -33,16 +31,6 @@ interface PortalSchoolMetaItem {
   schoolName: string;
   schoolMotto: string;
   schoolBadge: string | null;
-}
-
-interface PortalExamMetaItem {
-  schoolId: string;
-  schoolName: string;
-  examId: string;
-  slug?: string;
-  examTitle: string;
-  term: string;
-  dateLabel: string;
 }
 
 function toFileSlug(val: string): string {
@@ -61,8 +49,15 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+function formatGradeSummary(grades?: string[]): string {
+  if (!grades || grades.length === 0) return '';
+  const cleaned = Array.from(new Set(grades.map((g) => g.trim()).filter(Boolean)));
+  if (cleaned.length === 0) return '';
+  if (cleaned.length <= 4) return cleaned.join(', ');
+  return `${cleaned.slice(0, 4).join(', ')} +${cleaned.length - 4} more`;
+}
+
 export function ParentResultsPortalScreen() {
-  const { session } = useAuth();
   const { showError, showSuccess } = useToast();
   const [searchParams] = useSearchParams();
   const params = useParams<{ slug?: string }>();
@@ -85,12 +80,13 @@ export function ParentResultsPortalScreen() {
   const queryExamId = (searchParams.get('exam') || '').trim();
 
   const [schools, setSchools] = useState<PortalSchoolMetaItem[]>([]);
-  const [exams, setExams] = useState<PortalExamMetaItem[]>([]);
+  const [exams, setExams] = useState<PortalExamMeta[]>([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [metaError, setMetaError] = useState<string | null>(null);
 
   const [selectedSchoolId, setSelectedSchoolId] = useState(querySchoolId);
   const [admInput, setAdmInput] = useState('');
+  const [firstNameInput, setFirstNameInput] = useState('');
 
   const [checking, setChecking] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -165,12 +161,28 @@ export function ParentResultsPortalScreen() {
     return pool[0] ?? exams[0] ?? null;
   }, [exams, routeSlug, selectedSchoolId, querySchoolId, queryExamId]);
 
+  const headerExamTitle = result?.exam.examTitle || lockedExam?.examTitle || '';
+  const headerReleaseDate =
+    result?.exam.publishedDateLabel ||
+    result?.exam.dateLabel ||
+    lockedExam?.publishedDateLabel ||
+    lockedExam?.dateLabel ||
+    '';
+  const headerGradeLabel = result
+    ? result.learner.grade
+    : formatGradeSummary(lockedExam?.grades);
+
   const handleLookup = async (e: FormEvent) => {
     e.preventDefault();
     const adm = admInput.trim();
+    const firstName = firstNameInput.trim();
 
     if (!adm) {
       setLookupError('Enter your child’s Admission Number.');
+      return;
+    }
+    if (!firstName || firstName.length < 2) {
+      setLookupError('Enter your child’s First Name for verification.');
       return;
     }
 
@@ -183,6 +195,7 @@ export function ParentResultsPortalScreen() {
         schoolId: selectedSchoolId || querySchoolId || undefined,
         examId: targetExamId,
         adm,
+        firstName,
       });
       setResult(verified);
       trackAnalyticsEvent({
@@ -193,7 +206,7 @@ export function ParentResultsPortalScreen() {
       showSuccess(`Loaded report for ${verified.learner.name}.`);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Could not verify Admission Number right now.';
+        err instanceof Error ? err.message : 'Could not verify learner details right now.';
       setLookupError(msg);
       showError(msg);
     } finally {
@@ -221,68 +234,62 @@ export function ParentResultsPortalScreen() {
 
   return (
     <div className="min-h-dvh bg-[var(--mh-bg)] text-[var(--mh-text)] flex flex-col">
-      {/* Top School Assessment Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--mh-line)] bg-[var(--mh-surface-solid)]/95 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {activeSchoolMeta?.schoolBadge ? (
-              <img
-                src={activeSchoolMeta.schoolBadge}
-                alt={activeSchoolMeta.schoolName}
-                className="h-10 w-10 rounded-[12px] object-contain bg-white border border-[var(--mh-line)] p-0.5 shrink-0"
-              />
-            ) : (
-              <ProductLogo
-                variant="icon"
-                className="!p-1.5 !rounded-[12px] shrink-0"
-                imgClassName="h-7 w-7 object-contain"
-              />
-            )}
-            <div className="min-w-0">
-              <p className="text-sm sm:text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate font-[var(--font-head)]">
-                {activeSchoolMeta?.schoolName || 'CBC Assessment Results Portal'}
-              </p>
-              <p className="text-[11px] font-bold text-[var(--mh-muted)] truncate">
-                {activeSchoolMeta?.schoolMotto || 'Parent & Guardian Official Report Access'}
-              </p>
-            </div>
-          </div>
+      {/* Plain official top header: school logo, school name, exam title, release date, and grade sat */}
+      <header className="bg-[var(--mh-surface-solid)] border-b border-[var(--mh-line)]">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-5 flex flex-col items-center text-center gap-1.5">
+          {activeSchoolMeta?.schoolBadge ? (
+            <img
+              src={activeSchoolMeta.schoolBadge}
+              alt={activeSchoolMeta.schoolName}
+              className="h-14 w-14 rounded-lg object-contain bg-white border border-[var(--mh-line)] p-1 mb-1"
+            />
+          ) : (
+            <ProductLogo
+              variant="icon"
+              className="!p-1.5 !rounded-lg mb-1"
+              imgClassName="h-9 w-9 object-contain"
+            />
+          )}
 
-          {session && (
-            <Link
-              to="/"
-              className="btn-tonal !min-h-[40px] !px-3.5 text-xs shrink-0"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to app</span>
-            </Link>
+          <h1 className="text-base sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)] leading-snug">
+            {activeSchoolMeta?.schoolName || 'Assessment Results Portal'}
+          </h1>
+
+          {headerExamTitle && (
+            <p className="text-sm sm:text-base font-bold text-[var(--mh-text)]">
+              {headerExamTitle}
+            </p>
+          )}
+
+          {(headerReleaseDate || headerGradeLabel) && (
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-xs font-semibold text-[var(--mh-muted)]">
+              {headerReleaseDate && <span>Released: {headerReleaseDate}</span>}
+              {headerReleaseDate && headerGradeLabel && <span aria-hidden="true">·</span>}
+              {headerGradeLabel && (
+                <span>
+                  {result ? `Grade sat: ${headerGradeLabel}` : `Grade: ${headerGradeLabel}`}
+                </span>
+              )}
+            </div>
           )}
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
         {!result ? (
-          <div className="max-w-lg w-full mx-auto space-y-4 my-auto py-4">
-            <GlassCard padding="lg" className="space-y-5">
-              <div className="flex items-start gap-3">
-                <span className="h-12 w-12 rounded-[16px] bg-gradient-to-br from-[#1b5cff] to-[#0029b7] text-white inline-flex items-center justify-center shrink-0 shadow-[0_8px_18px_-8px_rgba(0,41,183,0.55)]">
-                  <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <Pill tone="me" className="mb-1.5">
-                    Parent Results Access
-                  </Pill>
-                  <h1 className="text-lg sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)] leading-tight">
-                    Check Learner Assessment Results
-                  </h1>
-                  <p className="text-xs font-semibold text-[var(--mh-muted)] mt-1 leading-relaxed">
-                    Enter your child&apos;s Admission Number to view their subject scores and download the official PDF report card.
-                  </p>
-                </div>
+          <div className="max-w-md w-full mx-auto space-y-4 my-auto py-2">
+            <GlassCard padding="lg" className="space-y-4">
+              <div className="space-y-1">
+                <h2 className="text-base sm:text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)]">
+                  Check Learner Results
+                </h2>
+                <p className="text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
+                  Enter the learner&apos;s Admission Number and First Name as recorded for this exam.
+                </p>
               </div>
 
               {loadingMeta ? (
-                <div className="flex items-center gap-2 text-xs font-bold text-[var(--mh-muted)] py-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--mh-muted)] py-1">
                   <Loader2 className="h-4 w-4 animate-spin text-[var(--mh-primary)]" aria-hidden="true" />
                   <span>Loading released exam details...</span>
                 </div>
@@ -298,30 +305,11 @@ export function ParentResultsPortalScreen() {
                     <span>Retry</span>
                   </button>
                 </div>
-              ) : lockedExam ? (
-                <div className="rounded-[16px] border border-[var(--mh-primary)]/20 bg-[#dce8fb]/45 dark:bg-[#1d2e5c]/45 p-3.5 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Pill tone="primary">Assessment</Pill>
-                    {lockedExam.term && <Pill tone="neutral">{lockedExam.term}</Pill>}
-                    {lockedExam.dateLabel && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--mh-muted)]">
-                        <Calendar className="h-3 w-3" aria-hidden="true" />
-                        <span>{lockedExam.dateLabel}</span>
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                    {lockedExam.examTitle}
-                  </p>
-                  <p className="text-[11px] font-semibold text-[var(--mh-muted)] leading-relaxed">
-                    This link only displays {lockedExam.examTitle}. Request a new link from the school to view a different exam.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)] p-4 text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
+              ) : !lockedExam ? (
+                <div className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)] p-3.5 text-xs font-semibold text-[var(--mh-muted)] leading-relaxed">
                   No published assessment links have been synced to this portal yet. Ask the school Head Teacher to release the exam results or share a fresh assessment link.
                 </div>
-              )}
+              ) : null}
 
               <form onSubmit={handleLookup} noValidate className="space-y-4">
                 {!querySchoolId && schools.length > 1 && (
@@ -359,6 +347,21 @@ export function ParentResultsPortalScreen() {
                   />
                 </div>
 
+                <div className="space-y-1.5">
+                  <label htmlFor="portal-first-name" className="mh-label block">
+                    First Name
+                  </label>
+                  <input
+                    id="portal-first-name"
+                    type="text"
+                    value={firstNameInput}
+                    onChange={(e) => setFirstNameInput(e.target.value)}
+                    placeholder="Learner’s first name"
+                    autoComplete="off"
+                    className="w-full"
+                  />
+                </div>
+
                 {lookupError && (
                   <div
                     role="alert"
@@ -372,7 +375,7 @@ export function ParentResultsPortalScreen() {
                   type="submit"
                   saving={checking}
                   idleLabel="View Results"
-                  savingLabel="Looking up results..."
+                  savingLabel="Verifying learner..."
                   icon={<FileSearch className="h-4 w-4" aria-hidden="true" />}
                   className="w-full !min-h-[48px] text-sm"
                 />
@@ -380,12 +383,12 @@ export function ParentResultsPortalScreen() {
             </GlassCard>
 
             <p className="text-center text-[11px] font-semibold text-[var(--mh-muted)]">
-              Protected learner lookup · Admission Number must match the school register.
+              Protected learner lookup · Both Admission Number and First Name must match the exam record.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Tile 1: Learner Identity Card with Photo, Name, Adm, Grade, Assessment No / UPI + Actions */}
+            {/* Learner Identity Card (no Download button in this space) */}
             <GlassCard padding="md" className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -408,11 +411,10 @@ export function ParentResultsPortalScreen() {
                         <span>Verified Result</span>
                       </Pill>
                       <Pill tone="me">{result.learner.grade}</Pill>
-                      <Pill tone="ae">{result.exam.examTitle}</Pill>
                     </div>
-                    <h1 className="text-lg sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)] truncate">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] font-[var(--font-head)] truncate">
                       {result.learner.name}
-                    </h1>
+                    </h2>
                     <p className="text-xs font-semibold text-[var(--mh-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span>
                         Adm: <strong className="text-[var(--mh-text)] num">{result.learner.adm}</strong>
@@ -445,18 +447,10 @@ export function ParentResultsPortalScreen() {
                   >
                     Check another child
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadPdf}
-                    className="btn-primary !min-h-[44px] !px-4 text-xs sm:text-sm"
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    <span>Download PDF</span>
-                  </button>
                 </div>
               </div>
 
-              {/* Tile 2: Summary Stat Tiles */}
+              {/* Summary Stat Tiles */}
               <StatGrid columns={3}>
                 <StatTile
                   variant="centered"
@@ -499,10 +493,10 @@ export function ParentResultsPortalScreen() {
               </StatGrid>
             </GlassCard>
 
-            {/* Tile 3: Subject Score Tiles Grid */}
+            {/* Subject Score Tiles Grid */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-1">
-                <h2 className="mh-label">Learning Area Scores ({result.learner.scores.length})</h2>
+                <h3 className="mh-label">Learning Area Scores ({result.learner.scores.length})</h3>
                 {result.exam.term && (
                   <span className="text-xs font-bold text-[var(--mh-muted)]">{result.exam.term}</span>
                 )}
@@ -553,7 +547,7 @@ export function ParentResultsPortalScreen() {
               subtitle="KJSEA Senior School pathway percentages"
             />
 
-            {/* Tile 4: Official Approval Stamp & Remarks Footer */}
+            {/* Official Approval Stamp */}
             {(result.exam.publishedBy || result.exam.showRemarks) && (
               <GlassCard padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
@@ -587,4 +581,3 @@ export function ParentResultsPortalScreen() {
     </div>
   );
 }
-

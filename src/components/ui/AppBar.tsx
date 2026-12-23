@@ -25,7 +25,7 @@ export function AppBar({
 
   return (
     <header className="sticky top-0 z-20 pt-safe bg-[var(--mh-bg)]/92 backdrop-blur-md border-b border-[var(--mh-line)] print:hidden">
-      <div className="h-[60px] px-4 flex items-center justify-between gap-2 max-w-6xl w-full mx-auto min-w-0">
+      <div className="h-[60px] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 max-w-[1520px] w-full mx-auto min-w-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {showBack && onBack && (
             <button

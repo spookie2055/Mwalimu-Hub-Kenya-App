@@ -224,30 +224,16 @@ function SplashOverlay({ visible }: { visible: boolean }) {
         visible ? 'opacity-100' : 'opacity-0 pointer-events-none'
       }`}
     >
-      <div className="relative flex flex-col items-center">
-        {/* Shimmering conic ring behind glass splash card */}
-        <div
-          aria-hidden="true"
-          className="mh-splash-ring absolute -inset-2 rounded-[30px] opacity-80 blur-[1px]"
-          style={{
-            background:
-              'conic-gradient(from 0deg, var(--mh-primary), var(--mh-primary-2), var(--mh-gold), var(--mh-primary))',
-          }}
+      <div className="flex flex-col items-center gap-4 text-center">
+        <ProductLogo
+          variant="wide"
+          className="!border-0 !bg-transparent !shadow-none !p-0"
+          imgClassName="h-8 w-auto object-contain select-none"
         />
-        <GlassCard
-          padding="lg"
-          className="relative !rounded-[30px] !bg-white/96 px-8 py-7 flex flex-col items-center gap-3 text-center min-w-[270px] border border-white shadow-[0_20px_48px_-14px_rgba(30,64,145,0.22)]"
-        >
-          <ProductLogo
-            variant="wide"
-            className="!border-0 !bg-transparent !shadow-none !p-0"
-            imgClassName="h-8 w-auto object-contain select-none"
-          />
-          <FriendlyLoader
-            label="Wafula is getting ready…"
-            subtitle="Your AI learning & research assistant"
-          />
-        </GlassCard>
+        <FriendlyLoader
+          label="Wafula is getting ready…"
+          subtitle="Your AI learning & research assistant"
+        />
       </div>
     </div>
   );

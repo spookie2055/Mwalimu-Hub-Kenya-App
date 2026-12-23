@@ -5405,15 +5405,26 @@ async function startServer() {
 
     const filteredExams = matchedExams
       .sort((a, b) => b.syncedAt - a.syncedAt)
-      .map((e) => ({
-        schoolId: e.schoolId,
-        schoolName: e.schoolName,
-        examId: e.examId,
-        slug: e.slug || undefined,
-        examTitle: e.examTitle,
-        term: e.term,
-        dateLabel: e.dateLabel,
-      }));
+      .map((e) => {
+        const grades = Array.from(
+          new Set(
+            (e.learners ?? [])
+              .map((l) => String(l.grade ?? '').trim())
+              .filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        return {
+          schoolId: e.schoolId,
+          schoolName: e.schoolName,
+          examId: e.examId,
+          slug: e.slug || undefined,
+          examTitle: e.examTitle,
+          term: e.term,
+          dateLabel: e.dateLabel,
+          publishedDateLabel: e.publishedDateLabel || e.dateLabel || '',
+          grades,
+        };
+      });
 
     res.json({
       schools: Array.from(schoolMap.values()),
@@ -5427,11 +5438,18 @@ async function startServer() {
     const schoolId = cleanInput(body.schoolId, 80);
     const examId = cleanInput(body.examId, 80);
     const admNorm = cleanInput(body.adm, 60).toLowerCase().replace(/\s+/g, '');
+    const firstNameNorm = cleanInput(body.firstName, 80).toLowerCase().replace(/\s+/g, ' ');
     const assessNorm = cleanInput(body.assessmentNo, 60).toLowerCase().replace(/\s+/g, '');
 
     if (!admNorm) {
       res.status(400).json({
         error: 'Enter your child’s Admission Number.',
+      });
+      return;
+    }
+    if (!firstNameNorm || firstNameNorm.length < 2) {
+      res.status(400).json({
+        error: 'Enter your child’s First Name along with their Admission Number.',
       });
       return;
     }
@@ -5457,6 +5475,13 @@ async function startServer() {
       const match = exam.learners.find((l) => {
         const lAdm = l.adm.toLowerCase().replace(/\s+/g, '');
         if (!lAdm || lAdm !== admNorm) return false;
+        const lFull = String(l.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const lFirst = lFull.split(' ')[0] || '';
+        const firstMatches =
+          firstNameNorm === lFirst ||
+          (firstNameNorm.includes(' ') &&
+            (lFull === firstNameNorm || lFull.startsWith(`${firstNameNorm} `)));
+        if (!firstMatches) return false;
         if (assessNorm) {
           const lAssess = l.assessmentNo.toLowerCase().replace(/\s+/g, '');
           return Boolean(lAssess && lAssess === assessNorm);

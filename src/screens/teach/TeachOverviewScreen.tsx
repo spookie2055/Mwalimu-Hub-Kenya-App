@@ -895,9 +895,9 @@ export function TeachOverviewScreen() {
           }
         />
 
-        <div className="mt-5 px-3 sm:px-5 max-w-6xl mx-auto space-y-5">
+        <div className="mt-4 px-3 sm:px-4 lg:px-6 max-w-[1520px] mx-auto space-y-5">
           {/* Friendly Continue Teaching + GoalRing companion showcase */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 mh-pop-in">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4">
             <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
               <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
                 <img
@@ -1122,7 +1122,7 @@ export function TeachOverviewScreen() {
           )}
 
           {/* 3. Friendly pastel quick-action tiles */}
-          <section className="space-y-2.5 mh-pop-in" style={{ animationDelay: '60ms' }}>
+          <section className="space-y-2.5">
             <SectionHeader title="Quick actions" className="!mt-0" />
             <div className="grid grid-cols-2 min-[640px]:grid-cols-3 lg:grid-cols-5 gap-3">
               {quickActions.map((tile, idx) => {

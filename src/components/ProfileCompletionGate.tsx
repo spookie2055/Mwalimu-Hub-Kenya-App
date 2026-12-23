@@ -396,12 +396,12 @@ export function ProfileCompletionGate({
   if (waitingForDocs) {
     return (
       <div className="min-h-dvh px-4 py-6 flex items-center justify-center bg-[var(--mh-bg)] text-[var(--mh-text)]">
-        <GlassCard padding="lg" className="w-full max-w-sm text-center space-y-3">
-          <div className="h-9 w-9 mx-auto rounded-full border-2 border-[var(--mh-primary)] border-t-transparent animate-spin" />
-          <p className="text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+        <div className="flex flex-col items-center gap-3 text-center" role="status" aria-live="polite">
+          <div className="h-9 w-9 rounded-full border-2 border-[var(--mh-primary)] border-t-transparent animate-spin" />
+          <p className="text-sm font-semibold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
             Loading workspace...
           </p>
-        </GlassCard>
+        </div>
       </div>
     );
   }

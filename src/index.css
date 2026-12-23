@@ -124,8 +124,8 @@
     font-weight: 600;
     color: var(--mh-text);
     background:
-      radial-gradient(920px 520px at calc(-10% + var(--mh-scroll-progress, 0) * 14%), -10%, rgba(var(--mh-primary-rgb), .18), transparent 60%),
-      radial-gradient(740px 520px at calc(110% - var(--mh-scroll-progress, 0) * 10%), 0%, rgba(var(--mh-gold-rgb), .14), transparent 60%),
+      radial-gradient(920px 520px at 0% -10%, rgba(var(--mh-primary-rgb), .13), transparent 60%),
+      radial-gradient(740px 520px at 100% 0%, rgba(var(--mh-gold-rgb), .10), transparent 60%),
       linear-gradient(180deg, var(--mh-bg), var(--mh-bg-2)) fixed;
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: contain;
@@ -433,7 +433,6 @@
   border-radius: 999px;
   pointer-events: none;
   filter: blur(2px);
-  will-change: transform;
 }
 
 .mh-hero-orb-1 {
@@ -442,7 +441,6 @@
   top: -70px;
   right: -50px;
   background: radial-gradient(circle, rgba(255, 255, 255, .24) 0%, transparent 68%);
-  transform: translate3d(0, calc(var(--mh-scroll-y, 0px) * 0.22), 0);
 }
 
 .mh-hero-orb-2 {
@@ -451,14 +449,11 @@
   bottom: -65px;
   left: -45px;
   background: radial-gradient(circle, rgba(var(--mh-gold-rgb), .34) 0%, transparent 70%);
-  transform: translate3d(0, calc(var(--mh-scroll-y, 0px) * -0.14), 0);
 }
 
 .mh-hero-content {
   position: relative;
   z-index: 1;
-  transform: translate3d(0, calc(var(--mh-scroll-y, 0px) * 0.08), 0);
-  will-change: transform;
 }
 
 .pill {
@@ -827,16 +822,7 @@
   animation: mh-mini-pulse-glow 1.9s ease-in-out infinite;
 }
 
-.mh-scroll-item {
-  opacity: 0;
-  translate: 0 18px;
-  scale: 0.975;
-  transition:
-    opacity 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--mh-reveal-delay, 0ms),
-    translate 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--mh-reveal-delay, 0ms),
-    scale 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--mh-reveal-delay, 0ms);
-}
-
+.mh-scroll-item,
 .mh-scroll-item.is-revealed {
   opacity: 1;
   translate: none;
@@ -971,42 +957,41 @@
 }
 
 .mh-pop-in {
-  animation: mh-pop-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: none;
 }
 
 .mh-card-lift {
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 240ms ease,
-    border-color 220ms ease,
-    background-color 220ms ease;
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 .mh-card-lift:hover {
-  transform: translate3d(0, -3px, 0);
+  border-color: rgba(var(--mh-primary-rgb), .22);
   box-shadow:
-    0 6px 14px -6px rgba(30, 64, 145, .10),
-    0 18px 34px -16px rgba(var(--mh-primary-rgb), .22);
+    0 4px 12px -6px rgba(30, 64, 145, .10),
+    0 12px 24px -14px rgba(var(--mh-primary-rgb), .18);
 }
 
 .mh-card-lift:active {
-  transform: translate3d(0, 0, 0) scale(0.975);
+  opacity: 0.96;
 }
 
 .mh-ring-arc {
-  transition: stroke-dashoffset 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mh-bounce-tap {
-  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .mh-bounce-tap:hover {
-  transform: translate3d(0, -1px, 0) scale(1.02);
+  opacity: 0.96;
 }
 
 .mh-bounce-tap:active {
-  transform: scale(0.95);
+  opacity: 0.9;
 }
 
 @media (prefers-reduced-motion: reduce) {

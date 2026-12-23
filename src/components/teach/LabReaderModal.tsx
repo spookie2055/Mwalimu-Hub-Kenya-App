@@ -423,7 +423,7 @@ export function LabReaderModal({
         activeTab === 'pdf' ? 'sticky left-0 w-full max-w-screen' : ''
       }`}
     >
-      <div className="max-w-5xl mx-auto">
+      <div className="max-w-[1520px] mx-auto">
         <div className="rounded-[18px] bg-[var(--mh-surface-solid)] dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] overflow-hidden">
           <div className={`h-1.5 w-full ${theme.stripClass}`} />
 
@@ -603,7 +603,7 @@ export function LabReaderModal({
     >
       {/* Ultra-slim Fullscreen App Bar */}
       <header className="shrink-0 pt-safe bg-[var(--mh-surface-solid)]/95 dark:bg-[#141c2f]/95 backdrop-blur-md border-b border-[var(--mh-line)] px-2.5 sm:px-4 z-30">
-        <div className="h-14 max-w-6xl mx-auto flex items-center justify-between gap-2">
+        <div className="h-14 max-w-[1520px] mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1150,7 +1150,7 @@ export function LabReaderModal({
       {/* DOS Academic Read-then-Publish Footer Bar */}
       {showDosBar && (
         <footer className="shrink-0 border-t border-[var(--mh-line)] bg-[var(--mh-surface-solid)]/95 dark:bg-[#141c2f]/95 backdrop-blur-md px-3 sm:px-5 py-2.5 pb-safe z-30">
-          <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="max-w-[1520px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0 flex items-center gap-2">
               <ShieldCheck
                 className={`h-4 w-4 shrink-0 ${

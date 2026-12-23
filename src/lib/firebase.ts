@@ -33,7 +33,7 @@ function createFirestoreInstance(firebaseApp: FirebaseApp, databaseId: string): 
     return initializeFirestore(
       firebaseApp,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       databaseId
@@ -105,12 +105,43 @@ export type FirestoreConnectionState = 'checking' | 'connected' | 'offline' | 'e
 
 let bootCheckPromise: Promise<FirestoreConnectionState> | null = null;
 
-export async function testConnection(force = false): Promise<FirestoreConnectionState> {
+async function probeFirestoreRest(): Promise<FirestoreConnectionState> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeout = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const url =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}` +
+      `/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}` +
+      `/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    // 200 (found), 404 (not created), or 403 (rules denied) all prove the Firestore backend is reachable.
+    if (res.status === 200 || res.status === 404 || res.status === 403) {
+      return 'connected';
+    }
+    return res.status >= 500 ? 'offline' : 'error';
+  } catch {
+    return 'offline';
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+export async function testConnection(
+  force = false,
+  useSdkRead = false
+): Promise<FirestoreConnectionState> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'offline';
   }
-  if (bootCheckPromise && !force) return bootCheckPromise;
-  bootCheckPromise = (async (): Promise<FirestoreConnectionState> => {
+  if (bootCheckPromise && !force && !useSdkRead) return bootCheckPromise;
+  const promise = (async (): Promise<FirestoreConnectionState> => {
+    if (!useSdkRead) {
+      return probeFirestoreRest();
+    }
     try {
       await getDocFromServer(doc(db, 'test', 'connection'));
       return 'connected';
@@ -126,7 +157,8 @@ export async function testConnection(force = false): Promise<FirestoreConnection
       return 'connected';
     }
   })();
-  return bootCheckPromise;
+  if (!useSdkRead) bootCheckPromise = promise;
+  return promise;
 }
 
 export async function signInWithGooglePopup(): Promise<UserCredential> {

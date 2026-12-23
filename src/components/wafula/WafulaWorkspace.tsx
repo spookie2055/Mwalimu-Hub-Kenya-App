@@ -16,9 +16,10 @@ import {
   Paperclip,
   Pencil,
   Plus,
-  RefreshCw,
+  RotateCcw,
   Search,
   Send,
+  Share,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
@@ -26,6 +27,8 @@ import {
   SquarePen,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -152,6 +155,8 @@ export function WafulaWorkspace() {
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [showChatContext, setShowChatContext] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [sharedMsgId, setSharedMsgId] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
   // Library / Progress / Career state
   const [savedItems, setSavedItems] = useState<WafulaSavedItem[]>([]);
@@ -1025,105 +1030,150 @@ export function WafulaWorkspace() {
 
                       {msg.role === 'user' ? (
                         <div className="flex justify-end">
-                          <div className="max-w-[82%] rounded-[22px] rounded-br-[6px] bg-slate-100 dark:bg-slate-800 px-4 py-2.5 text-[14.75px] leading-[1.6] text-slate-900 dark:text-slate-50 whitespace-pre-wrap break-words">
+                          <div className="max-w-[82%] sm:max-w-[74%] rounded-[20px] bg-[#f1f3f5] dark:bg-slate-800 px-4 py-3 text-[15px] leading-[1.52] text-slate-900 dark:text-slate-50 whitespace-pre-wrap break-words font-normal">
                             {msg.content}
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-start gap-3">
-                          <div className="mt-0.5 shrink-0">
-                            <WafulaAvatar size={30} state={sending && !msg.content ? 'thinking' : 'idle'} animated={sending && !msg.content} />
-                          </div>
-                          <div className="min-w-0 flex-1 space-y-2">
-                            {msg.content ? (
-                              <WafulaMessageBody content={msg.content} />
-                            ) : (
-                              <div className="flex items-center gap-1.5 pt-1.5 text-[13.5px] text-slate-500 dark:text-slate-400">
-                                <span>Thinking</span>
-                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
-                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
-                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />
-                              </div>
-                            )}
+                        <div className="space-y-2.5 min-w-0">
+                          {msg.content ? (
+                            <WafulaMessageBody content={msg.content} />
+                          ) : (
+                            <div className="flex items-center gap-1.5 pt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
+                              <span>Thinking</span>
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />
+                            </div>
+                          )}
 
-                            {msg.content && (
-                              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void navigator.clipboard.writeText(stripMarkdownForPlainText(msg.content)).then(() => {
-                                      setCopiedMsgId(msg.id);
-                                      setTimeout(() => setCopiedMsgId((p) => (p === msg.id ? null : p)), 1800);
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-                                  title="Copy"
-                                >
-                                  {copiedMsgId === msg.id ? (
-                                    <>
-                                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                                      <span>Copied</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                      <span>Copy</span>
-                                    </>
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleSaveMessage(msg)}
-                                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-                                  title="Save to library"
-                                >
-                                  <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Save</span>
-                                </button>
-                                {isStaff && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      exportWafulaNotePdf({
-                                        schoolName: schoolBrand.name,
-                                        title: stripMarkdownForPlainText(msg.content).slice(0, 48).replace(/\n/g, ' '),
-                                        content: msg.content,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-                                    title="Export PDF"
-                                  >
-                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>PDF</span>
-                                  </button>
+                          {msg.content && (
+                            <div className="flex flex-wrap items-center gap-0.5 pt-0.5 text-slate-400 dark:text-slate-500">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(stripMarkdownForPlainText(msg.content)).then(() => {
+                                    setCopiedMsgId(msg.id);
+                                    setTimeout(() => setCopiedMsgId((p) => (p === msg.id ? null : p)), 1800);
+                                  });
+                                }}
+                                className="h-8 w-8 min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                title={copiedMsgId === msg.id ? 'Copied' : 'Copy'}
+                                aria-label="Copy response"
+                              >
+                                {copiedMsgId === msg.id ? (
+                                  <Check className="h-[15px] w-[15px] text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-[15px] w-[15px]" aria-hidden="true" />
                                 )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+                                  if (speakingMsgId === msg.id) {
+                                    window.speechSynthesis.cancel();
+                                    setSpeakingMsgId(null);
+                                    return;
+                                  }
+                                  window.speechSynthesis.cancel();
+                                  const u = new SpeechSynthesisUtterance(stripMarkdownForPlainText(msg.content));
+                                  u.rate = 0.98;
+                                  u.onend = () => setSpeakingMsgId(null);
+                                  u.onerror = () => setSpeakingMsgId(null);
+                                  setSpeakingMsgId(msg.id);
+                                  window.speechSynthesis.speak(u);
+                                }}
+                                className={`h-8 w-8 min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+                                  speakingMsgId === msg.id
+                                    ? 'text-[var(--mh-primary)]'
+                                    : 'hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                                title={speakingMsgId === msg.id ? 'Stop reading' : 'Read aloud'}
+                                aria-label={speakingMsgId === msg.id ? 'Stop reading' : 'Read aloud'}
+                              >
+                                {speakingMsgId === msg.id ? (
+                                  <VolumeX className="h-[15px] w-[15px]" aria-hidden="true" />
+                                ) : (
+                                  <Volume2 className="h-[15px] w-[15px]" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+                                  if (lastUser) void handleSend(lastUser.content);
+                                }}
+                                className="h-8 w-8 min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                title="Regenerate"
+                                aria-label="Regenerate response"
+                              >
+                                <RotateCcw className="h-[14px] w-[14px]" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const plain = stripMarkdownForPlainText(msg.content);
+                                  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                                    void navigator.share({ title: 'Wafula · Mwalimu Hub', text: plain }).catch(() => {});
+                                    return;
+                                  }
+                                  void navigator.clipboard.writeText(plain).then(() => {
+                                    setSharedMsgId(msg.id);
+                                    setTimeout(() => setSharedMsgId((p) => (p === msg.id ? null : p)), 1800);
+                                  });
+                                }}
+                                className="h-8 w-8 min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                title={sharedMsgId === msg.id ? 'Copied to share' : 'Share'}
+                                aria-label="Share response"
+                              >
+                                {sharedMsgId === msg.id ? (
+                                  <Check className="h-[15px] w-[15px] text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                ) : (
+                                  <Share className="h-[14px] w-[14px]" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveMessage(msg)}
+                                className="h-8 px-2 min-h-[32px] inline-flex items-center gap-1 rounded-full text-[11.5px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                title="Save to library"
+                              >
+                                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Save</span>
+                              </button>
+                              {isStaff && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-                                    if (lastUser) void handleSend(lastUser.content);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-                                  title="Regenerate"
+                                  onClick={() =>
+                                    exportWafulaNotePdf({
+                                      schoolName: schoolBrand.name,
+                                      title: stripMarkdownForPlainText(msg.content).slice(0, 48).replace(/\n/g, ' '),
+                                      content: msg.content,
+                                    })
+                                  }
+                                  className="h-8 px-2 min-h-[32px] inline-flex items-center gap-1 rounded-full text-[11.5px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                  title="Export PDF"
                                 >
-                                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Retry</span>
+                                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>PDF</span>
                                 </button>
+                              )}
 
-                                {msg.sourceNotice && (
-                                  <span className="ml-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                    <span aria-hidden="true">· </span>
-                                    {msg.sourceMode === 'live_web'
-                                      ? 'Live Web'
-                                      : msg.sourceMode === 'knowledge_base'
-                                        ? 'School KB'
-                                        : msg.sourceMode === 'hybrid'
-                                          ? 'Web & KB'
-                                          : 'General knowledge'}
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                              {msg.sourceNotice && (
+                                <span className="ml-1 text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                                  <span aria-hidden="true">· </span>
+                                  {msg.sourceMode === 'live_web'
+                                    ? 'Live Web'
+                                    : msg.sourceMode === 'knowledge_base'
+                                      ? 'School KB'
+                                      : msg.sourceMode === 'hybrid'
+                                        ? 'Web & KB'
+                                        : 'General knowledge'}
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                             {msg.citations && msg.citations.length > 0 && (
                               <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
@@ -1136,7 +1186,6 @@ export function WafulaWorkspace() {
                                 ))}
                               </div>
                             )}
-                          </div>
                         </div>
                       )}
                     </div>

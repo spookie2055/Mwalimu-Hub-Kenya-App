@@ -95,14 +95,16 @@ function safeViewerUrl(raw: string): string {
 export function PublicLibraryScreen() {
   const { idOrSlug } = useParams<{ idOrSlug?: string }>();
   const navigate = useNavigate();
-  const { user, profile } = useAuth();
+  const { user, profile, activeSchool } = useAuth();
+  const isSignedInSchool = Boolean(user && profile);
+  const schoolLibraryTo = profile?.role === 'student' ? '/learn/library' : '/teach/library';
+  const schoolLibraryLabel =
+    profile?.role === 'student' ? 'My School Library' : 'Teachers Lab';
 
-  const exitHomeTo = user && profile
-    ? profile.role === 'student'
-      ? '/learn'
-      : '/teach'
+  const exitHomeTo = isSignedInSchool
+    ? schoolLibraryTo
     : '/login';
-  const exitLabel = user ? 'Back to App' : 'Exit to Sign In';
+  const exitLabel = isSignedInSchool ? schoolLibraryLabel : 'Sign In';
 
   const [allItems, setAllItems] = useState<PublicLibraryItem[]>([]);
   const [items, setItems] = useState<PublicLibraryItem[]>([]);
@@ -479,31 +481,70 @@ export function PublicLibraryScreen() {
         emptyDescription="Only verified Mwalimu Hub teachers can publish here. Try clearing your filters."
         filterBookmarkedOnly={navTab === 'saved'}
         currentUserName={profile?.name || user?.email?.split('@')[0] || 'Guest Reader'}
-        currentUserRole={user ? 'Mwalimu Hub Member' : 'No Login Needed'}
+        currentUserRole={
+          isSignedInSchool
+            ? `${activeSchool?.name || 'School Account'} · Signed in`
+            : 'Public Reader'
+        }
         headerRight={
-          <div className="flex items-center justify-between gap-2 w-full">
+          <div className="flex items-center justify-between gap-2 w-full min-w-0">
             <Link
               to="/wafula"
-              className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1e40af] hover:underline"
+              className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1e40af] hover:underline whitespace-nowrap shrink-0"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Ask Wafula
             </Link>
-            <Link
-              to={exitHomeTo}
-              className="px-3 py-1.5 rounded-xl bg-[#1e40af] text-white text-[11px] font-extrabold hover:bg-[#1d4ed8] transition-colors"
-            >
-              {user ? 'Open App' : 'Sign In'}
-            </Link>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isSignedInSchool ? (
+                <>
+                  <Link
+                    to={schoolLibraryTo}
+                    className="px-3 py-1.5 rounded-xl bg-[#1e40af] text-white text-[11px] font-extrabold hover:bg-[#1d4ed8] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {schoolLibraryLabel}
+                  </Link>
+                  <Link
+                    to={profile?.role === 'student' ? '/learn' : '/teach'}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Dashboard
+                  </Link>
+                </>
+              ) : (
+                <Link
+                  to="/login"
+                  className="px-3 py-1.5 rounded-xl bg-[#1e40af] text-white text-[11px] font-extrabold hover:bg-[#1d4ed8] transition-colors whitespace-nowrap shrink-0"
+                >
+                  Sign In
+                </Link>
+              )}
+            </div>
           </div>
         }
         topBanner={
           <div className="rounded-2xl bg-[#eff6ff] border border-blue-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-semibold text-slate-700">
-            <span className="inline-flex items-center gap-1.5 text-[#1e40af] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[#1e40af] font-bold min-w-0">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              No login required to browse. All resources are view-only in-app and cannot be downloaded.
+              {isSignedInSchool
+                ? `Signed in as ${profile?.name || user?.email?.split('@')[0] || 'Member'}${activeSchool?.name ? ` · ${activeSchool.name}` : ''}. Public resources are view-only.`
+                : 'No login required to browse. All resources are view-only in-app and cannot be downloaded.'}
             </span>
-            <span className="text-slate-500">Published exclusively by verified Mwalimu Hub teachers</span>
+            {isSignedInSchool ? (
+              <Link
+                to={schoolLibraryTo}
+                className="text-[#1e40af] font-extrabold hover:underline whitespace-nowrap shrink-0"
+              >
+                Open {schoolLibraryLabel} →
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                className="text-[#1e40af] font-extrabold hover:underline whitespace-nowrap shrink-0"
+              >
+                Sign in with school account →
+              </Link>
+            )}
           </div>
         }
         subHeaderSlot={

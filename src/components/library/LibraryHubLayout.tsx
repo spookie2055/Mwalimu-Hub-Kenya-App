@@ -689,15 +689,15 @@ export function LibraryHubLayout({
     <div
       className={
         standalone
-          ? 'min-h-screen bg-gradient-to-br from-[#c9e4ff] via-[#e2f0ff] to-[#eef6ff] p-2 sm:p-5 lg:p-7'
+          ? 'min-h-screen bg-gradient-to-br from-[#c9e4ff] via-[#e2f0ff] to-[#eef6ff] p-1.5 sm:p-3 lg:p-4'
           : 'w-full min-w-0'
       }
     >
       <div
         className={`mx-auto w-full bg-white text-slate-900 flex flex-col lg:flex-row overflow-hidden ${
           standalone
-            ? 'max-w-[1400px] min-h-[calc(100vh-2.5rem)] rounded-[24px] sm:rounded-[30px] shadow-[0_24px_65px_rgba(30,64,175,0.12)] border border-white/80'
-            : 'rounded-[24px] shadow-[0_12px_40px_rgba(30,64,175,0.08)] border border-slate-200/80 min-h-[70vh]'
+            ? 'max-w-[1600px] min-h-[calc(100vh-1.5rem)] sm:min-h-[calc(100vh-2rem)] rounded-[20px] sm:rounded-[24px] shadow-[0_18px_48px_rgba(30,64,175,0.10)] border border-white/80'
+            : 'rounded-[20px] shadow-[0_10px_32px_rgba(30,64,175,0.07)] border border-slate-200/80 min-h-[70vh]'
         }`}
       >
         {/* LEFT SIDEBAR — Desktop */}
@@ -726,9 +726,9 @@ export function LibraryHubLayout({
               <button
                 type="button"
                 onClick={handleExit}
-                className="h-10 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 shadow-xs text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                className="h-10 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 shadow-xs text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
               >
-                <ArrowLeft className="h-4 w-4 text-[#1e40af]" aria-hidden="true" />
+                <ArrowLeft className="h-4 w-4 text-[#1e40af] shrink-0" aria-hidden="true" />
                 <span>{exitLabel}</span>
               </button>
               <button
