@@ -174,6 +174,13 @@ export function AppShell() {
   const homePath = isStudent ? '/learn' : '/teach';
   const morePath = isStudent ? '/learn/more' : '/teach/more';
   const isHome = location.pathname === homePath;
+  const isLibraryRoute =
+    location.pathname === '/teach/library' ||
+    location.pathname === '/learn/library' ||
+    location.pathname === '/library';
+  const isWafulaRoute =
+    location.pathname === '/teach/wafula' || location.pathname === '/learn/wafula';
+  const hideSideNav = isLibraryRoute || isWafulaRoute;
 
   const primaryExactRoutes = new Set(primaryNav.map((item) => item.to));
   const showBackArrow = !primaryExactRoutes.has(location.pathname);
@@ -210,20 +217,26 @@ export function AppShell() {
   return (
     <AppShellContext.Provider value={appShellCtx}>
       <div className="min-h-dvh overflow-x-hidden text-[var(--mh-text)] print:bg-white print:text-[#0d1b5e]">
-        {/* Tablet Navigation Rail (88px, >= 600px) */}
-        <NavRail
-          items={primaryNav}
-          isItemActive={isPrimaryDirectTab}
-          homePath={homePath}
-          schoolName={schoolBrand.name}
-          schoolBadgeUrl={schoolBrand.badge}
-          schoolInitials={schoolBrand.initials}
-        />
+        {/* Left Navigation Rail (88px, >= 600px) — shown only where needed */}
+        {!hideSideNav && (
+          <NavRail
+            items={primaryNav}
+            isItemActive={isPrimaryDirectTab}
+            homePath={homePath}
+            schoolName={schoolBrand.name}
+            schoolBadgeUrl={schoolBrand.badge}
+            schoolInitials={schoolBrand.initials}
+          />
+        )}
 
         {/* Main Column */}
-        <div className="min-[600px]:pl-[88px] print:pl-0 flex flex-col min-h-dvh min-w-0">
-          {/* [UX] Non-Home Slim 56px Glass AppBar (Offline/Saved status removed) */}
-          {!isHome && (
+        <div
+          className={`${
+            hideSideNav ? '' : 'min-[600px]:pl-[88px]'
+          } print:pl-0 flex flex-col min-h-dvh min-w-0`}
+        >
+          {/* [UX] Non-Home Slim 56px Glass AppBar (hidden on Home and full-screen Library) */}
+          {!isHome && !isLibraryRoute && !isWafulaRoute && (
             <AppBar
               title={pageTitle}
               showBack={showBackArrow}
@@ -235,21 +248,25 @@ export function AppShell() {
           {/* Scrollable Screen Body */}
           <main
             className={
-              isHome
-                ? 'flex-1 min-w-0 p-0 pb-24 min-[600px]:pb-8 w-full'
-                : 'flex-1 min-w-0 px-3 py-4 pb-24 sm:px-4 lg:px-6 min-[600px]:pb-8 max-w-[1520px] w-full mx-auto'
+              isLibraryRoute
+                ? 'flex-1 min-w-0 p-0 w-full'
+                : isWafulaRoute
+                  ? 'flex-1 min-w-0 p-0 w-full'
+                  : isHome
+                    ? 'flex-1 min-w-0 p-0 pb-24 min-[600px]:pb-8 w-full'
+                    : 'flex-1 min-w-0 px-2.5 py-3.5 pb-24 sm:px-4 lg:px-5 min-[600px]:pb-8 max-w-[1640px] w-full mx-auto'
             }
           >
             <ErrorBoundary resetKey={location.pathname} inline>
-              <div key={location.pathname} className="rise min-w-0">
+              <div key={location.pathname} className={isLibraryRoute || isWafulaRoute ? 'min-w-0' : 'rise min-w-0'}>
                 <Outlet />
               </div>
             </ErrorBoundary>
           </main>
         </div>
 
-        {/* Floating Glass Pill BottomNav (< 600px) */}
-        <BottomNav items={primaryNav} isItemActive={isPrimaryDirectTab} />
+        {/* Floating Glass Pill BottomNav (< 600px) — hidden on full-screen Library & Wafula */}
+        {!hideSideNav && <BottomNav items={primaryNav} isItemActive={isPrimaryDirectTab} />}
 
         {/* Persistent Compact GitHub Sync & Update Progress Loader */}
         <MiniUpdateLoader />

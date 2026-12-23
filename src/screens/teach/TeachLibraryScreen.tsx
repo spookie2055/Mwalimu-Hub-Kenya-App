@@ -726,7 +726,7 @@ export function TeachLibraryScreen() {
 
   return (
     <M3PullToRefresh onRefresh={refetch}>
-      <div className="min-w-0 pb-20">
+      <div className="min-w-0 w-full">
         <LibraryHubLayout
           exitTo="/teach"
           exitLabel="Exit Library"

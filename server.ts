@@ -5762,6 +5762,135 @@ async function startServer() {
     };
   }
 
+  const OTP_PRIVILEGED_ROLES = new Set([
+    'admin',
+    'super_admin',
+    'school_admin',
+    'platform_admin',
+    'head',
+    'headteacher',
+    'head_teacher',
+    'principal',
+    'deputy',
+    'deputy_head',
+    'deputy_principal',
+    'dos',
+    'director',
+    'director_of_studies',
+    'manager',
+    'school_manager',
+    'administrator',
+    'proprietor',
+    'chairperson',
+  ]);
+
+  const OTP_PRIVILEGED_LABEL_RE =
+    /\b(head\s*teacher|headteacher|head\s*of\s*school|principal|deputy(?:\s+head|\s+principal)?|dos|director(?:\s+of\s+studies)?|manager|school\s+admin|platform\s+admin|super\s+admin|administrator|proprietor|chairperson)\b/i;
+
+  async function resolveOtpEligibilityServer(params: {
+    profile: Record<string, unknown>;
+    tokenOrServiceKey: string;
+    anonKey: string;
+    isService: boolean;
+  }): Promise<string | null> {
+    const { profile, tokenOrServiceKey, anonKey, isService } = params;
+    const role = String(profile.role ?? '').trim().toLowerCase();
+    // Learners and parents can never self-reset via Email OTP.
+    if (role === 'student' || role === 'learner' || role === 'parent') {
+      return null;
+    }
+
+    const schoolId = profile.school_id ? String(profile.school_id).trim() : '';
+    if (role === 'admin' || role === 'super_admin' || role === 'platform_admin') {
+      return schoolId ? 'Head Teacher' : 'Platform Admin';
+    }
+    if (role === 'school_admin' || role === 'head' || role === 'headteacher' || role === 'head_teacher') {
+      return 'Head Teacher';
+    }
+    if (OTP_PRIVILEGED_ROLES.has(role)) {
+      return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+
+    const trole = String(profile.trole ?? '').trim().toLowerCase();
+    if (trole === 'head' || trole === 'headteacher' || trole === 'head_teacher') {
+      return 'Head Teacher';
+    }
+    if (trole === 'dos' || profile.dos === true || profile.is_dos === true) {
+      return 'DOS';
+    }
+    if (OTP_PRIVILEGED_ROLES.has(trole)) {
+      return trole.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+
+    for (const field of [profile.position, profile.title, profile.staff_role]) {
+      const val = String(field ?? '').trim();
+      if (val && OTP_PRIVILEGED_LABEL_RE.test(val)) {
+        return val;
+      }
+    }
+
+    if (schoolId && tokenOrServiceKey) {
+      const ids = [profile.id, profile.username]
+        .filter(Boolean)
+        .map((v) => String(v).trim().toLowerCase());
+      try {
+        const settingsDoc = await readSchoolDoc(
+          schoolId,
+          'school/settings',
+          tokenOrServiceKey,
+          anonKey,
+          isService
+        );
+        if (settingsDoc && typeof settingsDoc === 'object') {
+          const dosSingle =
+            typeof settingsDoc.dos === 'string' ? settingsDoc.dos.trim().toLowerCase() : '';
+          const dosIds = Array.isArray(settingsDoc.dosIds)
+            ? settingsDoc.dosIds.map((v) => String(v ?? '').trim().toLowerCase()).filter(Boolean)
+            : [];
+          if ((dosSingle && ids.includes(dosSingle)) || ids.some((id) => dosIds.includes(id))) {
+            return 'DOS';
+          }
+        }
+      } catch {
+        // Ignore non-fatal school/settings read error
+      }
+
+      try {
+        const staffContacts = await readSchoolDoc(
+          schoolId,
+          'staff_contacts/main',
+          tokenOrServiceKey,
+          anonKey,
+          isService
+        );
+        const rawRoles =
+          staffContacts && typeof staffContacts.roles === 'object' && !Array.isArray(staffContacts.roles)
+            ? (staffContacts.roles as Record<string, { category?: unknown; label?: unknown }>)
+            : null;
+        if (rawRoles) {
+          for (const key of [profile.id, profile.username].filter(Boolean).map(String)) {
+            const entry = rawRoles[key];
+            if (!entry || typeof entry !== 'object') continue;
+            const category = String(entry.category ?? '').trim().toLowerCase();
+            const label = String(entry.label ?? '').trim();
+            if (category === 'manager') return label || 'Manager';
+            if (category === 'director') return label || 'Director';
+            if (OTP_PRIVILEGED_ROLES.has(category)) {
+              return label || category.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+            }
+            if (label && OTP_PRIVILEGED_LABEL_RE.test(label)) {
+              return label;
+            }
+          }
+        }
+      } catch {
+        // Ignore non-fatal staff_contacts read error
+      }
+    }
+
+    return null;
+  }
+
   app.post('/api/auth/otp/send', async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as {
       scope?: unknown;
@@ -5830,14 +5959,21 @@ async function startServer() {
         }
 
         if (!foundProfile || !foundProfile.id) {
-          res.status(404).json({ error: 'No matching Admin or Head Teacher account found.' });
+          res.status(404).json({ error: 'No matching account found.' });
           return;
         }
 
-        if (foundProfile.role !== 'admin') {
+        const eligibleRoleLabel = await resolveOtpEligibilityServer({
+          profile: foundProfile,
+          tokenOrServiceKey: serviceKey,
+          anonKey,
+          isService: true,
+        });
+
+        if (!eligibleRoleLabel) {
           res.status(403).json({
             error:
-              'Email OTP self-reset is for Admin and Head Teacher accounts. Teachers and learners can ask their Head Teacher for a password reset.',
+              'Email OTP password reset is available for Head Teachers, DOS, Platform Admins, and leadership roles (Manager, Director, Principal, Deputy Head). Learners, teachers, and regular staff must request a reset through their Head Teacher account.',
           });
           return;
         }
@@ -5846,9 +5982,7 @@ async function startServer() {
         actorUserId = targetUserId;
         targetUsername = String(foundProfile.username ?? identifier);
         targetName = String(foundProfile.name ?? targetUsername);
-        actionLabel = foundProfile.school_id
-          ? 'Head Teacher password reset'
-          : 'Platform Admin password reset';
+        actionLabel = `${eligibleRoleLabel} password reset`;
 
         destinationEmail = await resolveUserEmailServer({
           userId: targetUserId,
@@ -5865,12 +5999,6 @@ async function startServer() {
           res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
           return;
         }
-        if (auth.user.role !== 'admin') {
-          res.status(403).json({
-            error: 'Only Platform Admin and Head Teachers can use Email OTP password reset.',
-          });
-          return;
-        }
 
         actorUserId = auth.user.userId;
         const profRes = await fetch(
@@ -5880,15 +6008,33 @@ async function startServer() {
         const callerRows = profRes.ok
           ? ((await profRes.json()) as Array<Record<string, unknown>>)
           : [];
-        const callerProf = callerRows[0] ?? {};
+        const callerProf = callerRows[0] ?? {
+          id: auth.user.userId,
+          username: auth.user.username,
+          role: auth.user.role,
+          school_id: auth.user.schoolId,
+        };
+
+        const callerRoleLabel = await resolveOtpEligibilityServer({
+          profile: callerProf,
+          tokenOrServiceKey: serviceKey || token,
+          anonKey,
+          isService: Boolean(serviceKey),
+        });
+
+        if (!callerRoleLabel) {
+          res.status(403).json({
+            error:
+              'Email OTP password reset is only available for Head Teachers, DOS, Platform Admins, and leadership roles (Manager, Director, Principal, Deputy Head). Please ask your Head Teacher for a password reset.',
+          });
+          return;
+        }
 
         if (scope === 'self_authenticated') {
           targetUserId = auth.user.userId;
           targetUsername = auth.user.username;
           targetName = auth.user.name;
-          actionLabel = auth.user.isPlatformAdmin
-            ? 'Platform Admin password reset'
-            : 'Head Teacher password reset';
+          actionLabel = `${callerRoleLabel} password reset`;
           destinationEmail = await resolveUserEmailServer({
             userId: auth.user.userId,
             schoolId: auth.user.schoolId,
@@ -6248,13 +6394,17 @@ async function startServer() {
       }
 
       const profRole = String(foundProfile.role ?? '').toLowerCase();
-      const profTrole = String(foundProfile.trole ?? '').toLowerCase();
       const targetUserId = String(foundProfile.id);
       const targetUsername = String(foundProfile.username ?? identifier);
       const targetName = String(foundProfile.name ?? targetUsername);
-      const isPrivilegedOtpRole = profRole === 'admin' || profTrole === 'head';
+      const eligibleRoleLabel = await resolveOtpEligibilityServer({
+        profile: foundProfile,
+        tokenOrServiceKey: serviceKey,
+        anonKey,
+        isService: true,
+      });
 
-      if (!isPrivilegedOtpRole) {
+      if (!eligibleRoleLabel) {
         const roleLabel =
           profRole === 'teacher' ? 'Staff / Teacher' : 'Learner';
         res.json({
@@ -6263,14 +6413,13 @@ async function startServer() {
           username: targetUsername,
           name: targetName,
           roleLabel,
-          message: 'Check with your Head Teacher to get your reset password.',
+          message:
+            'Email OTP reset is reserved for Head Teachers, DOS, Platform Admins, and leadership roles (Manager, Director). Please request a password reset through your Head Teacher account.',
         });
         return;
       }
 
-      const actionLabel = !foundProfile.school_id
-        ? 'Platform Admin password reset'
-        : 'Head Teacher password reset';
+      const actionLabel = `${eligibleRoleLabel} password reset`;
 
       const destinationEmail = await resolveUserEmailServer({
         userId: targetUserId,

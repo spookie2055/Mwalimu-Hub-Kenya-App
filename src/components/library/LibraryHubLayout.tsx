@@ -686,18 +686,10 @@ export function LibraryHubLayout({
   );
 
   return (
-    <div
-      className={
-        standalone
-          ? 'min-h-screen bg-gradient-to-br from-[#c9e4ff] via-[#e2f0ff] to-[#eef6ff] p-1.5 sm:p-3 lg:p-4'
-          : 'w-full min-w-0'
-      }
-    >
+    <div className="w-full min-h-dvh min-w-0 bg-white">
       <div
-        className={`mx-auto w-full bg-white text-slate-900 flex flex-col lg:flex-row overflow-hidden ${
-          standalone
-            ? 'max-w-[1600px] min-h-[calc(100vh-1.5rem)] sm:min-h-[calc(100vh-2rem)] rounded-[20px] sm:rounded-[24px] shadow-[0_18px_48px_rgba(30,64,175,0.10)] border border-white/80'
-            : 'rounded-[20px] shadow-[0_10px_32px_rgba(30,64,175,0.07)] border border-slate-200/80 min-h-[70vh]'
+        className={`w-full min-h-dvh bg-white text-slate-900 flex flex-col lg:flex-row overflow-x-clip ${
+          standalone ? '' : ''
         }`}
       >
         {/* LEFT SIDEBAR — Desktop */}

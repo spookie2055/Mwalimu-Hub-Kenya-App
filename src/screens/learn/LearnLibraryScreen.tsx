@@ -787,7 +787,7 @@ export function LearnLibraryScreen() {
         Promise.all([refetch(), refetchAssignments(), refetchSubmissions(), refetchRats()])
       }
     >
-      <div className="pb-20 min-w-0">
+      <div className="w-full min-w-0">
         <LibraryHubLayout
           exitTo="/learn"
           exitLabel="Exit Library"

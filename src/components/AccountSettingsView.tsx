@@ -22,7 +22,13 @@ import {
   saveMyNotificationPreferences,
 } from '../lib/emailService';
 import { resizeImageUnderLimit } from '../lib/imageResize';
-import { sendPasswordResetOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
+import {
+  EMAIL_OTP_BLOCKED_MESSAGE,
+  EMAIL_OTP_ELIGIBLE_SUMMARY,
+  isEligibleForEmailOtpReset,
+  sendPasswordResetOtp,
+  verifyOtpAndResetPassword,
+} from '../lib/otpAuth';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
 import { AppUpdateButton } from './PWAInstallButton';
 import { BrandCustomizerSection } from './BrandCustomizerSection';
@@ -51,6 +57,7 @@ export function AccountSettingsView() {
   const { dataSaver, setDataSaver, sessionBytesLabel, resetSessionCounter } = useLowData();
   const { showError, showSuccess } = useToast();
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
+  const { docs: schoolSettingsDocs } = useDocs('school');
 
   // Email notification preferences (`notification_preferences` RLS table)
   const [notifPrefs, setNotifPrefs] = useState({
@@ -251,7 +258,23 @@ export function AccountSettingsView() {
     }
   };
 
-  const canUseEmailOtp = profile.role === 'admin';
+  const schoolSettingsBody =
+    (schoolSettingsDocs.find((d) => d.path === 'school/settings')?.body as Record<string, unknown> | undefined) ??
+    null;
+  const staffRolesForOtp = getStaffRolesMap(staffContactsDocs);
+  const canUseEmailOtp = isEligibleForEmailOtpReset(
+    {
+      id: profile.id,
+      username: profile.username,
+      school_id: profile.school_id,
+      role: profile.role,
+      trole: profile.trole,
+    },
+    {
+      schoolSettingsBody,
+      staffContactsRoles: staffRolesForOtp,
+    }
+  );
 
   const handleSendSelfOtp = async () => {
     setPasswordFormError(null);
@@ -591,6 +614,10 @@ export function AccountSettingsView() {
             </div>
           )}
         </div>
+
+        <p className="text-xs font-medium text-[var(--mh-muted)]">
+          {canUseEmailOtp ? EMAIL_OTP_ELIGIBLE_SUMMARY : EMAIL_OTP_BLOCKED_MESSAGE}
+        </p>
 
         <form onSubmit={handlePasswordChange} className="space-y-3.5 max-w-lg" noValidate>
           {pwResetMode === 'otp' && canUseEmailOtp ? (

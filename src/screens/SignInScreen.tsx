@@ -6,17 +6,12 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PRODUCT_POWERED_BY } from '../lib/brand';
 import {
-  sendSupabaseEmailRecoveryOtp,
-  verifySupabaseRecoveryOtpAndUpdatePassword,
-} from '../lib/emailService';
-import { detectAndSendForgotPasswordOtp, verifyOtpAndResetPassword } from '../lib/otpAuth';
+  EMAIL_OTP_ELIGIBLE_SUMMARY,
+  detectAndSendForgotPasswordOtp,
+  verifyOtpAndResetPassword,
+} from '../lib/otpAuth';
 import { initScrollMotion } from '../lib/scrollMotion';
 import { isSupabaseConfigured } from '../lib/supabase';
-
-function isRealEmailAddress(val: string): boolean {
-  const trimmed = val.trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) && !trimmed.endsWith('@mwalimuhub.app');
-}
 
 /**
  * Transparent-background Mwalimu Hub monogram mark for dark surfaces.
@@ -43,7 +38,7 @@ function MwalimuTransparentLogo({ className = 'h-12 w-auto' }: { className?: str
 }
 
 export function SignInScreen() {
-  const { signIn, returnToPath } = useAuth();
+  const { signIn, requestPasswordReset, returnToPath } = useAuth();
   const { showError, showSuccess, showToast } = useToast();
 
   const [mode, setMode] = useState<'signin' | 'forgot'>('signin');
@@ -53,10 +48,13 @@ export function SignInScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [contactHeadNotice, setContactHeadNotice] = useState<string | null>(null);
+  const [contactHeadTarget, setContactHeadTarget] = useState<{ username: string; roleLabel: string } | null>(null);
+  const [headRequestSent, setHeadRequestSent] = useState(false);
+  const [sendingHeadRequest, setSendingHeadRequest] = useState(false);
   const [otpResetNotice, setOtpResetNotice] = useState<string | null>(null);
 
-  // Email / Username OTP state
-  const [otpFlow, setOtpFlow] = useState<'username' | 'supabase_email'>('username');
+  // Email / Username OTP state (always validated server-side for eligible leadership roles)
+  const [otpFlow, setOtpFlow] = useState<'username' | 'email'>('email');
   const [otpEmail, setOtpEmail] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
@@ -105,38 +103,28 @@ export function SignInScreen() {
     e?.preventDefault();
     setFormError(null);
     setContactHeadNotice(null);
+    setContactHeadTarget(null);
+    setHeadRequestSent(false);
 
-    const ident = otpFlow === 'supabase_email' ? (otpEmail || username).trim() : username.trim();
+    const ident = otpFlow === 'email' ? (otpEmail || username).trim() : username.trim();
     if (!ident) {
       setFormError(
-        otpFlow === 'supabase_email'
-          ? 'Enter your registered email address first.'
-          : 'Enter your username or recovery email first.'
+        otpFlow === 'email'
+          ? 'Enter your registered recovery email address first.'
+          : 'Enter your username first.'
       );
       return;
     }
 
     setSubmitting(true);
     try {
-      if (otpFlow === 'supabase_email' || isRealEmailAddress(ident)) {
-        const cleanEmail = ident.toLowerCase();
-        await sendSupabaseEmailRecoveryOtp(cleanEmail);
-        setOtpFlow('supabase_email');
-        setOtpEmail(cleanEmail);
-        setOtpChallengeId(null);
-        setOtpMaskedEmail(cleanEmail);
-        setOtpSent(true);
-        setResendCooldown(60);
-        showSuccess('If an account matches that email, a 6-digit OTP code has been sent.');
-        return;
-      }
-
+      // Always check eligibility on the server first so only Head Teacher, DOS,
+      // Platform Admin, Manager, Director, and other leadership roles receive an Email OTP.
       const res = await detectAndSendForgotPasswordOtp(ident);
       if (res.username) {
         setUsername(res.username);
       }
       if (res.flow === 'otp') {
-        setOtpFlow('username');
         setOtpChallengeId(res.challengeId);
         setOtpMaskedEmail(res.maskedEmail);
         setOtpSent(true);
@@ -145,8 +133,13 @@ export function SignInScreen() {
       } else {
         setOtpChallengeId(null);
         setOtpSent(false);
+        setContactHeadTarget({
+          username: res.username || ident,
+          roleLabel: res.roleLabel || 'User',
+        });
         setContactHeadNotice(
-          res.message || 'Check with your Head Teacher to get your reset password.'
+          res.message ||
+            'Please request a password reset through your Head Teacher account.'
         );
       }
     } catch (err) {
@@ -158,11 +151,35 @@ export function SignInScreen() {
     }
   };
 
+  const handleRequestHeadTeacherReset = async () => {
+    const targetUsername = (contactHeadTarget?.username || username).trim();
+    if (!targetUsername) {
+      setFormError('Enter your username first so your Head Teacher can identify your account.');
+      return;
+    }
+    setFormError(null);
+    setSendingHeadRequest(true);
+    try {
+      await requestPasswordReset(targetUsername);
+      setHeadRequestSent(true);
+      showSuccess('Password reset request sent to your Head Teacher.');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not send request. Please contact your Head Teacher directly.';
+      setFormError(msg);
+      showError(err);
+    } finally {
+      setSendingHeadRequest(false);
+    }
+  };
+
   const handleVerifyOtpReset = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    if (!otpSent && !otpChallengeId) {
+    if (!otpChallengeId) {
       setFormError('Request an OTP code first.');
       return;
     }
@@ -181,24 +198,12 @@ export function SignInScreen() {
 
     setSubmitting(true);
     try {
-      if (otpFlow === 'supabase_email') {
-        await verifySupabaseRecoveryOtpAndUpdatePassword({
-          email: otpEmail,
-          otp: otpCode.trim(),
-          newPassword: otpNewPassword,
-        });
-      } else {
-        if (!otpChallengeId) {
-          setFormError('Request an OTP code first.');
-          return;
-        }
-        const res = await verifyOtpAndResetPassword({
-          challengeId: otpChallengeId,
-          otp: otpCode.trim(),
-          newPassword: otpNewPassword,
-        });
-        if (res.username) setUsername(res.username);
-      }
+      const res = await verifyOtpAndResetPassword({
+        challengeId: otpChallengeId,
+        otp: otpCode.trim(),
+        newPassword: otpNewPassword,
+      });
+      if (res.username) setUsername(res.username);
 
       setPassword('');
       setOtpChallengeId(null);
@@ -207,6 +212,8 @@ export function SignInScreen() {
       setOtpNewPassword('');
       setOtpConfirmPassword('');
       setContactHeadNotice(null);
+      setContactHeadTarget(null);
+      setHeadRequestSent(false);
       setResendCooldown(0);
       setMode('signin');
       setOtpResetNotice('Password updated via email OTP. Sign in with your new password.');
@@ -224,6 +231,8 @@ export function SignInScreen() {
     setMode(next);
     setFormError(null);
     setContactHeadNotice(null);
+    setContactHeadTarget(null);
+    setHeadRequestSent(false);
     if (next === 'signin') {
       setOtpChallengeId(null);
       setOtpSent(false);
@@ -376,32 +385,69 @@ export function SignInScreen() {
 
               <p className="text-xs font-medium text-white/75 leading-relaxed">
                 {otpSent || otpChallengeId
-                  ? 'Enter the 6-digit OTP code sent from noreply@mwalimuhubkenya.co.ke.'
-                  : 'Enter your registered email for a 6-digit OTP, or your school username.'}
+                  ? 'Enter the 6-digit OTP code sent to your recovery email.'
+                  : EMAIL_OTP_ELIGIBLE_SUMMARY}
               </p>
 
               {contactHeadNotice ? (
                 <div className="space-y-3">
                   <div
                     role="status"
-                    className="rounded-xl bg-white/15 px-3.5 py-3 text-xs text-white font-semibold leading-relaxed"
+                    className="rounded-xl bg-white/15 px-3.5 py-3 text-xs text-white font-semibold leading-relaxed space-y-1.5"
                   >
-                    {contactHeadNotice}
+                    <p>{contactHeadNotice}</p>
+                    {contactHeadTarget?.username && (
+                      <p className="text-white/75 text-[11px]">
+                        Account: @{contactHeadTarget.username} ({contactHeadTarget.roleLabel})
+                      </p>
+                    )}
                   </div>
+
+                  {headRequestSent ? (
+                    <div
+                      role="status"
+                      className="rounded-xl bg-emerald-400/20 border border-emerald-300/35 px-3.5 py-2.5 text-xs font-bold text-emerald-100 text-center"
+                    >
+                      Request sent! Your Head Teacher can approve it and share your temporary password.
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={sendingHeadRequest}
+                      onClick={() => void handleRequestHeadTeacherReset()}
+                      className="w-full h-11 rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] text-xs font-extrabold"
+                    >
+                      {sendingHeadRequest
+                        ? 'Sending request...'
+                        : 'Request reset from Head Teacher'}
+                    </button>
+                  )}
+
+                  {formError && (
+                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
+                      {formError}
+                    </p>
+                  )}
+
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setContactHeadNotice(null)}
-                      className="flex-1 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                      onClick={() => {
+                        setContactHeadNotice(null);
+                        setContactHeadTarget(null);
+                        setHeadRequestSent(false);
+                        setFormError(null);
+                      }}
+                      className="flex-1 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
                     >
-                      Try again
+                      Try another account
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('signin')}
-                      className="flex-1 h-11 rounded-full bg-white text-[#002831] text-xs font-extrabold"
+                      className="flex-1 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-extrabold"
                     >
-                      LOGIN
+                      Back to Login
                     </button>
                   </div>
                 </div>
@@ -411,11 +457,11 @@ export function SignInScreen() {
                     <button
                       type="button"
                       onClick={() => {
-                        setOtpFlow('supabase_email');
+                        setOtpFlow('email');
                         setFormError(null);
                       }}
                       className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        otpFlow === 'supabase_email' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
+                        otpFlow === 'email' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
                       }`}
                     >
                       <Mail className="h-3.5 w-3.5" aria-hidden="true" />
@@ -436,7 +482,7 @@ export function SignInScreen() {
                     </button>
                   </div>
 
-                  {otpFlow === 'supabase_email' ? (
+                  {otpFlow === 'email' ? (
                     <input
                       id="reset-email"
                       type="email"
@@ -476,11 +522,15 @@ export function SignInScreen() {
                     className="w-full h-[46px] rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] font-extrabold text-xs tracking-wide uppercase"
                   >
                     {submitting
-                      ? 'Please wait...'
-                      : otpFlow === 'supabase_email'
+                      ? 'Checking account...'
+                      : otpFlow === 'email'
                         ? 'Send 6-digit OTP'
                         : 'Continue'}
                   </button>
+
+                  <p className="text-[11px] font-medium text-white/60 text-center leading-snug">
+                    Learners, teachers, and regular staff: enter your username above to request a reset through your Head Teacher.
+                  </p>
                 </form>
               ) : (
                 <form onSubmit={handleVerifyOtpReset} className="space-y-3" noValidate>
