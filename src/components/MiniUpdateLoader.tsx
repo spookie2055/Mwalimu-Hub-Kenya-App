@@ -3,8 +3,10 @@ import { CheckCircle2, GitBranch, RefreshCw } from 'lucide-react';
 import { useAppUpdate } from '../context/AppUpdateContext';
 import { useAuth } from '../context/AuthContext';
 import { AppUpdatesSheet } from './AppUpdatesSheet';
+import { useHasActiveFab } from './m3/M3Fab';
 
 export function MiniUpdateLoader() {
+  const hasFab = useHasActiveFab();
   const { isPlatformAdmin } = useAuth();
   const {
     currentVersion,
@@ -30,9 +32,15 @@ export function MiniUpdateLoader() {
       ? `GitHub Sync · ${commitShort || `v${currentVersion}`}`
       : `Live · v${currentVersion}`;
 
+  const loaderBottomClass = hasFab
+    ? 'bottom-[calc(226px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[166px]'
+    : 'bottom-[calc(154px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[84px]';
+
   return (
     <>
-      <div className="fixed right-3.5 bottom-[calc(154px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[76px] min-[600px]:right-5 z-20 print:hidden pointer-events-auto">
+      <div
+        className={`fixed right-3.5 min-[600px]:right-5 z-20 print:hidden pointer-events-auto transition-[bottom] duration-200 ${loaderBottomClass}`}
+      >
         <button
           type="button"
           onClick={() => setSheetOpen(true)}

@@ -197,6 +197,7 @@ export function TeachCommunicationsScreen({
   const { docs: schoolDocs } = useDocs('school');
   const { docs: learnerDocs } = useDocs('learners');
   const { docs: staffContactDocs, refetch: refetchStaffContacts } = useDocs('staff_contacts');
+  const { docs: addressBookDocs } = useDocs('address_book');
 
   const headTeacher = isHeadTeacher(profile) || isPlatformAdmin;
   const assignEntries = useMemo(() => getAssignEntries(profile), [profile]);
@@ -320,15 +321,31 @@ export function TeachCommunicationsScreen({
     }
   }, [searchParams, setSearchParams]);
 
-  // Staff phones map from docs ('staff_contacts/main')
+  // Staff phones map from docs ('staff_contacts/main') merged with unified 'address_book/main'
   const staffPhoneMap = useMemo(() => {
+    const out: Record<string, unknown> = {};
+    const bookDoc =
+      addressBookDocs.find((d) => d.path === 'address_book/main') ?? addressBookDocs[0];
+    const bookEntries = bookDoc?.body?.entries;
+    if (bookEntries && typeof bookEntries === 'object' && !Array.isArray(bookEntries)) {
+      for (const [id, entry] of Object.entries(bookEntries as Record<string, unknown>)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const rec = entry as Record<string, unknown>;
+        if (rec.phone) {
+          out[id] = rec.phone;
+          if (typeof rec.username === 'string' && rec.username) {
+            out[rec.username] = rec.phone;
+          }
+        }
+      }
+    }
     const doc = staffContactDocs.find((d) => d.path === 'staff_contacts/main') ?? staffContactDocs[0];
     const rawPhones = doc?.body?.phones;
     if (rawPhones && typeof rawPhones === 'object') {
-      return rawPhones as Record<string, unknown>;
+      Object.assign(out, rawPhones as Record<string, unknown>);
     }
-    return {};
-  }, [staffContactDocs]);
+    return out;
+  }, [staffContactDocs, addressBookDocs]);
 
   // Active learners & parent phones
   const activeLearners = useMemo(() => {

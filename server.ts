@@ -6510,6 +6510,331 @@ async function startServer() {
     }
   });
 
+  // Save completed / partial profile details directly to profiles + staff_contacts + address_book + learner record
+  app.post('/api/profile/complete', async (req: Request, res: Response) => {
+    const anonKey = resolveAnonKey(req);
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+    const token = getBearerToken(req);
+    const auth = await verifyAnyUserToken(token, anonKey);
+    if (!auth.ok || !auth.user) {
+      res.status(auth.status).json({ error: auth.message || 'Sign in required.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const userId = auth.user.userId;
+    const isStudent = auth.user.role === 'student';
+
+    const cleanName = cleanInput(body.fullName ?? body.name, 140);
+    const cleanPhone = cleanInput(body.phone, 40);
+    const rawEmail = cleanInput(body.email, 160).toLowerCase();
+    const cleanCounty = cleanInput(body.county, 100);
+    const cleanRoleDetail = cleanInput(body.roleDetail, 120);
+    const cleanGuardianName = cleanInput(body.guardianName, 140);
+    const cleanGuardianPhone = cleanInput(body.guardianPhone, 40);
+    const cleanTsc = cleanInput(body.tsc, 60);
+    const cleanBio = cleanInput(body.bio, 500);
+    const cleanKemisCode = isStudent ? cleanInput(body.kemisCode, 60) : '';
+    const cleanUpiOrTsc = isStudent ? cleanInput(body.upiOrTsc, 60) : '';
+    const completed = body.completed === true;
+    const deferred = body.deferred === true;
+    const pct = Math.max(0, Math.min(100, Math.round(Number(body.pct) || 0)));
+
+    if (rawEmail && !isRealEmail(rawEmail)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+
+    // Safe photo validation: allow empty string, https:// URL, or raster base64 data URI <= 400 KB
+    let safePhoto: string | null = null;
+    if (typeof body.photo === 'string') {
+      const trimmedPhoto = body.photo.trim();
+      if (trimmedPhoto === '') {
+        safePhoto = '';
+      } else if (/^https:\/\/[^\s]+$/i.test(trimmedPhoto) && trimmedPhoto.length <= 1024) {
+        safePhoto = trimmedPhoto;
+      } else if (
+        /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmedPhoto) &&
+        trimmedPhoto.length <= 420_000
+      ) {
+        safePhoto = trimmedPhoto;
+      } else {
+        res.status(400).json({
+          error: 'Unsupported or oversized profile photo. Choose a JPG, PNG, or WebP image.',
+        });
+        return;
+      }
+    }
+
+    const requestedSchoolId = cleanInput(body.schoolId, 80);
+    const schoolId = auth.user.isPlatformAdmin
+      ? requestedSchoolId || auth.user.schoolId || ''
+      : auth.user.schoolId || '';
+
+    const dbKey = serviceKey || token;
+    const isService = Boolean(serviceKey);
+    const headers = supabaseHeaders(dbKey, anonKey, isService);
+
+    const warnings: string[] = [];
+    const updated = {
+      profile: false,
+      completion: false,
+      staffContacts: false,
+      addressBook: false,
+      learner: false,
+    };
+
+    // 1. Fetch existing profile row to preserve fields and resolve learner_id
+    let currentProfile: Record<string, unknown> = {};
+    try {
+      const pRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*&limit=1`,
+        { headers }
+      );
+      if (pRes.ok) {
+        const rows = (await pRes.json()) as Array<Record<string, unknown>>;
+        currentProfile = rows[0] ?? {};
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    // 2. Patch profiles row directly (name, photo, tsc, recovery_email)
+    const profilePatch: Record<string, unknown> = {};
+    if (cleanName) profilePatch.name = cleanName;
+    if (safePhoto !== null) profilePatch.photo = safePhoto || null;
+    if (!isStudent && body.tsc !== undefined) profilePatch.tsc = cleanTsc || null;
+    if (rawEmail) profilePatch.recovery_email = rawEmail;
+
+    if (Object.keys(profilePatch).length > 0) {
+      try {
+        const patchRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+          {
+            method: 'PATCH',
+            headers: { ...headers, Prefer: 'return=minimal' },
+            body: JSON.stringify(profilePatch),
+          }
+        );
+        if (patchRes.ok) {
+          updated.profile = true;
+        } else {
+          // Fallback: retry field-by-field if an optional column (e.g. recovery_email or tsc) is missing
+          let anyOk = false;
+          for (const [k, v] of Object.entries(profilePatch)) {
+            const singleRes = await fetch(
+              `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+              {
+                method: 'PATCH',
+                headers: { ...headers, Prefer: 'return=minimal' },
+                body: JSON.stringify({ [k]: v }),
+              }
+            );
+            if (singleRes.ok) anyOk = true;
+          }
+          updated.profile = anyOk;
+          if (!anyOk) warnings.push('Could not update main profile record.');
+        }
+      } catch {
+        warnings.push('Could not reach profile database.');
+      }
+    }
+
+    // 3. Also sync auth user_metadata (recovery_email, name, tsc) when service key is available
+    if (isService && (rawEmail || cleanName || cleanTsc)) {
+      try {
+        await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+          method: 'PUT',
+          headers: supabaseHeaders(serviceKey, anonKey, true),
+          body: JSON.stringify({
+            user_metadata: {
+              ...(cleanName ? { name: cleanName } : {}),
+              ...(rawEmail ? { recovery_email: rawEmail } : {}),
+              ...(!isStudent && cleanTsc ? { tsc: cleanTsc } : {}),
+              ...(cleanPhone ? { phone: cleanPhone } : {}),
+            },
+          }),
+        });
+      } catch {
+        // Non-fatal metadata sync
+      }
+    }
+
+    const effectiveName = cleanName || String(currentProfile.name ?? auth.user.name ?? auth.user.username);
+    const effectiveUsername = String(currentProfile.username ?? auth.user.username ?? '');
+    const effectivePhoto =
+      safePhoto !== null
+        ? safePhoto
+        : typeof currentProfile.photo === 'string'
+        ? currentProfile.photo
+        : '';
+
+    const addressEntry: Record<string, unknown> = {
+      id: userId,
+      username: effectiveUsername,
+      name: effectiveName,
+      kind: isStudent ? 'learner' : 'staff',
+      role: auth.user.role,
+      updatedAt: Date.now(),
+    };
+    if (cleanPhone) addressEntry.phone = cleanPhone;
+    if (rawEmail) addressEntry.email = rawEmail;
+    if (!isStudent && cleanTsc) addressEntry.tsc = cleanTsc;
+    if (cleanCounty) addressEntry.county = cleanCounty;
+    if (cleanRoleDetail) addressEntry.roleDetail = cleanRoleDetail;
+    if (!isStudent && cleanGuardianName) addressEntry.emergencyContact = cleanGuardianName;
+    if (isStudent && cleanGuardianName) addressEntry.guardianName = cleanGuardianName;
+    if (isStudent && cleanGuardianPhone) addressEntry.guardianPhone = cleanGuardianPhone;
+    if (isStudent && cleanUpiOrTsc) addressEntry.upi = cleanUpiOrTsc;
+    if (effectivePhoto) addressEntry.photo = effectivePhoto;
+
+    // 4. School-scoped docs: profile_completion, staff_contacts/main, address_book/main, learners/<id>
+    if (schoolId) {
+      const now = Date.now();
+      try {
+        await upsertSchoolDoc(
+          schoolId,
+          `profile_completion/user_${userId}`,
+          'profile_completion',
+          {
+            fullName: effectiveName,
+            phone: cleanPhone,
+            email: rawEmail,
+            county: cleanCounty,
+            roleDetail: cleanRoleDetail,
+            guardianName: cleanGuardianName,
+            guardianPhone: cleanGuardianPhone,
+            tsc: cleanTsc,
+            photo: effectivePhoto,
+            bio: cleanBio,
+            kemisCode: cleanKemisCode,
+            upiOrTsc: cleanUpiOrTsc,
+            completed,
+            deferred,
+            pct,
+            completedAt: completed ? now : null,
+            updatedAt: now,
+          },
+          dbKey,
+          anonKey,
+          isService
+        );
+        updated.completion = true;
+      } catch {
+        warnings.push('Could not save profile completion record.');
+      }
+
+      if (!isStudent) {
+        try {
+          const existingStaff =
+            (await readSchoolDoc(schoolId, 'staff_contacts/main', dbKey, anonKey, isService).catch(
+              () => null
+            )) ?? {};
+          const mergeMap = (mapKey: string, val: unknown) => {
+            const existingMap =
+              existingStaff[mapKey] &&
+              typeof existingStaff[mapKey] === 'object' &&
+              !Array.isArray(existingStaff[mapKey])
+                ? (existingStaff[mapKey] as Record<string, unknown>)
+                : {};
+            return { ...existingMap, [userId]: val };
+          };
+
+          const staffPatch: Record<string, unknown> = {
+            addressBook: mergeMap('addressBook', addressEntry),
+            updatedAt: now,
+          };
+          if (cleanPhone) staffPatch.phones = mergeMap('phones', cleanPhone);
+          if (rawEmail) staffPatch.emails = mergeMap('emails', rawEmail);
+          if (cleanTsc) staffPatch.tscs = mergeMap('tscs', cleanTsc);
+          if (cleanCounty) staffPatch.counties = mergeMap('counties', cleanCounty);
+
+          await upsertSchoolDoc(
+            schoolId,
+            'staff_contacts/main',
+            'staff_contacts',
+            staffPatch,
+            dbKey,
+            anonKey,
+            isService
+          );
+          updated.staffContacts = true;
+        } catch {
+          warnings.push('Could not update staff contacts.');
+        }
+      }
+
+      // Always add/update every contact (staff & learners) in school address_book/main
+      try {
+        const existingBook =
+          (await readSchoolDoc(schoolId, 'address_book/main', dbKey, anonKey, isService).catch(
+            () => null
+          )) ?? {};
+        const existingEntries =
+          existingBook.entries &&
+          typeof existingBook.entries === 'object' &&
+          !Array.isArray(existingBook.entries)
+            ? (existingBook.entries as Record<string, unknown>)
+            : {};
+
+        await upsertSchoolDoc(
+          schoolId,
+          'address_book/main',
+          'address_book',
+          {
+            entries: {
+              ...existingEntries,
+              [userId]: addressEntry,
+            },
+            updatedAt: now,
+          },
+          dbKey,
+          anonKey,
+          isService
+        );
+        updated.addressBook = true;
+      } catch {
+        warnings.push('Could not update school address book.');
+      }
+
+      // Sync learner document when a learner updates their contact details
+      const learnerId = cleanInput(currentProfile.learner_id, 80);
+      if (isStudent && learnerId) {
+        try {
+          const learnerPatch: Record<string, unknown> = { updatedAt: now };
+          if (cleanPhone || cleanGuardianPhone) {
+            learnerPatch.phone = cleanGuardianPhone || cleanPhone;
+          }
+          if (cleanGuardianName) learnerPatch.guardian = cleanGuardianName;
+          if (rawEmail) learnerPatch.email = rawEmail;
+          if (cleanCounty) learnerPatch.county = cleanCounty;
+          if (cleanUpiOrTsc) learnerPatch.upi = cleanUpiOrTsc;
+          if (effectivePhoto) learnerPatch.photo = effectivePhoto;
+
+          await upsertSchoolDoc(
+            schoolId,
+            `learners/${learnerId}`,
+            'learners',
+            learnerPatch,
+            dbKey,
+            anonKey,
+            isService
+          );
+          updated.learner = true;
+        } catch {
+          warnings.push('Learner record sync requires teacher approval.');
+        }
+      }
+    }
+
+    res.json({
+      ok: true,
+      updated,
+      warnings,
+      addressEntry,
+    });
+  });
+
   // User Behavior Analytics & Session Surveillance (Platform Admin exclusive view, authenticated event ingest)
   type SurveillanceEventType =
     | 'app_open'

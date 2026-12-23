@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { clearWafulaHistory } from '../lib/wafulaAssistantApi';
 import { useWafulaMinimized } from '../lib/wafulaPrefs';
 import { WafulaAssistantPanel } from './WafulaAssistantPanel';
+import { useHasActiveFab } from './m3/M3Fab';
 import { WafulaAvatar } from './ui/WafulaAvatar';
 
 const OPEN_EVENT = 'mh:open-wafula-assistant';
@@ -20,12 +21,14 @@ export function openWafulaAssistant(): void {
  * Floating "Ask Wafula" AI assistant button and popup drawer.
  * Accessible everywhere — signed in OR signed out (no login required).
  * Public chats clear automatically whenever the drawer is closed.
+ * Automatically stacks cleanly above any page-level <Fab /> (+ Add button).
  */
 export function WafulaAssistantWidget() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const { user } = useAuth();
   const { minimized, setMinimized } = useWafulaMinimized(Boolean(user));
+  const hasFab = useHasActiveFab();
 
   const handleClose = () => {
     clearWafulaHistory();
@@ -48,10 +51,16 @@ export function WafulaAssistantWidget() {
 
   if (isFullPageWafula) return null;
 
+  const launcherBottomClass = hasFab
+    ? 'bottom-[calc(162px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[100px]'
+    : 'bottom-[calc(92px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-5';
+
   return (
     <>
       {!open && (
-        <div className="fixed right-3.5 bottom-[calc(92px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-5 min-[600px]:right-5 z-40 print:hidden">
+        <div
+          className={`fixed right-3.5 min-[600px]:right-5 z-30 print:hidden transition-[bottom] duration-200 ${launcherBottomClass}`}
+        >
           {minimized ? (
             <div className="flex items-center gap-1.5">
               <button

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -9,14 +9,18 @@ import {
   Save,
   SkipForward,
   Sparkles,
+  Trash2,
   Upload,
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useDocs } from '../hooks/useDocs';
-import { callEdgeFunction } from '../lib/api';
-import { saveDoc } from '../lib/docs';
+import {
+  cleanEmailValue,
+  getStaffContactField,
+  saveCompleteProfile,
+} from '../lib/addressBook';
 import { resizeImageUnderLimit } from '../lib/imageResize';
 import {
   getStaffContactPhone,
@@ -67,7 +71,7 @@ export function ProfileCompletionGate({
   onUnlocked: () => void;
   manuallyOpened?: boolean;
 }) {
-  const { profile, activeSchool, refreshProfile } = useAuth();
+  const { profile, activeSchool, activeSchoolId, refreshProfile } = useAuth();
   const { showError, showSuccess } = useToast();
   const { docs: completionDocs, loading: loadingCompletion } = useDocs('profile_completion');
   const { docs: learnerDocs, loading: loadingLearners } = useDocs('learners');
@@ -110,22 +114,45 @@ export function ProfileCompletionGate({
   const [kemisCode, setKemisCode] = useState('');
   const [upiOrTsc, setUpiOrTsc] = useState('');
   const [resizingPhoto, setResizingPhoto] = useState(false);
+  const [photoMessage, setPhotoMessage] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [activePart, setActivePart] = useState<'contact' | 'learner' | 'personal' | 'kemis'>('contact');
   const [saving, setSaving] = useState(false);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const hydratedRef = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
 
   const waitingForDocs =
     !manuallyOpened &&
     (loadingCompletion || loadingSchool || (isStudent ? loadingLearners : loadingStaffContacts));
 
-  // Hydrate initial values from stored draft -> profile -> learner/staff_contacts/school doc
+  const docsReady =
+    !loadingCompletion && !loadingSchool && (isStudent ? !loadingLearners : !loadingStaffContacts);
+
+  // Hydrate initial values ONCE per user once docs settle so background refetches
+  // never overwrite typed values or an uploaded profile photo.
   useEffect(() => {
     if (!profile) return;
+    const isNewUser = hydratedRef.current !== profile.id;
+    if (!isNewUser && dirtyRef.current) return;
+    if (!isNewUser && !docsReady) return;
+    if (isNewUser && !docsReady && !manuallyOpened) {
+      // Wait for docs to finish loading on initial gate check before locking hydration
+      return;
+    }
+
     const b = (storedDoc?.body ?? {}) as Record<string, unknown>;
     const rawProfile = profile as unknown as Record<string, unknown>;
     const lb = (matchingLearnerDoc?.body ?? {}) as Record<string, unknown>;
     const sb = (settingsDoc?.body?.school ?? {}) as Record<string, unknown>;
-    const staffPhone = getStaffContactPhone(staffContactsDocs, profile.id);
+    const staffPhone =
+      getStaffContactPhone(staffContactsDocs, profile.id) ||
+      getStaffContactField(staffContactsDocs, 'phones', profile.id, profile.username);
+    const staffEmail = getStaffContactField(staffContactsDocs, 'emails', profile.id, profile.username);
+    const staffTsc = getStaffContactField(staffContactsDocs, 'tscs', profile.id, profile.username);
+    const staffCounty = getStaffContactField(staffContactsDocs, 'counties', profile.id, profile.username);
 
     const rawRecoveryEmail =
       typeof rawProfile.recovery_email === 'string'
@@ -136,18 +163,18 @@ export function ProfileCompletionGate({
 
     const nextFullName = firstText(b.fullName, profile.name);
     const nextPhone = firstText(b.phone, staffPhone, lb.phone);
-    const nextEmail = firstText(b.email, rawRecoveryEmail);
-    const nextCounty = firstText(b.county, sb.county, activeSchool?.county);
+    const nextEmail = firstText(b.email, staffEmail, rawRecoveryEmail, lb.email);
+    const nextCounty = firstText(b.county, staffCounty, lb.county, sb.county, activeSchool?.county);
     const nextRoleDetail = firstText(
       b.roleDetail,
       profile.cgrade,
       lb.grade,
-      profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff'
+      profile.role === 'admin' ? (profile.school_id ? 'Head Teacher' : 'Platform Admin') : 'Teaching & Staff'
     );
     const nextGuardianName = firstText(b.guardianName, lb.guardian);
     const nextGuardianPhone = firstText(b.guardianPhone, lb.phone);
-    const nextTsc = b.tsc !== undefined ? toText(b.tsc) : toText(profile.tsc);
-    const nextPhoto = firstText(b.photo, profile.photo);
+    const nextTsc = firstText(b.tsc, staffTsc, profile.tsc);
+    const nextPhoto = firstText(b.photo, profile.photo, lb.photo);
     const nextBio = toText(b.bio);
     const nextKemisCode = firstText(
       b.kemisCode,
@@ -169,9 +196,10 @@ export function ProfileCompletionGate({
     setBio(nextBio);
     setKemisCode(nextKemisCode);
     setUpiOrTsc(nextUpiOrTsc);
+    hydratedRef.current = profile.id;
 
     // Auto-unlock only when not manually opened from "Finish up" / Settings
-    if (!manuallyOpened && !waitingForDocs) {
+    if (!manuallyOpened && docsReady) {
       const computedDone = isStudent
         ? Boolean(
             nextPhone.trim() &&
@@ -183,7 +211,7 @@ export function ProfileCompletionGate({
           )
         : Boolean(
             nextPhone.trim() &&
-              nextEmail.trim() &&
+              cleanEmailValue(nextEmail) &&
               nextFullName.trim() &&
               nextRoleDetail.trim() &&
               nextPhoto.trim()
@@ -208,16 +236,22 @@ export function ProfileCompletionGate({
     staffContactsDocs,
     activeSchool,
     manuallyOpened,
-    waitingForDocs,
+    docsReady,
     onUnlocked,
   ]);
 
   if (!profile) return null;
 
-  // Completion checks: KEMIS is ONLY for learners; Staff have Contact details + Personal profile
+  const markDirty = () => {
+    dirtyRef.current = true;
+    setFormError(null);
+  };
+
+  // Completion checks: KEMIS is ONLY for learners; Staff have Contact details + Personal profile + Photo
+  const validEmail = cleanEmailValue(email);
   const contactDone = isStudent
-    ? Boolean(phone.trim() && (email.trim() || county.trim()))
-    : Boolean(phone.trim() && email.trim());
+    ? Boolean(phone.trim() && (validEmail || county.trim()))
+    : Boolean(phone.trim() && validEmail);
 
   const learnerDone = Boolean(roleDetail.trim() && guardianName.trim());
   const kemisDone = Boolean(kemisCode.trim() && upiOrTsc.trim());
@@ -241,17 +275,113 @@ export function ProfileCompletionGate({
   const pct = Math.round((completedParts / checks.length) * 100);
   const remainingSections = checks.filter((c) => !c.done).map((c) => c.label);
 
+  const persistProfile = async (opts: {
+    completed: boolean;
+    deferred: boolean;
+    overridePhoto?: string;
+    overridePct?: number;
+  }) => {
+    const nextPhoto = opts.overridePhoto !== undefined ? opts.overridePhoto : photo;
+    return saveCompleteProfile({
+      userId: profile.id,
+      username: profile.username,
+      role: profile.role,
+      schoolId: activeSchoolId || profile.school_id || null,
+      learnerId: profile.learner_id || null,
+      fullName: fullName.trim() || profile.name || profile.username,
+      phone: phone.trim(),
+      email: email.trim(),
+      county: county.trim(),
+      roleDetail: roleDetail.trim(),
+      guardianName: guardianName.trim(),
+      guardianPhone: guardianPhone.trim(),
+      tsc: tsc.trim(),
+      photo: nextPhoto.trim(),
+      bio: bio.trim(),
+      kemisCode: isStudent ? kemisCode.trim() : '',
+      upiOrTsc: isStudent ? upiOrTsc.trim() : '',
+      completed: opts.completed,
+      deferred: opts.deferred,
+      pct: opts.overridePct ?? pct,
+    });
+  };
+
+  const triggerPhotoPicker = () => {
+    setPhotoMessage(null);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+      photoInputRef.current.click();
+    }
+  };
+
   const handlePhotoUpload = async (file: File | null) => {
     if (!file) return;
+    setPhotoMessage(null);
+    setFormError(null);
+
+    if (file.type && !file.type.startsWith('image/')) {
+      const msg = 'Please choose an image file (JPG, PNG, or WebP).';
+      setPhotoMessage({ tone: 'error', text: msg });
+      showError(msg);
+      return;
+    }
+
     setResizingPhoto(true);
+    dirtyRef.current = true;
     try {
       const resized = await resizeImageUnderLimit(file, 240, 150 * 1024);
       setPhoto(resized);
-      showSuccess('Profile photo ready.');
+
+      // Immediately save the photo to the person's profile + address book so it is never lost
+      const nextCompleted = isStudent
+        ? contactDone && learnerDone && kemisDone
+        : contactDone && personalCoreDone && Boolean(resized.trim());
+      const nextDoneCount = isStudent
+        ? [contactDone, learnerDone, kemisDone].filter(Boolean).length
+        : [contactDone, personalCoreDone, Boolean(resized.trim())].filter(Boolean).length;
+      const nextPct = Math.round((nextDoneCount / checks.length) * 100);
+
+      const res = await persistProfile({
+        completed: nextCompleted,
+        deferred: !nextCompleted,
+        overridePhoto: resized,
+        overridePct: nextPct,
+      });
+      await refreshProfile().catch(() => {});
+
+      if (res.ok) {
+        setPhotoMessage({ tone: 'ok', text: 'Photo uploaded and saved to your profile.' });
+        showSuccess('Profile photo uploaded and saved.');
+      } else {
+        setPhotoMessage({ tone: 'ok', text: 'Photo ready — tap Save to finish syncing.' });
+      }
     } catch (err) {
-      showError(err);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not read this image. Please try a JPG, PNG, or WebP photo.';
+      setPhotoMessage({ tone: 'error', text: msg });
+      showError(msg);
     } finally {
       setResizingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    dirtyRef.current = true;
+    setPhoto('');
+    setPhotoMessage(null);
+    if (photoInputRef.current) photoInputRef.current.value = '';
+    try {
+      await persistProfile({
+        completed: false,
+        deferred: true,
+        overridePhoto: '',
+        overridePct: Math.max(0, Math.round(((completedParts - (photoDone ? 1 : 0)) / checks.length) * 100)),
+      });
+      await refreshProfile().catch(() => {});
+    } catch {
+      // Keep local removal
     }
   };
 
@@ -260,28 +390,10 @@ export function ProfileCompletionGate({
     setProfileCompletionDeferred(profile.id, true);
     setSaving(true);
     try {
-      if (docPath) {
-        await saveDoc(docPath, {
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          county: county.trim(),
-          roleDetail: roleDetail.trim(),
-          guardianName: guardianName.trim(),
-          guardianPhone: guardianPhone.trim(),
-          tsc: tsc.trim(),
-          photo: photo.trim(),
-          bio: bio.trim(),
-          kemisCode: isStudent ? kemisCode.trim() : '',
-          upiOrTsc: isStudent ? upiOrTsc.trim() : '',
-          completed: pct === 100,
-          deferred: pct < 100,
-          pct,
-          updatedAt: Date.now(),
-        });
-      }
+      await persistProfile({ completed: pct === 100, deferred: pct < 100 });
+      await refreshProfile().catch(() => {});
     } catch {
-      // Never trap the user on the gate if offline or save fails during skip
+      // Never trap the user on the gate if offline during skip
     } finally {
       setSaving(false);
       showSuccess(
@@ -294,14 +406,21 @@ export function ProfileCompletionGate({
   };
 
   const handleSaveDraft = async (unlockIfFull = false) => {
-    if (!docPath) {
-      onUnlocked();
+    setFormError(null);
+
+    if (email.trim() && !validEmail) {
+      const msg = 'Enter a valid email address (for example: teacher@school.ac.ke).';
+      setFormError(msg);
+      setActivePart('contact');
+      showError(msg);
       return;
     }
 
     if (unlockIfFull && pct < 100) {
       const firstIncomplete = checks.find((c) => !c.done);
-      showError(`Please complete remaining sections: ${remainingSections.join(', ')}`);
+      const msg = `Please complete remaining sections: ${remainingSections.join(', ')}`;
+      setFormError(msg);
+      showError(msg);
       if (firstIncomplete) setActivePart(firstIncomplete.tab);
       return;
     }
@@ -309,56 +428,20 @@ export function ProfileCompletionGate({
     setSaving(true);
     const done = pct === 100;
     try {
-      await saveDoc(docPath, {
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        county: county.trim(),
-        roleDetail: roleDetail.trim(),
-        guardianName: guardianName.trim(),
-        guardianPhone: guardianPhone.trim(),
-        tsc: tsc.trim(),
-        photo: photo.trim(),
-        bio: bio.trim(),
-        kemisCode: isStudent ? kemisCode.trim() : '',
-        upiOrTsc: isStudent ? upiOrTsc.trim() : '',
+      const result = await persistProfile({
         completed: done,
         deferred: !done,
-        pct,
-        completedAt: done ? Date.now() : null,
-        updatedAt: Date.now(),
       });
 
-      // Keep staff phone synced cleanly into staff_contacts/main
-      if (!isStudent && phone.trim()) {
-        const currentPhones =
-          (staffContactsDocs.find((d) => d.path === 'staff_contacts/main')?.body?.phones as Record<
-            string,
-            string
-          >) ?? {};
-        await saveDoc('staff_contacts/main', {
-          phones: { ...currentPhones, [profile.id]: phone.trim() },
-        }).catch(() => {});
-      }
-
-      // Sync profile fields (name, photo, optional TSC)
-      if (!isStudent) {
-        await callEdgeFunction('api', {
-          action: 'update_me',
-          name: fullName.trim() || profile.name,
-          username: profile.username,
-          photo: photo.trim() || null,
-          tsc: tsc.trim() || null,
-        }).catch(() => {});
-      }
-
-      // Sync recovery email on profile if provided
-      if (email.trim()) {
-        await callEdgeFunction('api', {
-          action: 'recovery_save',
-          recovery_email: email.trim(),
-          email: email.trim(),
-        }).catch(() => {});
+      if (!result.ok) {
+        const msg =
+          result.warnings[0] ||
+          'Could not save your profile details right now. Please check your connection and try again.';
+        if (unlockIfFull) {
+          setFormError(msg);
+          showError(msg);
+          return;
+        }
       }
 
       await refreshProfile().catch(() => {});
@@ -367,26 +450,30 @@ export function ProfileCompletionGate({
       if (done) {
         setProfileCompletionCache(profile.id, true);
         setProfileCompletionDeferred(profile.id, false);
-        showSuccess('Profile 100% complete! Welcome to Mwalimu Hub.');
+        showSuccess(
+          result.warnings.length > 0
+            ? 'Profile saved with a minor sync note. Welcome to Mwalimu Hub!'
+            : 'Profile 100% complete and added to the school address book!'
+        );
       } else {
         setProfileCompletionCache(profile.id, false);
         setProfileCompletionDeferred(profile.id, true);
         showSuccess(
-          `Progress saved (${pct}%). You can finish up later from Overview.`
+          `Progress saved (${pct}%) to your profile and address book. You can finish up later.`
         );
       }
 
-      // Crucial fix: always unlock / exit when Save & continue later or 100% complete is clicked
       onUnlocked();
     } catch (err) {
-      // If user clicked "Save & continue later", let them proceed rather than trapping them
+      const msg = err instanceof Error ? err.message : 'Could not save your profile details.';
+      setFormError(msg);
       if (!unlockIfFull) {
         setCachedProfilePct(profile.id, pct);
         setProfileCompletionDeferred(profile.id, true);
         showError('Saved locally — continuing to workspace.');
         onUnlocked();
       } else {
-        showError(err);
+        showError(msg);
       }
     } finally {
       setSaving(false);
@@ -440,7 +527,7 @@ export function ProfileCompletionGate({
                   <p className="text-xs font-semibold text-[var(--mh-muted)]">
                     {isStudent
                       ? `Hello ${profile.name || profile.username} · Contact, Learner & KEMIS details`
-                      : `Hello ${profile.name || profile.username} · Contact details & Personal profile (or skip and finish later)`}
+                      : `Hello ${profile.name || profile.username} · Saved to your profile & school address book`}
                   </p>
                 </div>
               </div>
@@ -485,6 +572,76 @@ export function ProfileCompletionGate({
             </div>
           </div>
 
+          {/* Always-visible Profile Photo Card (reliable button-triggered file picker + auto-save) */}
+          <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3.5 flex flex-wrap items-center gap-3.5">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/*"
+              disabled={resizingPhoto}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = '';
+                void handlePhotoUpload(file);
+              }}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+
+            {photo ? (
+              <img
+                src={photo}
+                alt={fullName || profile.username}
+                referrerPolicy="no-referrer"
+                className="h-16 w-16 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
+              />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-gradient-to-br from-[#3b5bff] to-[#0d1b5e] text-white flex items-center justify-center text-lg font-extrabold shrink-0">
+                {getInitials(fullName || profile.name || profile.username)}
+              </div>
+            )}
+
+            <div className="flex-1 min-w-[200px] space-y-2">
+              <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] flex items-center gap-1.5">
+                <Camera className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
+                <span>{isStudent ? 'Profile photo (optional)' : 'Profile photo *'}</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resizingPhoto}
+                  onClick={triggerPhotoPicker}
+                  className="btn-tonal !min-h-[40px] !px-3.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{resizingPhoto ? 'Uploading...' : photo ? 'Change photo' : 'Add photo'}</span>
+                </button>
+                {photo && (
+                  <button
+                    type="button"
+                    disabled={resizingPhoto}
+                    onClick={() => void handleRemovePhoto()}
+                    className="btn-tonal !min-h-[40px] !px-3 text-xs !bg-[var(--mh-be-bg)] !text-[var(--mh-be)] inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+              {photoMessage && (
+                <p
+                  role={photoMessage.tone === 'error' ? 'alert' : 'status'}
+                  className={`text-[11px] font-bold ${
+                    photoMessage.tone === 'error' ? 'text-[var(--mh-be)]' : 'text-[var(--mh-ee)]'
+                  }`}
+                >
+                  {photoMessage.text}
+                </p>
+              )}
+            </div>
+          </div>
+
           {/* Stepper Tabs */}
           <div className={`grid gap-2 ${isStudent ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {tabs.map((step) => {
@@ -524,35 +681,49 @@ export function ProfileCompletionGate({
             {activePart === 'contact' && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="mh-label block">Phone number *</label>
+                  <label htmlFor="pc-phone" className="mh-label block">
+                    Phone number *
+                  </label>
                   <input
+                    id="pc-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setPhone(e.target.value);
+                    }}
                     placeholder="e.g. 0712 345 678"
                     className="w-full"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="mh-label block">
+                  <label htmlFor="pc-email" className="mh-label block">
                     Email address {isStudent ? '' : '*'}
                   </label>
                   <input
+                    id="pc-email"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setEmail(e.target.value);
+                    }}
                     placeholder={isStudent ? 'e.g. parent@example.com' : 'e.g. teacher@school.ac.ke'}
                     className="w-full"
                   />
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
-                  <label className="mh-label block">
+                  <label htmlFor="pc-county" className="mh-label block">
                     County / Home town {isStudent ? '*' : '(optional)'}
                   </label>
                   <input
+                    id="pc-county"
                     type="text"
                     value={county}
-                    onChange={(e) => setCounty(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setCounty(e.target.value);
+                    }}
                     placeholder="e.g. Kiambu"
                     className="w-full"
                   />
@@ -562,94 +733,81 @@ export function ProfileCompletionGate({
 
             {/* Personal profile (Teachers & Staff — NO KEMIS) */}
             {!isStudent && activePart === 'personal' && (
-              <div className="space-y-4">
-                <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3.5 flex flex-wrap items-center gap-3.5">
-                  {photo ? (
-                    <img
-                      src={photo}
-                      alt={fullName || profile.username}
-                      referrerPolicy="no-referrer"
-                      className="h-16 w-16 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
-                    />
-                  ) : (
-                    <div className="h-16 w-16 rounded-full bg-gradient-to-br from-[#3b5bff] to-[#0d1b5e] text-white flex items-center justify-center text-lg font-extrabold shrink-0">
-                      {getInitials(fullName || profile.name || profile.username)}
-                    </div>
-                  )}
-
-                  <div className="flex-1 min-w-[200px] space-y-2">
-                    <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] flex items-center gap-1.5">
-                      <Camera className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
-                      <span>Profile picture *</span>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="btn-tonal !min-h-[42px] !px-3.5 text-xs cursor-pointer inline-flex items-center gap-1.5">
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{resizingPhoto ? 'Resizing...' : 'Upload photo'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={resizingPhoto}
-                          onChange={(e) => void handlePhotoUpload(e.target.files?.[0] ?? null)}
-                          className="sr-only"
-                        />
-                      </label>
-                      {photo && (
-                        <button
-                          type="button"
-                          onClick={() => setPhoto('')}
-                          className="btn-tonal !min-h-[42px] !px-3 text-xs !bg-[var(--mh-be-bg)] !text-[var(--mh-be)]"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="pc-fullname" className="mh-label block">
+                    Full name *
+                  </label>
+                  <input
+                    id="pc-fullname"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => {
+                      markDirty();
+                      setFullName(e.target.value);
+                    }}
+                    placeholder="Full name"
+                    className="w-full"
+                  />
                 </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="mh-label block">Full name *</label>
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Full name"
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="mh-label block">TSC number (optional)</label>
-                    <input
-                      type="text"
-                      value={tsc}
-                      onChange={(e) => setTsc(e.target.value)}
-                      placeholder="Optional — leave blank if non-TSC"
-                      className="w-full num"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="mh-label block">Role / Teaching focus *</label>
-                    <input
-                      type="text"
-                      value={roleDetail}
-                      onChange={(e) => setRoleDetail(e.target.value)}
-                      placeholder="e.g. Grade 6 Class Teacher / Accountant"
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="mh-label block">Emergency contact / Next of kin</label>
-                    <input
-                      type="text"
-                      value={guardianName}
-                      onChange={(e) => setGuardianName(e.target.value)}
-                      placeholder="Optional name & phone"
-                      className="w-full"
-                    />
-                  </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pc-tsc" className="mh-label block">
+                    TSC number (optional)
+                  </label>
+                  <input
+                    id="pc-tsc"
+                    type="text"
+                    value={tsc}
+                    onChange={(e) => {
+                      markDirty();
+                      setTsc(e.target.value);
+                    }}
+                    placeholder="Optional — leave blank if non-TSC"
+                    className="w-full num"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pc-role" className="mh-label block">
+                    Role / Teaching focus *
+                  </label>
+                  <input
+                    id="pc-role"
+                    type="text"
+                    value={roleDetail}
+                    onChange={(e) => {
+                      markDirty();
+                      setRoleDetail(e.target.value);
+                    }}
+                    placeholder="e.g. Grade 6 Class Teacher / Accountant"
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pc-emergency" className="mh-label block">
+                    Emergency contact / Next of kin
+                  </label>
+                  <input
+                    id="pc-emergency"
+                    type="text"
+                    value={guardianName}
+                    onChange={(e) => {
+                      markDirty();
+                      setGuardianName(e.target.value);
+                    }}
+                    placeholder="Optional name & phone"
+                    className="w-full"
+                  />
                 </div>
               </div>
+            )}
+
+            {formError && (
+              <p
+                role="alert"
+                className="rounded-xl bg-[var(--mh-be-bg)] px-3.5 py-2.5 text-xs font-bold text-[var(--mh-be)]"
+              >
+                {formError}
+              </p>
             )}
 
             {/* Learner-specific sections (Learners ONLY) */}
@@ -660,7 +818,10 @@ export function ProfileCompletionGate({
                   <input
                     type="text"
                     value={roleDetail}
-                    onChange={(e) => setRoleDetail(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setRoleDetail(e.target.value);
+                    }}
                     placeholder="e.g. Grade 6"
                     className="w-full"
                   />
@@ -670,7 +831,10 @@ export function ProfileCompletionGate({
                   <input
                     type="text"
                     value={guardianName}
-                    onChange={(e) => setGuardianName(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setGuardianName(e.target.value);
+                    }}
                     placeholder="Full name"
                     className="w-full"
                   />
@@ -680,7 +844,10 @@ export function ProfileCompletionGate({
                   <input
                     type="tel"
                     value={guardianPhone}
-                    onChange={(e) => setGuardianPhone(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setGuardianPhone(e.target.value);
+                    }}
                     placeholder="e.g. 0722 000 000"
                     className="w-full"
                   />
@@ -695,7 +862,10 @@ export function ProfileCompletionGate({
                   <input
                     type="text"
                     value={kemisCode}
-                    onChange={(e) => setKemisCode(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setKemisCode(e.target.value);
+                    }}
                     placeholder="e.g. KE-20418"
                     className="w-full num"
                   />
@@ -705,7 +875,10 @@ export function ProfileCompletionGate({
                   <input
                     type="text"
                     value={upiOrTsc}
-                    onChange={(e) => setUpiOrTsc(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setUpiOrTsc(e.target.value);
+                    }}
                     placeholder="e.g. UPI-88412"
                     className="w-full num"
                   />
@@ -719,7 +892,13 @@ export function ProfileCompletionGate({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActivePart(item.tab)}
+                  onClick={() => {
+                    if (item.id === 'photo') {
+                      triggerPhotoPicker();
+                    } else {
+                      setActivePart(item.tab);
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5"
                 >
                   {item.done ? (

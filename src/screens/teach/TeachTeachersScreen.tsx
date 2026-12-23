@@ -38,6 +38,11 @@ import { SignatoryPadSection } from '../../components/teach/SignatoryPadSection'
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
+import {
+  buildAddressBookEntry,
+  getStaffContactField,
+  syncContactToAddressBook,
+} from '../../lib/addressBook';
 import { saveDoc } from '../../lib/docs';
 import { formatServerError, isSessionExpiredError } from '../../lib/errors';
 import { formatShortDate } from '../../lib/learnHelpers';
@@ -398,9 +403,24 @@ export function TeachTeachersScreen() {
       const createdUsername = res.username ?? res.user?.username ?? '';
       const createdId = res.id ?? res.user?.id ?? createdUsername;
       if (createdId) {
-        const contactPatch: Record<string, unknown> = {};
+        const entry = buildAddressBookEntry({
+          id: createdId,
+          username: createdUsername,
+          name: payload.name,
+          kind: 'staff',
+          role: 'teacher',
+          phone: payload.phone,
+          tsc: payload.tsc,
+          roleDetail: payload.customRoleLabel || payload.staffCategory,
+        });
+        const contactPatch: Record<string, unknown> = {
+          addressBook: { [createdId]: entry },
+        };
         if (payload.phone) {
           contactPatch.phones = { ...staffPhoneMap, [createdId]: payload.phone };
+        }
+        if (payload.tsc) {
+          contactPatch.tscs = { [createdId]: payload.tsc };
         }
         contactPatch.roles = {
           ...staffRolesMap,
@@ -416,6 +436,7 @@ export function TeachTeachersScreen() {
           };
         }
         await saveDoc('staff_contacts/main', contactPatch);
+        await syncContactToAddressBook(entry).catch(() => {});
         await refetchStaffContacts();
       }
       setModalMode(null);
@@ -462,8 +483,23 @@ export function TeachTeachersScreen() {
         school_id: activeSchoolId,
       });
 
+      const editedEntry = buildAddressBookEntry({
+        id: payload.id,
+        username: editingTeacher?.username,
+        name: payload.name,
+        kind: 'staff',
+        role: editingTeacher?.role || 'teacher',
+        phone: payload.phone,
+        email: getStaffContactField(staffContactDocs, 'emails', payload.id, editingTeacher?.username),
+        tsc: payload.tsc,
+        roleDetail: payload.customRoleLabel || payload.staffCategory,
+        photo: editingTeacher?.photo,
+      });
+
       await saveDoc('staff_contacts/main', {
         phones: { ...staffPhoneMap, [payload.id]: payload.phone || '' },
+        ...(payload.tsc ? { tscs: { [payload.id]: payload.tsc } } : {}),
+        addressBook: { [payload.id]: editedEntry },
         roles: {
           ...staffRolesMap,
           [payload.id]: {
@@ -476,6 +512,7 @@ export function TeachTeachersScreen() {
           [payload.id]: Boolean(payload.feesOfficer),
         },
       });
+      await syncContactToAddressBook(editedEntry).catch(() => {});
       await refetchStaffContacts();
 
       setModalMode(null);
@@ -876,9 +913,21 @@ export function TeachTeachersScreen() {
                           </h4>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-semibold text-[var(--mh-muted)]">
                             <span className="num truncate max-w-full">@{t.username}</span>
-                            {t.tsc && (
-                              <span className="num">TSC {t.tsc}</span>
+                            {(t.tsc || getStaffContactField(staffContactDocs, 'tscs', t.id, t.username)) && (
+                              <span className="num">
+                                TSC {t.tsc || getStaffContactField(staffContactDocs, 'tscs', t.id, t.username)}
+                              </span>
                             )}
+                            {(staffPhoneMap[t.id] || staffPhoneMap[t.username]) && (
+                              <span className="num">{staffPhoneMap[t.id] || staffPhoneMap[t.username]}</span>
+                            )}
+                            {(() => {
+                              const emailVal =
+                                (typeof (t as unknown as { recovery_email?: unknown }).recovery_email === 'string'
+                                  ? String((t as unknown as { recovery_email?: unknown }).recovery_email)
+                                  : '') || getStaffContactField(staffContactDocs, 'emails', t.id, t.username);
+                              return emailVal ? <span className="truncate max-w-full">{emailVal}</span> : null;
+                            })()}
                           </div>
                         </div>
                       </div>

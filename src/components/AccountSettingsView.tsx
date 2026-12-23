@@ -21,6 +21,11 @@ import {
   getMyNotificationPreferences,
   saveMyNotificationPreferences,
 } from '../lib/emailService';
+import {
+  buildAddressBookEntry,
+  syncContactToAddressBook,
+  syncStaffContactMaps,
+} from '../lib/addressBook';
 import { resizeImageUnderLimit } from '../lib/imageResize';
 import {
   EMAIL_OTP_BLOCKED_MESSAGE,
@@ -247,6 +252,26 @@ export function AccountSettingsView() {
       }
 
       await callEdgeFunction('api', payload);
+      if (activeSchoolId || profile.school_id) {
+        const entry = buildAddressBookEntry({
+          id: profile.id,
+          username: cleanUsername,
+          name: cleanName,
+          kind: isStaff ? 'staff' : 'learner',
+          role: profile.role,
+          tsc: isStaff ? tsc.trim() : undefined,
+          photo: photo.trim(),
+        });
+        await syncContactToAddressBook(entry).catch(() => {});
+        if (isStaff) {
+          await syncStaffContactMaps({
+            id: profile.id,
+            username: cleanUsername,
+            tsc: tsc.trim(),
+            entry,
+          }).catch(() => {});
+        }
+      }
       await refreshProfile();
       showSuccess('Profile updated.');
     } catch (err) {
