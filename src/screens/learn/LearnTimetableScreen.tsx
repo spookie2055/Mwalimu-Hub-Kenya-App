@@ -13,10 +13,13 @@ import { formatGradeLabel, gradesMatch } from '../../lib/teachHelpers';
 import {
   DAYS,
   DAY_SHORT_UPPER,
+  computeRoutineColumnSegments,
+  formatTime12h,
+  formatTimeRange12h,
   getClubSpanRange,
   getLevelForGrade,
   getTodayDayKey,
-  getVerticalBandLetter,
+  getWholeColumnRoutineLabel,
   isClubCell,
   isNonTeachingPeriod,
   normalizeClubConfig,
@@ -66,6 +69,18 @@ export function LearnTimetableScreen() {
 
   const level = getLevelForGrade(myGrade || 'Grade 7');
   const periods = periodsByLevel[level];
+
+  const routineSegmentLookup = useMemo(() => {
+    const map = new Map<string, number>();
+    periods.forEach((p, pIdx) => {
+      if (!isNonTeachingPeriod(p)) return;
+      const segs = computeRoutineColumnSegments(periods, pIdx, clubConfig, level);
+      segs.forEach((seg) => {
+        map.set(`${p.id}:${seg.startDayIdx}`, seg.daySpan);
+      });
+    });
+    return map;
+  }, [periods, clubConfig, level]);
 
   const getSlot = (day: DayKey, periodId: string): TimetableSlotData | null => {
     if (!myGrade) return null;
@@ -150,7 +165,7 @@ export function LearnTimetableScreen() {
           />
         ) : (
           <>
-            {/* Desktop / Tablet Matrix matching school template */}
+            {/* Unified Matrix matching Master, Class, Teacher, and PDF */}
             <GlassCard
               padding="none"
               className="hidden sm:block overflow-hidden border border-[var(--mh-line)]"
@@ -164,10 +179,13 @@ export function LearnTimetableScreen() {
                 <h2 className="font-[var(--font-head)] text-lg font-extrabold uppercase text-[var(--mh-navy)] dark:text-white mt-0.5">
                   {myGrade.toUpperCase()} CLASS TIMETABLE
                 </h2>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)] mt-0.5">
+                  {level === 'jss' ? 'Junior Secondary (Grades 7–9)' : 'Upper Primary (Grades 4–6)'} · Monday to Friday
+                </p>
               </div>
 
               <div className="overflow-x-auto bg-white dark:bg-[#0f172a]">
-                <table className="w-full min-w-[880px] border-collapse text-center text-[11px]">
+                <table className="w-full min-w-[940px] border-collapse text-center text-[11px]">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-[#17213a]">
                       <th className="w-[56px] border border-slate-400/70 dark:border-slate-600 py-2 font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
@@ -176,16 +194,20 @@ export function LearnTimetableScreen() {
                       {periods.map((p) => (
                         <th
                           key={p.id}
-                          className={`border border-slate-400/70 dark:border-slate-600 px-1 py-1.5 font-mono text-[10px] ${
+                          className={`border border-slate-400/70 dark:border-slate-600 px-1 py-1.5 text-[10px] leading-tight whitespace-nowrap ${
                             isNonTeachingPeriod(p)
-                              ? 'w-[34px] bg-slate-100/90 dark:bg-[#1e293b]'
-                              : 'min-w-[66px]'
+                              ? 'w-[40px] bg-slate-100/90 dark:bg-[#1e293b]'
+                              : 'min-w-[68px]'
                           }`}
                         >
                           <div className="font-bold text-[var(--mh-navy)] dark:text-slate-100">
-                            {p.start}
+                            {formatTime12h(p.start) || p.label}
                           </div>
-                          <div className="text-[var(--mh-muted)]">{p.end}</div>
+                          {p.end && (
+                            <div className="font-medium text-[var(--mh-muted)] mt-0.5">
+                              {formatTime12h(p.end)}
+                            </div>
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -218,12 +240,19 @@ export function LearnTimetableScreen() {
                               return null;
                             }
                             if (isNonTeachingPeriod(period)) {
+                              const span = routineSegmentLookup.get(`${period.id}:${dayIdx}`);
+                              if (!span) return null;
+                              const routineLabel = getWholeColumnRoutineLabel(period);
                               return (
                                 <td
-                                  key={`band-${day}-${period.id}`}
-                                  className="border border-slate-400/80 dark:border-slate-600 bg-slate-100/70 dark:bg-[#1a243d] font-extrabold text-xs text-[var(--mh-navy)] dark:text-slate-200"
+                                  key={`band-${period.id}-${dayIdx}`}
+                                  rowSpan={span}
+                                  title={`${routineLabel} (${formatTimeRange12h(period.start, period.end)})`}
+                                  className="border border-slate-400/80 dark:border-slate-600 bg-slate-100/85 dark:bg-[#1a243d] px-0.5 py-2 align-middle"
                                 >
-                                  {getVerticalBandLetter(period, dayIdx)}
+                                  <span className="inline-block [writing-mode:vertical-rl] rotate-180 font-extrabold text-[10px] tracking-[0.16em] text-[var(--mh-navy)] dark:text-slate-200 whitespace-nowrap select-none">
+                                    {routineLabel}
+                                  </span>
                                 </td>
                               );
                             }
@@ -266,7 +295,7 @@ export function LearnTimetableScreen() {
               </div>
             </GlassCard>
 
-            {/* Mobile Vertical Day Schedule */}
+            {/* Mobile Vertical Day Schedule (12-hour times) */}
             <div className="space-y-3 sm:hidden">
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 {DAYS.map((day) => (
@@ -281,16 +310,15 @@ export function LearnTimetableScreen() {
               </div>
               <ListStack>
                 {periods.map((period) => {
+                  const timeRange = formatTimeRange12h(period.start, period.end);
                   if (isNonTeachingPeriod(period)) {
                     return (
                       <div
                         key={period.id}
                         className="flex items-center justify-between rounded-[14px] bg-[var(--mh-ae-bg)] px-3.5 py-2 text-xs font-extrabold text-[var(--mh-ae)]"
                       >
-                        <span className="num">
-                          {period.start}–{period.end}
-                        </span>
-                        <span>{period.label}</span>
+                        <span className="num">{timeRange}</span>
+                        <span>{getWholeColumnRoutineLabel(period)}</span>
                       </div>
                     );
                   }
@@ -300,9 +328,7 @@ export function LearnTimetableScreen() {
                         key={period.id}
                         className="flex items-center justify-between rounded-[14px] bg-[var(--mh-ee-bg)] px-3.5 py-2 text-xs font-extrabold text-[var(--mh-ee)]"
                       >
-                        <span className="num">
-                          {period.start}–{period.end}
-                        </span>
+                        <span className="num">{timeRange}</span>
                         <span>{clubConfig.label}</span>
                       </div>
                     );
@@ -319,21 +345,18 @@ export function LearnTimetableScreen() {
                               theme ? theme.stripClass : 'bg-[var(--mh-line)]'
                             }`}
                           />
-                          <span className="w-[74px] text-xs font-extrabold num text-[var(--mh-navy)] dark:text-slate-100">
-                            {period.start}
+                          <span className="w-[74px] text-[11px] font-extrabold num text-[var(--mh-navy)] dark:text-slate-100 leading-tight">
+                            {formatTime12h(period.start)}
                           </span>
                         </div>
                       }
                       title={slot ? getSubjectDisplayName(slot.subj) : 'Free'}
                       subtitle={
                         slot
-                          ? [
-                              formatSubjectRoleLabel(slot.subj),
-                              slot.room,
-                            ]
+                          ? [formatSubjectRoleLabel(slot.subj), slot.room]
                               .filter(Boolean)
                               .join(' · ')
-                          : `${period.start}–${period.end}`
+                          : timeRange
                       }
                     />
                   );

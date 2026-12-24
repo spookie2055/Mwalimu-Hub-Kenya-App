@@ -1,4 +1,5 @@
 import { parseGradeNumber } from './cbc';
+import { formatTimeRange12h } from './timetableHelpers';
 import type { DocRecord, UserProfile } from '../types/app';
 
 export interface LessonSlot {
@@ -188,9 +189,9 @@ export function extractTodayLessons(
             if (!subj) return null;
             const meta = periodLookup.get(periodId);
             const time =
-              meta && meta.start && meta.end
-                ? `${meta.start} – ${meta.end}`
-                : meta?.start || meta?.label || periodId;
+              meta && (meta.start || meta.end)
+                ? formatTimeRange12h(meta.start, meta.end)
+                : meta?.label || periodId;
             return {
               sortKey: meta?.sortKey ?? idx * 100,
               slot: {

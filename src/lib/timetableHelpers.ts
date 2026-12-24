@@ -94,47 +94,148 @@ export const DEFAULT_CLUB_CONFIG: ClubConfig = {
 
 /**
  * Exact JSS (Grades 7–9) bell schedule matching the uploaded master timetable template:
- * 06:30–17:00 (40-min lessons + Assembly, Breaks, Lunch, Games).
+ * 6:30 am – 5:00 pm (40-min lessons + Assembly, Breaks, Lunch Break, Games).
  */
 export const DEFAULT_JSS_PERIODS: TimetablePeriod[] = [
-  { id: 'j_p1', label: 'Lesson 1', start: '06:30', end: '07:40', kind: 'lesson' },
+  { id: 'j_p1', label: '6:30 am – 7:40 am', start: '06:30', end: '07:40', kind: 'lesson' },
   { id: 'j_a1', label: 'Assembly', start: '07:40', end: '08:10', kind: 'assembly', isBreak: true },
-  { id: 'j_p2', label: 'Lesson 2', start: '08:10', end: '08:50', kind: 'lesson' },
-  { id: 'j_p3', label: 'Lesson 3', start: '08:50', end: '09:30', kind: 'lesson' },
-  { id: 'j_b1', label: 'Break', start: '09:30', end: '09:50', kind: 'break', isBreak: true },
-  { id: 'j_p4', label: 'Lesson 4', start: '09:50', end: '10:30', kind: 'lesson' },
-  { id: 'j_p5', label: 'Lesson 5', start: '10:30', end: '11:10', kind: 'lesson' },
-  { id: 'j_b2', label: 'Break', start: '11:10', end: '11:40', kind: 'break', isBreak: true },
-  { id: 'j_p6', label: 'Lesson 6', start: '11:40', end: '12:20', kind: 'lesson' },
-  { id: 'j_p7', label: 'Lesson 7', start: '12:20', end: '13:00', kind: 'lesson' },
-  { id: 'j_b3', label: 'Lunch', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
-  { id: 'j_p8', label: 'Lesson 8', start: '14:00', end: '14:40', kind: 'lesson' },
-  { id: 'j_p9', label: 'Lesson 9', start: '14:40', end: '15:20', kind: 'lesson' },
+  { id: 'j_p2', label: '8:10 am – 8:50 am', start: '08:10', end: '08:50', kind: 'lesson' },
+  { id: 'j_p3', label: '8:50 am – 9:30 am', start: '08:50', end: '09:30', kind: 'lesson' },
+  { id: 'j_b1', label: 'Morning Break', start: '09:30', end: '09:50', kind: 'break', isBreak: true },
+  { id: 'j_p4', label: '9:50 am – 10:30 am', start: '09:50', end: '10:30', kind: 'lesson' },
+  { id: 'j_p5', label: '10:30 am – 11:10 am', start: '10:30', end: '11:10', kind: 'lesson' },
+  { id: 'j_b2', label: 'Mid-Morning Break', start: '11:10', end: '11:40', kind: 'break', isBreak: true },
+  { id: 'j_p6', label: '11:40 am – 12:20 pm', start: '11:40', end: '12:20', kind: 'lesson' },
+  { id: 'j_p7', label: '12:20 pm – 1:00 pm', start: '12:20', end: '13:00', kind: 'lesson' },
+  { id: 'j_b3', label: 'Lunch Break', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
+  { id: 'j_p8', label: '2:00 pm – 2:40 pm', start: '14:00', end: '14:40', kind: 'lesson' },
+  { id: 'j_p9', label: '2:40 pm – 3:20 pm', start: '14:40', end: '15:20', kind: 'lesson' },
   { id: 'j_g1', label: 'Games', start: '15:20', end: '16:10', kind: 'games', isBreak: true },
-  { id: 'j_p10', label: 'Lesson 10', start: '16:10', end: '17:00', kind: 'lesson' },
+  { id: 'j_p10', label: '4:10 pm – 5:00 pm', start: '16:10', end: '17:00', kind: 'lesson' },
 ];
 
 /**
  * Exact Upper Primary (Grades 4–6) bell schedule matching the uploaded master timetable template:
- * 07:00–15:00 (35-min lessons + Assembly, Breaks, Lunch, Games).
+ * 7:00 am – 3:00 pm (35-min lessons + Assembly, Breaks, Lunch Break, Games).
  */
 export const DEFAULT_UPPER_PERIODS: TimetablePeriod[] = [
-  { id: 'u_p1', label: 'Lesson 1', start: '07:00', end: '07:35', kind: 'lesson' },
-  { id: 'u_p2', label: 'Lesson 2', start: '07:35', end: '08:10', kind: 'lesson' },
+  { id: 'u_p1', label: '7:00 am – 7:35 am', start: '07:00', end: '07:35', kind: 'lesson' },
+  { id: 'u_p2', label: '7:35 am – 8:10 am', start: '07:35', end: '08:10', kind: 'lesson' },
   { id: 'u_a1', label: 'Assembly', start: '08:10', end: '08:40', kind: 'assembly', isBreak: true },
-  { id: 'u_p3', label: 'Lesson 3', start: '08:40', end: '09:15', kind: 'lesson' },
-  { id: 'u_p4', label: 'Lesson 4', start: '09:15', end: '09:50', kind: 'lesson' },
-  { id: 'u_b1', label: 'Break', start: '09:50', end: '10:10', kind: 'break', isBreak: true },
-  { id: 'u_p5', label: 'Lesson 5', start: '10:10', end: '10:45', kind: 'lesson' },
-  { id: 'u_p6', label: 'Lesson 6', start: '10:45', end: '11:20', kind: 'lesson' },
-  { id: 'u_b2', label: 'Break', start: '11:20', end: '11:50', kind: 'break', isBreak: true },
-  { id: 'u_p7', label: 'Lesson 7', start: '11:50', end: '12:25', kind: 'lesson' },
-  { id: 'u_p8', label: 'Lesson 8', start: '12:25', end: '13:00', kind: 'lesson' },
-  { id: 'u_b3', label: 'Lunch', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
+  { id: 'u_p3', label: '8:40 am – 9:15 am', start: '08:40', end: '09:15', kind: 'lesson' },
+  { id: 'u_p4', label: '9:15 am – 9:50 am', start: '09:15', end: '09:50', kind: 'lesson' },
+  { id: 'u_b1', label: 'Morning Break', start: '09:50', end: '10:10', kind: 'break', isBreak: true },
+  { id: 'u_p5', label: '10:10 am – 10:45 am', start: '10:10', end: '10:45', kind: 'lesson' },
+  { id: 'u_p6', label: '10:45 am – 11:20 am', start: '10:45', end: '11:20', kind: 'lesson' },
+  { id: 'u_b2', label: 'Mid-Morning Break', start: '11:20', end: '11:50', kind: 'break', isBreak: true },
+  { id: 'u_p7', label: '11:50 am – 12:25 pm', start: '11:50', end: '12:25', kind: 'lesson' },
+  { id: 'u_p8', label: '12:25 pm – 1:00 pm', start: '12:25', end: '13:00', kind: 'lesson' },
+  { id: 'u_b3', label: 'Lunch Break', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
   { id: 'u_g1', label: 'Games', start: '14:00', end: '15:00', kind: 'games', isBreak: true },
 ];
 
 export const DEFAULT_PERIODS: TimetablePeriod[] = DEFAULT_UPPER_PERIODS;
+
+/**
+ * Formats 24-hour HH:MM strings into crisp 12-hour strings (e.g. "08:00" -> "8:00 am", "13:00" -> "1:00 pm").
+ * If already formatted with am/pm or non-clock text, returns normalized string as-is.
+ */
+export function formatTime12h(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/\b(?:am|pm)\b/i.test(trimmed)) {
+    return trimmed.replace(/\s+/g, ' ').replace(/AM|PM/g, (m) => m.toLowerCase());
+  }
+  const m = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return trimmed;
+  let h = Number(m[1]);
+  const mins = m[2];
+  if (!Number.isFinite(h) || h < 0 || h > 23) return trimmed;
+  const suffix = h >= 12 ? 'pm' : 'am';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${h}:${mins} ${suffix}`;
+}
+
+/**
+ * Formats a start/end range like "8:00 am – 8:40 am" (or just "8:00 am" if no end time).
+ */
+export function formatTimeRange12h(start: string, end: string): string {
+  const s = formatTime12h(start);
+  const e = formatTime12h(end);
+  if (s && e) return `${s} – ${e}`;
+  return s || e || '';
+}
+
+/**
+ * Returns the full human-readable display label for a timetable period header/slot.
+ * Lessons ALWAYS display their 12-hour time range (never "Period 1" / "Lesson 1").
+ * Breaks show their routine name in uppercase.
+ */
+export function getPeriodDisplayTitle(period: TimetablePeriod): string {
+  const range = formatTimeRange12h(period.start, period.end);
+  if (isNonTeachingPeriod(period)) {
+    return getWholeColumnRoutineLabel(period);
+  }
+  return range || period.label || 'Lesson';
+}
+
+/**
+ * Uppercase routine label drawn inside whole-column school routine blocks (e.g. "LUNCH BREAK").
+ */
+export function getWholeColumnRoutineLabel(period: TimetablePeriod): string {
+  const raw = (period.label || '').trim();
+  const lower = raw.toLowerCase();
+  if (period.kind === 'lunch') {
+    return raw && lower.includes('break') ? raw.toUpperCase() : 'LUNCH BREAK';
+  }
+  if (period.kind === 'assembly') {
+    return raw && lower !== 'assembly band' ? raw.toUpperCase() : 'ASSEMBLY';
+  }
+  if (period.kind === 'games') {
+    return raw && lower !== 'games band' ? raw.toUpperCase() : 'GAMES';
+  }
+  if (period.kind === 'break') {
+    if (!raw || lower === 'break band' || /^(?:period|lesson)\s+\d+$/i.test(raw)) return 'BREAK';
+    return raw.toUpperCase();
+  }
+  return raw ? raw.toUpperCase() : 'BREAK';
+}
+
+export interface RoutineColumnSegment {
+  startDayIdx: number;
+  daySpan: number;
+}
+
+/**
+ * Computes contiguous day spans for a non-teaching routine column so it renders as a single
+ * whole-column block (e.g. LUNCH BREAK across Mon–Fri) while cleanly skipping any day where
+ * a horizontal CLUBS span occupies that column.
+ */
+export function computeRoutineColumnSegments(
+  periods: ReadonlyArray<TimetablePeriod>,
+  periodIdx: number,
+  clubConfig: ClubConfig,
+  level?: TimetableLevel
+): RoutineColumnSegment[] {
+  const segments: RoutineColumnSegment[] = [];
+  let runStart: number | null = null;
+  for (let dIdx = 0; dIdx < DAYS.length; dIdx += 1) {
+    const day = DAYS[dIdx];
+    const span = getClubSpanRange(periods, day, clubConfig, level);
+    const blockedByClubs = Boolean(span && periodIdx >= span.startIdx && periodIdx <= span.endIdx);
+    if (!blockedByClubs) {
+      if (runStart === null) runStart = dIdx;
+    } else if (runStart !== null) {
+      segments.push({ startDayIdx: runStart, daySpan: dIdx - runStart });
+      runStart = null;
+    }
+  }
+  if (runStart !== null) {
+    segments.push({ startDayIdx: runStart, daySpan: DAYS.length - runStart });
+  }
+  return segments;
+}
 
 const VERTICAL_BAND_TOKENS: Record<string, string[]> = {
   assembly: ['A', 'SS', 'E', 'MB', 'LY'],
@@ -144,8 +245,7 @@ const VERTICAL_BAND_TOKENS: Record<string, string[]> = {
 };
 
 /**
- * Returns the vertical token for a non-teaching band cell on a given day row (0=Mon .. 4=Fri),
- * matching the uploaded timetable template (A / SS / E / MB / LY, B / R / E / A / K, etc.).
+ * Kept for compatibility: returns the per-day token for a non-teaching routine band.
  */
 export function getVerticalBandLetter(
   period: TimetablePeriod,
@@ -215,9 +315,10 @@ export function normalizePeriods(raw: unknown): TimetablePeriod[] {
   return raw.map((item, idx) => {
     if (typeof item === 'string') {
       const [start = '', end = ''] = item.split(/[–-]/).map((s) => s.trim());
+      const timeRange = formatTimeRange12h(start || item, end);
       return {
         id: `p${idx + 1}`,
-        label: `Period ${idx + 1}`,
+        label: timeRange || item,
         start: start || item,
         end,
         kind: 'lesson',
@@ -225,8 +326,10 @@ export function normalizePeriods(raw: unknown): TimetablePeriod[] {
     }
     const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const id = String(obj.id ?? obj.key ?? `p${idx + 1}`);
-    const label = String(obj.label ?? obj.name ?? `Period ${idx + 1}`);
-    const lowerLabel = label.toLowerCase();
+    const start = String(obj.start ?? obj.from ?? '');
+    const end = String(obj.end ?? obj.to ?? '');
+    const rawLabel = String(obj.label ?? obj.name ?? '').trim();
+    const lowerLabel = rawLabel.toLowerCase();
     const rawKind = String(obj.kind ?? '').toLowerCase();
 
     let kind: PeriodKind = 'lesson';
@@ -248,12 +351,19 @@ export function normalizePeriods(raw: unknown): TimetablePeriod[] {
 
     const nonTeaching =
       kind === 'break' || kind === 'assembly' || kind === 'lunch' || kind === 'games';
+    const timeRange = formatTimeRange12h(start, end);
+    const isGenericLabel = !rawLabel || /^(?:period|lesson)\s+\d+$/i.test(rawLabel);
+    const label = nonTeaching
+      ? rawLabel || (kind === 'lunch' ? 'Lunch Break' : kind === 'assembly' ? 'Assembly' : kind === 'games' ? 'Games' : 'Break')
+      : isGenericLabel && timeRange
+      ? timeRange
+      : rawLabel || timeRange || 'Lesson';
 
     return {
       id,
       label,
-      start: String(obj.start ?? obj.from ?? ''),
-      end: String(obj.end ?? obj.to ?? ''),
+      start,
+      end,
       kind,
       isBreak: nonTeaching,
       isClub: kind === 'club',
@@ -927,8 +1037,8 @@ export function buildCrossLevelClashIndex(
 
         const keyA = `${normalizeGradeKey(a.grade)}|${a.day}|${a.periodId}`;
         const keyB = `${normalizeGradeKey(b.grade)}|${b.day}|${b.periodId}`;
-        const tagB = `${b.grade} (${b.subj}${b.start && b.end ? ` · ${b.start}–${b.end}` : ''})`;
-        const tagA = `${a.grade} (${a.subj}${a.start && a.end ? ` · ${a.start}–${a.end}` : ''})`;
+        const tagB = `${b.grade} (${b.subj}${b.start && b.end ? ` · ${formatTimeRange12h(b.start, b.end)}` : ''})`;
+        const tagA = `${a.grade} (${a.subj}${a.start && a.end ? ` · ${formatTimeRange12h(a.start, a.end)}` : ''})`;
 
         const listA = cellClashMap.get(keyA) ?? [];
         if (!listA.includes(tagB)) listA.push(tagB);
@@ -1060,8 +1170,8 @@ export function buildTeacherUnifiedDaySchedule(
       ) {
         a.hasClash = true;
         b.hasClash = true;
-        a.clashDetails.push(`${b.grade} (${b.start}–${b.end})`);
-        b.clashDetails.push(`${a.grade} (${a.start}–${a.end})`);
+        a.clashDetails.push(`${b.grade} (${formatTimeRange12h(b.start, b.end)})`);
+        b.clashDetails.push(`${a.grade} (${formatTimeRange12h(a.start, a.end)})`);
       }
     }
   }

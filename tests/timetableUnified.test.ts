@@ -9,10 +9,15 @@ import {
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
   buildTeacherUnifiedDaySchedule,
+  computeRoutineColumnSegments,
   findCrossLevelTeacherClashes,
   formatMatrixCellLabel,
+  formatTime12h,
+  formatTimeRange12h,
   getVerticalBandLetter,
+  getWholeColumnRoutineLabel,
   intervalsOverlap,
+  normalizePeriods,
   type PeriodsByLevel,
   type SlotsMap,
 } from '../src/lib/timetableHelpers.ts';
@@ -215,6 +220,49 @@ test('unified master PDF exports valid 2-page PDF matching JSS + Upper Primary l
   assert.ok(text.includes('/Count 2'));
   assert.ok(text.includes('JSS MASTER TIMETABLE'));
   assert.ok(text.includes('UPPER PRIMARY MASTER TIMETABLE'));
+  assert.ok(text.includes('LUNCH BREAK'));
+  assert.ok(text.includes('6:30 am'));
+  assert.ok(text.includes('1:00 pm'));
   assert.ok(text.includes('Mwalimu Hub powered by Hart Technologies'));
   assert.ok(text.includes('%%EOF'));
+});
+
+test('12-hour time formatting replaces generic Period/Lesson labels and whole-column breaks span days cleanly', () => {
+  assert.equal(formatTime12h('06:30'), '6:30 am');
+  assert.equal(formatTime12h('08:00'), '8:00 am');
+  assert.equal(formatTime12h('12:00'), '12:00 pm');
+  assert.equal(formatTime12h('13:00'), '1:00 pm');
+  assert.equal(formatTime12h('16:10'), '4:10 pm');
+  assert.equal(formatTimeRange12h('08:00', '08:40'), '8:00 am – 8:40 am');
+
+  const normalized = normalizePeriods([
+    { id: 'x1', label: 'Period 1', start: '08:00', end: '08:40', kind: 'lesson' },
+    { id: 'x2', label: 'Lesson 2', start: '13:00', end: '13:40', kind: 'lesson' },
+    { id: 'x3', label: 'Lunch', start: '13:00', end: '14:00', kind: 'lunch' },
+  ]);
+  assert.equal(normalized[0].label, '8:00 am – 8:40 am');
+  assert.equal(normalized[1].label, '1:00 pm – 1:40 pm');
+  assert.equal(getWholeColumnRoutineLabel(normalized[2]), 'LUNCH BREAK');
+
+  // Upper Primary Lunch Break spans all 5 days unbroken
+  const upperLunchIdx = DEFAULT_UPPER_PERIODS.findIndex((p) => p.kind === 'lunch');
+  assert.deepEqual(
+    computeRoutineColumnSegments(DEFAULT_UPPER_PERIODS, upperLunchIdx, DEFAULT_CLUB_CONFIG, 'upper'),
+    [{ startDayIdx: 0, daySpan: 5 }]
+  );
+
+  // JSS Lunch Break cleanly splits around Tuesday CLUBS block
+  const jssLunchIdx = DEFAULT_JSS_PERIODS.findIndex((p) => p.kind === 'lunch');
+  assert.deepEqual(
+    computeRoutineColumnSegments(DEFAULT_JSS_PERIODS, jssLunchIdx, DEFAULT_CLUB_CONFIG, 'jss'),
+    [
+      { startDayIdx: 0, daySpan: 1 },
+      { startDayIdx: 2, daySpan: 3 },
+    ]
+  );
+
+  // Every default lesson label shows am/pm times, never Period 1 / Lesson 1
+  for (const p of [...DEFAULT_JSS_PERIODS, ...DEFAULT_UPPER_PERIODS]) {
+    assert.doesNotMatch(p.label, /^(?:period|lesson)\s+\d+$/i);
+  }
 });

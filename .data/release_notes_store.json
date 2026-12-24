@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "id": "rel_2026_12_24_timetable_12h_popup_fix",
+      "version": "2.5.0",
+      "title": "Unified 12-Hour Timetables, Whole-Column Breaks & Instant Update Alerts",
+      "shortDescription": "Fixes the frozen What’s New popup so new updates appear right away and close immediately, displays 12-hour times (e.g. 8:00 am – 8:40 am) across every timetable, renders full-column routine breaks like LUNCH BREAK, and adds direct controls to add or edit lessons and breaks.",
+      "detailedDescription": "This update fixes every issue that caused the What’s New popup to stall on “Saving…” or get stuck showing old notes, standardizes Master, Class, Teacher, My Timetable, Student, and PDF timetables onto the same clean 12-hour matrix layout, merges school routines into continuous full-height columns (such as LUNCH BREAK), and lets DOS and Platform Admin add or edit both lessons and breaks directly.",
+      "newFeatures": [
+        "Direct Add lesson, Add break, and Edit times & breaks controls right on the Timetable screen — plus click any routine column to edit it.",
+        "Full-height whole-column routine bands (ASSEMBLY, MORNING BREAK, LUNCH BREAK, GAMES) across every timetable view and PDF export.",
+        "Platform Admin full override powers across school management and timetables for support fixes (while preserving one DOS per school)."
+      ],
+      "improvements": [
+        "Every timetable view (Master, Class, Teacher, My timetable, Student view, and PDFs) now shares the exact same matrix format with 12-hour clock times (e.g. 8:00 am – 8:40 am) instead of Period 1, Period 2.",
+        "Instant What’s New popup triggers as soon as a new version lands, showing live update notes from the latest release.",
+        "Live 12-hour time preview inside the Bell Times & Breaks editor for both JSS and Upper Primary schedules."
+      ],
+      "bugFixes": [
+        "Fixed the frozen What’s New popup: closing now dismisses immediately instead of blocking on a slow or unreachable backend acknowledgement.",
+        "Unified update acknowledgement keys across the app updater and popup so old release notes stop getting stuck or repeating.",
+        "Added timeouts to version checks, release-notes calls, and service worker cleanup so updates never hang on slow networks."
+      ],
+      "targetAudience": "all",
+      "targetRoles": [
+        "all"
+      ],
+      "isActive": true,
+      "isPublished": true,
+      "isMandatory": false,
+      "mandatoryReason": "",
+      "publishedAt": "2026-12-24T16:35:00.000Z",
+      "expiresAt": null,
+      "createdAt": "2026-12-24T16:35:00.000Z",
+      "updatedAt": "2026-12-24T16:35:00.000Z"
+    },
+    {
       "id": "rel_2026_12_24_profile_audit_wafula",
       "version": "2.4.0",
       "title": "Profile Sync Fix, TSC Auto-Fill & Admin Error Dictionary",
@@ -39,22 +73,19 @@
     {
       "id": "rel_2026_12_wafula_ecosystem",
       "version": "2.0.0",
-      "title": "Smarter Wafula AI, Teacher Planning & Public Library",
-      "shortDescription": "Multi-provider Wafula AI routing, animated Wafula companion with persistent minimize, dedicated Schemes & Lesson Plans generators, and the separate Public Learning Library.",
-      "detailedDescription": "This release introduces intelligent task routing across OpenAI, Google Gemini, and Groq, upgrades the adaptive tutoring flow, replaces static photo swapping with a continuous animated Wafula bird character, adds structured CBC Schemes of Work and Lesson Plan generators with PDF/Word export, and launches the standalone Mwalimu Hub Public Learning Library.",
+      "title": "Wafula AI, Teacher Planning & Public Library",
+      "shortDescription": "Multi-provider Wafula AI routing, Schemes & Lesson Plans generators, and the standalone Public Learning Library.",
+      "detailedDescription": "Earlier release introducing intelligent task routing across OpenAI, Google Gemini, and Groq, structured CBC Schemes of Work and Lesson Plan generators with PDF/Word export, and the standalone Public Learning Library at /library.",
       "newFeatures": [
-        "Three-provider Wafula AI routing across OpenAI, Google Gemini, and Groq with automatic fallback on availability errors.",
-        "Dedicated CBC Schemes of Work and 12-section Lesson Plan generators with inline editing, saving, and PDF/Word export.",
-        "Standalone Mwalimu Hub Public Learning Library accessible without login at /library.",
-        "Continuous animated Wafula bird character with a persistent minimize option."
+        "Three-provider Wafula AI routing across OpenAI, Google Gemini, and Groq with automatic fallback.",
+        "CBC Schemes of Work and 12-section Lesson Plan generators with PDF/Word export.",
+        "Standalone Public Learning Library accessible at /library."
       ],
       "improvements": [
-        "Adaptive 11-step conversational tutoring that guides learners instead of revealing answers immediately.",
-        "Real-time release notes targeting so users only see active, relevant updates once.",
-        "Aggregated AI usage and cost monitoring for administrators without exposing learner chats."
+        "Adaptive tutoring guidance that helps learners work through problems step by step.",
+        "Aggregated AI usage and cost monitoring for administrators."
       ],
       "bugFixes": [
-        "Removed outdated hardcoded announcements from the update popup.",
         "Stopped repeated popup prompts after dismissing a release."
       ],
       "targetAudience": "all",
@@ -68,7 +99,7 @@
       "publishedAt": "2026-12-21T12:00:00.000Z",
       "expiresAt": null,
       "createdAt": "2026-12-21T12:00:00.000Z",
-      "updatedAt": "2026-12-24T16:00:00.365Z"
+      "updatedAt": "2026-12-21T12:00:00.000Z"
     }
   ],
   "acknowledgements": []

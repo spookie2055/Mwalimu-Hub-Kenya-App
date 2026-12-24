@@ -101,14 +101,15 @@ export function shouldAutoOpenWhatsNew(params: {
   previousMarker: string;
   ackKey: string;
   hasUpdParam: boolean;
+  releaseIdChanged?: boolean;
 }): boolean {
   const cur = params.currentMarker.trim();
   const prev = params.previousMarker.trim();
   const ack = params.ackKey.trim();
   if (!cur) return false;
   if (ack && ack === cur) return false;
-  if (params.hasUpdParam) return true;
-  // Open only when an older installed version/build actually transitioned to a new one
+  if (params.hasUpdParam || params.releaseIdChanged) return true;
+  // Open immediately when an older installed version/build transitions to a new one
   return Boolean(prev && prev !== cur);
 }
 
@@ -263,10 +264,13 @@ export interface VersionJsonManifest {
 }
 
 export async function fetchVersionManifest(): Promise<VersionJsonManifest | null> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 4500);
   try {
     const res = await fetch(`/version.json?t=${Date.now()}`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
+      signal: controller.signal,
     });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !contentType.includes('application/json')) return null;
@@ -282,6 +286,8 @@ export async function fetchVersionManifest(): Promise<VersionJsonManifest | null
     };
   } catch {
     return null;
+  } finally {
+    globalThis.clearTimeout(timer);
   }
 }
 

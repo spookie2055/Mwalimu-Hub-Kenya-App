@@ -28,6 +28,41 @@ export interface SharedReleaseRecord {
 }
 
 export const CURRENT_RELEASE: SharedReleaseRecord = {
+  id: 'rel_2026_12_24_timetable_12h_popup_fix',
+  version: '2.5.0',
+  title: 'Unified 12-Hour Timetables, Whole-Column Breaks & Instant Update Alerts',
+  shortDescription:
+    'Fixes the frozen What’s New popup so new updates appear right away and close immediately, displays 12-hour times (e.g. 8:00 am – 8:40 am) across every timetable, renders full-column routine breaks like LUNCH BREAK, and adds direct controls to add or edit lessons and breaks.',
+  detailedDescription:
+    'This update fixes every issue that caused the What’s New popup to stall on “Saving…” or get stuck showing old notes, standardizes Master, Class, Teacher, My Timetable, Student, and PDF timetables onto the same clean 12-hour matrix layout, merges school routines into continuous full-height columns (such as LUNCH BREAK), and lets DOS and Platform Admin add or edit both lessons and breaks directly.',
+  newFeatures: [
+    'Direct Add lesson, Add break, and Edit times & breaks controls right on the Timetable screen — plus click any routine column to edit it.',
+    'Full-height whole-column routine bands (ASSEMBLY, MORNING BREAK, LUNCH BREAK, GAMES) across every timetable view and PDF export.',
+    'Platform Admin full override powers across school management and timetables for support fixes (while preserving one DOS per school).',
+  ],
+  improvements: [
+    'Every timetable view (Master, Class, Teacher, My timetable, Student view, and PDFs) now shares the exact same matrix format with 12-hour clock times (e.g. 8:00 am – 8:40 am) instead of Period 1, Period 2.',
+    'Instant What’s New popup triggers as soon as a new version lands, showing live update notes from the latest release.',
+    'Live 12-hour time preview inside the Bell Times & Breaks editor for both JSS and Upper Primary schedules.',
+  ],
+  bugFixes: [
+    'Fixed the frozen What’s New popup: closing now dismisses immediately instead of blocking on a slow or unreachable backend acknowledgement.',
+    'Unified update acknowledgement keys across the app updater and popup so old release notes stop getting stuck or repeating.',
+    'Added timeouts to version checks, release-notes calls, and service worker cleanup so updates never hang on slow networks.',
+  ],
+  targetAudience: 'all',
+  targetRoles: ['all'],
+  isActive: true,
+  isPublished: true,
+  isMandatory: false,
+  mandatoryReason: '',
+  publishedAt: '2026-12-24T16:35:00.000Z',
+  expiresAt: null,
+  createdAt: '2026-12-24T16:35:00.000Z',
+  updatedAt: '2026-12-24T16:35:00.000Z',
+};
+
+const RELEASE_2_4_0: SharedReleaseRecord = {
   id: 'rel_2026_12_24_profile_audit_wafula',
   version: '2.4.0',
   title: 'Profile Sync Fix, TSC Auto-Fill & Admin Error Dictionary',
@@ -66,6 +101,7 @@ export const CURRENT_RELEASE: SharedReleaseRecord = {
 
 export const RELEASE_ARCHIVE: ReadonlyArray<SharedReleaseRecord> = [
   CURRENT_RELEASE,
+  RELEASE_2_4_0,
   {
     id: 'rel_2026_12_wafula_ecosystem',
     version: '2.0.0',

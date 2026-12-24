@@ -1,7 +1,7 @@
 {
-  "version": "2.4.0",
+  "version": "2.5.0",
   "minSupported": "1.0.0",
   "apkUrl": "/mwalimu-hub.apk",
-  "notes": "Fixed PT403 errors on teacher profile saves · Exact per-field profile completion that disappears at 100% · Saved TSC numbers now auto-fill Schemes of Work & Lesson Plans · Searchable Admin Error Code Dictionary in System Audit · Fixed /teach/wafula crash on static hosting.",
-  "releasedAt": "2026-12-24T15:55:00Z"
+  "notes": "Fixed frozen What's New update popup so it opens right away and closes instantly · All timetables now show 12-hour times (e.g. 8:00 am - 8:40 am) instead of Period 1, 2 · Unified matrix layout across Master, Class, Teacher, and Student timetables · Full-height whole-column school routine breaks (Assembly, Break, Lunch Break, Games) · Direct Add/Edit buttons for lessons and breaks · Platform Admin full support override.",
+  "releasedAt": "2026-12-24T16:35:00Z"
 }

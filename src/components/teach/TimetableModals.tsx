@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -16,9 +16,15 @@ import {
   DAY_FULL,
   DEFAULT_JSS_PERIODS,
   DEFAULT_UPPER_PERIODS,
+  JSS_GRADES,
+  UPPER_PRIMARY_GRADES,
   findCrossLevelTeacherClashes,
+  formatTimeRange12h,
   getEligibleTeachersForGradeSubject,
+  getLevelForGrade,
   getSubjectsForTimetableGrade,
+  getWholeColumnRoutineLabel,
+  isNonTeachingPeriod,
   sortPeriodsByStartTime,
   type ClubConfig,
   type DayKey,
@@ -34,7 +40,7 @@ import { M3FullScreenPage } from '../m3/M3FullScreenPage';
 import { Chip, GlassCard, SaveButton, Sheet } from '../ui';
 
 /* -------------------------------------------------------------------------- */
-/*  1. Edit Single Lesson Cell Bottom Sheet (with Cross-Level Clash Guard)    */
+/*  1. Add / Edit Lesson Cell Bottom Sheet (with Cross-Level Clash Guard)     */
 /* -------------------------------------------------------------------------- */
 
 interface TimetableSlotModalProps {
@@ -42,20 +48,25 @@ interface TimetableSlotModalProps {
   day: DayKey;
   period: TimetablePeriod;
   initialSlot: TimetableSlotData | null;
+  allowTargetPick?: boolean;
   slotsMap: SlotsMap;
   periodsByLevel: PeriodsByLevel;
   markDocs: ReadonlyArray<MarksRowLike>;
   teachers: ReadonlyArray<UserProfile>;
   saving: boolean;
-  onSave: (slot: TimetableSlotData | null) => void;
+  onSave: (
+    slot: TimetableSlotData | null,
+    target?: { grade: string; day: DayKey; period: TimetablePeriod }
+  ) => void;
   onClose: () => void;
 }
 
 export function TimetableSlotModal({
-  grade,
-  day,
-  period,
+  grade: initialGrade,
+  day: initialDay,
+  period: initialPeriod,
   initialSlot,
+  allowTargetPick = false,
   slotsMap,
   periodsByLevel,
   markDocs,
@@ -64,38 +75,78 @@ export function TimetableSlotModal({
   onSave,
   onClose,
 }: TimetableSlotModalProps) {
-  const [subj, setSubj] = useState(initialSlot?.subj ?? '');
+  const [grade, setGrade] = useState(initialGrade);
+  const [day, setDay] = useState<DayKey>(initialDay);
+  const [periodId, setPeriodId] = useState(initialPeriod.id);
+
+  const activeLevel = getLevelForGrade(grade);
+  const lessonPeriods = useMemo(
+    () => periodsByLevel[activeLevel].filter((p) => !isNonTeachingPeriod(p)),
+    [periodsByLevel, activeLevel]
+  );
+
+  const period = useMemo(
+    () =>
+      lessonPeriods.find((p) => p.id === periodId) ??
+      lessonPeriods[0] ??
+      initialPeriod,
+    [lessonPeriods, periodId, initialPeriod]
+  );
+
+  const resolvedInitialSlot = useMemo(() => {
+    if (!allowTargetPick) return initialSlot;
+    return slotsMap[grade]?.[day]?.[period.id] ?? null;
+  }, [allowTargetPick, initialSlot, slotsMap, grade, day, period.id]);
+
+  const [subj, setSubj] = useState(resolvedInitialSlot?.subj ?? '');
   const [teacherId, setTeacherId] = useState(() => {
-    if (initialSlot?.teacherId) return initialSlot.teacherId;
-    if (initialSlot?.teacher) {
+    if (resolvedInitialSlot?.teacherId) return resolvedInitialSlot.teacherId;
+    if (resolvedInitialSlot?.teacher) {
       const match = teachers.find(
         (t) =>
           (t.name || t.username).trim().toLowerCase() ===
-          initialSlot.teacher!.trim().toLowerCase()
+          resolvedInitialSlot.teacher!.trim().toLowerCase()
       );
       if (match) return match.id;
     }
     return '';
   });
-  const [room, setRoom] = useState(initialSlot?.room ?? '');
+  const [room, setRoom] = useState(resolvedInitialSlot?.room ?? '');
+
+  useEffect(() => {
+    if (!allowTargetPick) return;
+    setSubj(resolvedInitialSlot?.subj ?? '');
+    setRoom(resolvedInitialSlot?.room ?? '');
+    if (resolvedInitialSlot?.teacherId) {
+      setTeacherId(resolvedInitialSlot.teacherId);
+    } else if (resolvedInitialSlot?.teacher) {
+      const match = teachers.find(
+        (t) =>
+          (t.name || t.username).trim().toLowerCase() ===
+          resolvedInitialSlot.teacher!.trim().toLowerCase()
+      );
+      setTeacherId(match?.id ?? '');
+    } else {
+      setTeacherId('');
+    }
+  }, [allowTargetPick, grade, day, period.id, resolvedInitialSlot, teachers]);
 
   const subjectOptions = useMemo(() => {
     const base = getSubjectsForTimetableGrade(grade, markDocs, teachers);
     if (
-      initialSlot?.subj &&
-      !base.some((s) => s.toUpperCase() === initialSlot.subj.trim().toUpperCase())
+      resolvedInitialSlot?.subj &&
+      !base.some((s) => s.toUpperCase() === resolvedInitialSlot.subj.trim().toUpperCase())
     ) {
-      return [initialSlot.subj.trim().toUpperCase(), ...base];
+      return [resolvedInitialSlot.subj.trim().toUpperCase(), ...base];
     }
     return base;
-  }, [grade, markDocs, teachers, initialSlot]);
+  }, [grade, markDocs, teachers, resolvedInitialSlot]);
 
   const eligibleTeachers = useMemo(
     () => getEligibleTeachersForGradeSubject(teachers, grade, subj),
     [teachers, grade, subj]
   );
 
-  // Also show other teachers if someone teaches across levels and needs quick manual selection
   const otherTeachers = useMemo(() => {
     const eligSet = new Set(eligibleTeachers.map((t) => t.id));
     return teachers
@@ -141,37 +192,107 @@ export function TimetableSlotModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const target = { grade, day, period };
     const cleanSubj = subj.trim();
     if (!cleanSubj) {
-      onSave(null);
+      onSave(null, target);
       return;
     }
     if (clashes.length > 0) {
-      // Block saving conflicting teacher assignments across Primary & JSS
       return;
     }
-    onSave({
-      subj: cleanSubj,
-      teacherId: validTeacher ? validTeacher.id : undefined,
-      teacher: validTeacher ? validTeacher.name || validTeacher.username : undefined,
-      room: room.trim() || undefined,
-    });
+    onSave(
+      {
+        subj: cleanSubj,
+        teacherId: validTeacher ? validTeacher.id : undefined,
+        teacher: validTeacher ? validTeacher.name || validTeacher.username : undefined,
+        room: room.trim() || undefined,
+      },
+      target
+    );
   };
 
-  const timeRange =
-    period.start && period.end
-      ? `${period.start}–${period.end}`
-      : period.start || period.label;
+  const timeRange = formatTimeRange12h(period.start, period.end) || period.label;
 
   return (
     <Sheet
       open
       onClose={onClose}
-      title={`${formatGradeLabel(grade)} · ${DAY_FULL[day]}`}
-      subtitle={`${period.label} (${timeRange})`}
+      title={allowTargetPick ? 'Add or edit lesson' : `${formatGradeLabel(grade)} · ${DAY_FULL[day]}`}
+      subtitle={allowTargetPick ? `${formatGradeLabel(grade)} · ${DAY_FULL[day]} · ${timeRange}` : timeRange}
       maxWidthClass="min-[600px]:max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {allowTargetPick && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-[16px] bg-[var(--mh-bg)] border border-[var(--mh-line)]">
+            <div className="space-y-1">
+              <label htmlFor="slot-pick-grade" className="mh-label block text-[10px]">
+                Class
+              </label>
+              <select
+                id="slot-pick-grade"
+                value={grade}
+                onChange={(e) => {
+                  const nextGrade = e.target.value;
+                  setGrade(nextGrade);
+                  const nextLevel = getLevelForGrade(nextGrade);
+                  const firstLesson = periodsByLevel[nextLevel].find((p) => !isNonTeachingPeriod(p));
+                  if (firstLesson) setPeriodId(firstLesson.id);
+                }}
+                className="w-full !min-h-[42px] !text-xs"
+              >
+                <optgroup label="Upper Primary">
+                  {UPPER_PRIMARY_GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {formatGradeLabel(g)}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="JSS">
+                  {JSS_GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {formatGradeLabel(g)}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="slot-pick-day" className="mh-label block text-[10px]">
+                Day
+              </label>
+              <select
+                id="slot-pick-day"
+                value={day}
+                onChange={(e) => setDay(e.target.value as DayKey)}
+                className="w-full !min-h-[42px] !text-xs"
+              >
+                {DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    {DAY_FULL[d]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="slot-pick-time" className="mh-label block text-[10px]">
+                Time
+              </label>
+              <select
+                id="slot-pick-time"
+                value={period.id}
+                onChange={(e) => setPeriodId(e.target.value)}
+                className="w-full !min-h-[42px] !text-xs"
+              >
+                {lessonPeriods.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {formatTimeRange12h(p.start, p.end) || p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         <div className="space-y-1.5">
           <label htmlFor="slot-subject" className="mh-label block">
             Subject
@@ -249,7 +370,7 @@ export function TimetableSlotModal({
                       .map(
                         (c) =>
                           `${formatGradeLabel(c.grade)} (${c.slot.subj}${
-                            c.start && c.end ? `, ${c.start}–${c.end}` : ''
+                            c.start && c.end ? `, ${formatTimeRange12h(c.start, c.end)}` : ''
                           })`
                       )
                       .join(', ')}
@@ -276,11 +397,11 @@ export function TimetableSlotModal({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--mh-line)]">
-          {initialSlot ? (
+          {resolvedInitialSlot ? (
             <button
               type="button"
               disabled={saving}
-              onClick={() => onSave(null)}
+              onClick={() => onSave(null, { grade, day, period })}
               className="min-h-[48px] px-4 rounded-[14px] bg-[var(--mh-be-bg)] text-[var(--mh-be)] text-xs font-extrabold inline-flex items-center gap-1.5"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -322,6 +443,8 @@ interface TimetableTimesModalProps {
   initialPeriodsByLevel: PeriodsByLevel;
   initialClub: ClubConfig;
   initialLevel?: TimetableLevel;
+  focusPeriodId?: string;
+  initialAddKind?: PeriodKind;
   saving: boolean;
   onSave: (periodsByLevel: PeriodsByLevel, club: ClubConfig) => void;
   onClose: () => void;
@@ -331,21 +454,59 @@ export function TimetableTimesModal({
   initialPeriodsByLevel,
   initialClub,
   initialLevel = 'jss',
+  focusPeriodId,
+  initialAddKind,
   saving,
   onSave,
   onClose,
 }: TimetableTimesModalProps) {
   const [editingLevel, setEditingLevel] = useState<TimetableLevel>(initialLevel);
-  const [byLevel, setByLevel] = useState<PeriodsByLevel>(() => ({
-    jss: initialPeriodsByLevel.jss.map((p) => ({
-      ...p,
-      days: p.days ? [...p.days] : undefined,
-    })),
-    upper: initialPeriodsByLevel.upper.map((p) => ({
-      ...p,
-      days: p.days ? [...p.days] : undefined,
-    })),
-  }));
+  const [highlightedId, setHighlightedId] = useState<string | null>(focusPeriodId ?? null);
+  const [byLevel, setByLevel] = useState<PeriodsByLevel>(() => {
+    const base: PeriodsByLevel = {
+      jss: initialPeriodsByLevel.jss.map((p) => ({
+        ...p,
+        days: p.days ? [...p.days] : undefined,
+      })),
+      upper: initialPeriodsByLevel.upper.map((p) => ({
+        ...p,
+        days: p.days ? [...p.days] : undefined,
+      })),
+    };
+    if (initialAddKind) {
+      const prefix = initialLevel === 'jss' ? 'j' : 'u';
+      const newId = `${prefix}_${initialAddKind[0]}_${Date.now().toString(36)}`;
+      const lastEnd = base[initialLevel][base[initialLevel].length - 1]?.end || '13:00';
+      const defaultLabel =
+        initialAddKind === 'assembly'
+          ? 'Assembly'
+          : initialAddKind === 'lunch'
+          ? 'Lunch Break'
+          : initialAddKind === 'games'
+          ? 'Games'
+          : initialAddKind === 'break'
+          ? 'Morning Break'
+          : formatTimeRange12h(lastEnd, '');
+      const nonTeaching =
+        initialAddKind === 'break' ||
+        initialAddKind === 'assembly' ||
+        initialAddKind === 'lunch' ||
+        initialAddKind === 'games';
+      base[initialLevel] = [
+        ...base[initialLevel],
+        {
+          id: newId,
+          label: defaultLabel || 'New Break',
+          start: lastEnd,
+          end: '',
+          kind: initialAddKind,
+          isBreak: nonTeaching,
+          isClub: initialAddKind === 'club',
+        },
+      ];
+    }
+    return base;
+  });
   const [clubLabel, setClubLabel] = useState(initialClub.label || 'CLUBS');
   const [clubDays, setClubDays] = useState<DayKey[]>(
     initialClub.days.length > 0 ? [...initialClub.days] : ['Tue']
@@ -409,22 +570,22 @@ export function TimetableTimesModal({
   const addPeriod = (kind: PeriodKind) => {
     const prefix = editingLevel === 'jss' ? 'j' : 'u';
     const uniqueId = `${prefix}_${kind[0]}_${Date.now().toString(36)}`;
-    const lessonCount = periods.filter((p) => p.kind === 'lesson').length + 1;
+    const lastEnd = periods[periods.length - 1]?.end || '15:20';
     const defaultLabel =
       kind === 'assembly'
         ? 'Assembly'
         : kind === 'break'
         ? 'Break'
         : kind === 'lunch'
-        ? 'Lunch'
+        ? 'Lunch Break'
         : kind === 'games'
         ? 'Games'
         : kind === 'club'
         ? clubLabel.trim() || 'CLUBS'
-        : `Lesson ${lessonCount}`;
-    const lastEnd = periods[periods.length - 1]?.end || '15:20';
+        : formatTimeRange12h(lastEnd, '') || 'Lesson';
     const nonTeaching =
       kind === 'break' || kind === 'assembly' || kind === 'lunch' || kind === 'games';
+    setHighlightedId(uniqueId);
     updateCurrentPeriods((prev) => [
       ...prev,
       {
@@ -477,9 +638,16 @@ export function TimetableTimesModal({
             p.kind === 'assembly' ||
             p.kind === 'lunch' ||
             p.kind === 'games';
+          const timeRange = formatTimeRange12h(p.start, p.end);
+          const rawLabel = p.label.trim();
+          const finalLabel = nonTeaching
+            ? rawLabel || getWholeColumnRoutineLabel(p)
+            : !rawLabel || /^(?:period|lesson)\s+\d+$/i.test(rawLabel)
+            ? timeRange || 'Lesson'
+            : rawLabel;
           return {
             id: p.id || `p${idx + 1}`,
-            label: p.label.trim() || `Period ${idx + 1}`,
+            label: finalLabel,
             start: p.start.trim(),
             end: p.end.trim(),
             kind: p.kind,
@@ -594,11 +762,16 @@ export function TimetableTimesModal({
           </div>
 
           <div className="space-y-2.5">
-            {periods.map((p, idx) => (
+            {periods.map((p, idx) => {
+              const isHighlighted = highlightedId === p.id;
+              const liveTime = formatTimeRange12h(p.start, p.end);
+              return (
               <div
                 key={p.id}
                 className={`grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-3 rounded-[16px] border ${
-                  p.kind === 'break' || p.kind === 'lunch'
+                  isHighlighted
+                    ? 'ring-2 ring-[var(--mh-primary)] border-[var(--mh-primary)] bg-blue-50/60 dark:bg-blue-950/30'
+                    : p.kind === 'break' || p.kind === 'lunch'
                     ? 'bg-[var(--mh-ae-bg)] border-[var(--mh-ae)]/25'
                     : p.kind === 'games' || p.kind === 'club'
                     ? 'bg-[var(--mh-ee-bg)] border-[var(--mh-ee)]/25'
@@ -607,26 +780,47 @@ export function TimetableTimesModal({
                     : 'bg-[var(--mh-bg)] dark:bg-[#10182e]/80 border-[var(--mh-line)]'
                 }`}
               >
-                <input
-                  type="text"
-                  aria-label={`Period ${idx + 1} label`}
-                  value={p.label}
-                  onChange={(e) => updatePeriod(idx, { label: e.target.value })}
-                  placeholder="Label"
-                  className="sm:col-span-3 !min-h-[44px] !text-xs font-semibold"
-                />
+                <div className="sm:col-span-3 space-y-0.5">
+                  <input
+                    type="text"
+                    aria-label={`Slot ${idx + 1} label`}
+                    value={isNonTeachingPeriod(p) ? p.label : p.label}
+                    onChange={(e) => updatePeriod(idx, { label: e.target.value })}
+                    placeholder={isNonTeachingPeriod(p) ? 'e.g. Lunch Break' : 'e.g. 8:00 am – 8:40 am'}
+                    className="w-full !min-h-[42px] !text-xs font-semibold"
+                  />
+                  {liveTime && (
+                    <p className="text-[10px] font-bold text-[var(--mh-muted)] px-1">
+                      {liveTime}
+                    </p>
+                  )}
+                </div>
                 <input
                   type="time"
-                  aria-label={`Period ${idx + 1} start`}
+                  aria-label={`Slot ${idx + 1} start`}
                   value={p.start}
-                  onChange={(e) => updatePeriod(idx, { start: e.target.value })}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    const patch: Partial<TimetablePeriod> = { start: nextStart };
+                    if (!isNonTeachingPeriod(p) && /^(?:|(?:\d{1,2}:\d{2}\s*[ap]m.*)|(?:period|lesson)\s+\d+)$/i.test(p.label.trim())) {
+                      patch.label = formatTimeRange12h(nextStart, p.end);
+                    }
+                    updatePeriod(idx, patch);
+                  }}
                   className="sm:col-span-2 !min-h-[44px] !px-2.5 !text-xs font-mono"
                 />
                 <input
                   type="time"
-                  aria-label={`Period ${idx + 1} end`}
+                  aria-label={`Slot ${idx + 1} end`}
                   value={p.end}
-                  onChange={(e) => updatePeriod(idx, { end: e.target.value })}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    const patch: Partial<TimetablePeriod> = { end: nextEnd };
+                    if (!isNonTeachingPeriod(p) && /^(?:|(?:\d{1,2}:\d{2}\s*[ap]m.*)|(?:period|lesson)\s+\d+)$/i.test(p.label.trim())) {
+                      patch.label = formatTimeRange12h(p.start, nextEnd);
+                    }
+                    updatePeriod(idx, patch);
+                  }}
                   className="sm:col-span-2 !min-h-[44px] !px-2.5 !text-xs font-mono"
                 />
                 <select
@@ -674,7 +868,8 @@ export function TimetableTimesModal({
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </GlassCard>
 
@@ -738,7 +933,7 @@ export function TimetableTimesModal({
                         : 'border-[var(--mh-line)] text-[var(--mh-muted)]'
                     }`}
                   >
-                    {p.start}–{p.end}
+                    {formatTimeRange12h(p.start, p.end) || p.label}
                   </button>
                 );
               })}
@@ -845,7 +1040,7 @@ export function TimetableAutofillModal({
         </div>
 
         <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)] dark:bg-[#10182e] p-3.5 text-xs text-[var(--mh-muted)]">
-          Shared teachers across Grade 4–6 and Grade 7–9 are checked by real clock overlap (for example, Grade 5 at 09:15–09:50 will never clash with Grade 7 at 08:50–09:30).
+          Shared teachers across Grade 4–6 and Grade 7–9 are checked by real clock overlap (for example, Grade 5 at 9:15 am – 9:50 am will never clash with Grade 7 at 8:50 am – 9:30 am).
         </div>
 
         {overwriteArmed && selectedExistingCount > 0 && (

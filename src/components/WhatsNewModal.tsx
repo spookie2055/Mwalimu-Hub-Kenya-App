@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, History, Sparkles, Wrench, X } from 'lucide-react';
-import { useAppUpdate } from '../context/AppUpdateContext';
+import { useAppUpdate, WHATS_NEW_ACK_RELEASE_KEY } from '../context/AppUpdateContext';
 import { useAuth } from '../context/AuthContext';
+import { compareSemver } from '../lib/appVersion';
 import { CURRENT_RELEASE, RELEASE_ARCHIVE } from '../lib/currentRelease';
 import { wafulaApi, type AppReleaseRecord } from '../lib/wafulaApi';
 
-const LOCAL_ACK_KEY = 'mh_whats_new_ack_release_id';
-
 function readLocalAckId(): string {
   try {
-    return window.localStorage.getItem(LOCAL_ACK_KEY)?.trim() ?? '';
+    return window.localStorage.getItem(WHATS_NEW_ACK_RELEASE_KEY)?.trim() ?? '';
   } catch {
     return '';
   }
@@ -19,33 +18,90 @@ function readLocalAckId(): string {
 function writeLocalAckId(releaseId: string): void {
   if (!releaseId) return;
   try {
-    window.localStorage.setItem(LOCAL_ACK_KEY, releaseId);
+    window.localStorage.setItem(WHATS_NEW_ACK_RELEASE_KEY, releaseId);
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
+function buildManifestFallbackRelease(version: string, notes: string, releasedAt?: string): AppReleaseRecord {
+  const lines = notes
+    .split(/\n+|·|\u2022/)
+    .map((s) => s.replace(/^[-*]\s*/, '').trim())
+    .filter((s) => s.length >= 6);
+  const stamp = releasedAt || new Date().toISOString();
+  return {
+    id: `manifest_v${version}`,
+    version,
+    title: `What's new in Mwalimu Hub v${version}`,
+    shortDescription: lines[0] || `Mwalimu Hub v${version} is now live.`,
+    detailedDescription: `The latest platform update (v${version}) has landed with the following changes.`,
+    newFeatures: lines.slice(0, 8),
+    improvements: [],
+    bugFixes: [],
+    targetAudience: 'all',
+    targetRoles: ['all'],
+    isActive: true,
+    isPublished: true,
+    isMandatory: false,
+    mandatoryReason: '',
+    publishedAt: stamp,
+    expiresAt: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+}
+
 /**
- * Release Notes popup & optional history drawer.
- * - Uses live backend releases from /api/releases/pending when reachable.
- * - Falls back to the shared CURRENT_RELEASE / RELEASE_ARCHIVE source of truth
- *   (never outdated hardcoded copy) when running on static hosting.
- * - Also opens on demand from AppUpdatesSheet ("See what's new").
+ * Non-blocking Release Notes popup & history drawer.
+ * - Shows immediately when AppUpdateContext detects a new release/version/build
+ *   OR when the backend reports an unacknowledged mandatory/newer release.
+ * - Always closes INSTANTLY on Got it / X / backdrop / Escape; backend ack
+ *   is fired asynchronously with a timeout so it can never freeze on "Saving…".
  */
 export function WhatsNewModal() {
   const { user } = useAuth();
-  const { whatsNewOpen, dismissWhatsNew } = useAppUpdate();
-  const [open, setOpen] = useState(false);
+  const { whatsNewOpen, dismissWhatsNew, versionManifest, releaseInfo } = useAppUpdate();
+  const latestRelease = releaseInfo?.latestRelease ?? null;
+
+  const [serverOpen, setServerOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [pending, setPending] = useState<AppReleaseRecord[]>([]);
   const [mandatory, setMandatory] = useState<AppReleaseRecord[]>([]);
   const [history, setHistory] = useState<AppReleaseRecord[]>([]);
   const [isFirstTimeUser, setIsFirstTimeUser] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
-  const [busyAck, setBusyAck] = useState(false);
 
-  const isVisible = open || whatsNewOpen;
+  const isVisible = serverOpen || whatsNewOpen;
 
+  // Build live manifest release if version.json / GitHub is newer than bundled CURRENT_RELEASE
+  const liveRemoteRelease = useMemo<AppReleaseRecord | null>(() => {
+    if (
+      versionManifest?.version &&
+      compareSemver(versionManifest.version, CURRENT_RELEASE.version) > 0 &&
+      versionManifest.notes?.trim()
+    ) {
+      return buildManifestFallbackRelease(
+        versionManifest.version,
+        versionManifest.notes,
+        versionManifest.releasedAt
+      );
+    }
+    if (
+      latestRelease?.version &&
+      compareSemver(latestRelease.version, CURRENT_RELEASE.version) > 0 &&
+      latestRelease.notes?.trim()
+    ) {
+      return buildManifestFallbackRelease(
+        latestRelease.version,
+        latestRelease.notes,
+        latestRelease.publishedAt
+      );
+    }
+    return null;
+  }, [versionManifest, latestRelease]);
+
+  // Check backend for unacknowledged mandatory or newer-than-bundled releases (bounded timeout)
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -57,58 +113,73 @@ export function WhatsNewModal() {
         const p = Array.isArray(res.pending) ? res.pending : [];
         const localAck = readLocalAckId();
         const currentPubMs = Date.parse(CURRENT_RELEASE.publishedAt || '');
-        const hasCurrentOrNewer = [...m, ...p].some((r) => {
+
+        // Only keep server optional releases that are CURRENT_RELEASE or strictly newer
+        const freshOptional = p.filter((r) => {
+          if (r.id === localAck) return false;
           if (r.id === CURRENT_RELEASE.id) return true;
           const rPubMs = Date.parse(r.publishedAt || r.createdAt || '');
           return Number.isFinite(rPubMs) && Number.isFinite(currentPubMs) && rPubMs > currentPubMs;
         });
-        const mergedOptional = hasCurrentOrNewer
-          ? p
-          : [CURRENT_RELEASE, ...p.filter((r) => r.id !== 'rel_2026_12_wafula_ecosystem')];
-        const filteredOptional = mergedOptional.filter((r) => r.id !== localAck);
-        setMandatory(m);
-        setPending(filteredOptional);
+
+        const freshMandatory = m.filter((r) => r.id !== localAck);
+        setMandatory(freshMandatory);
+        setPending(freshOptional);
         setIsFirstTimeUser(Boolean(res.isFirstTimeUser));
-        if (m.length > 0 || filteredOptional.length > 0) {
-          setOpen(true);
+
+        if (freshMandatory.length > 0 || freshOptional.length > 0) {
+          setServerOpen(true);
         }
       })
       .catch(() => {
-        // Static hosting fallback: show CURRENT_RELEASE once per release id
-        if (!active) return;
-        const localAck = readLocalAckId();
-        if (localAck !== CURRENT_RELEASE.id) {
-          setMandatory([]);
-          setPending([CURRENT_RELEASE]);
-          setIsFirstTimeUser(!localAck);
-          setOpen(true);
-        }
+        // Static hosting or timeout: AppUpdateContext drives popup cleanly from CURRENT_RELEASE/manifest
       });
     return () => {
       active = false;
     };
   }, [user]);
 
-  const dismissCurrent = useCallback(async () => {
-    const ids = [...mandatory, ...pending].map((r) => r.id);
-    const newestId = mandatory[0]?.id ?? pending[0]?.id ?? CURRENT_RELEASE.id;
+  const activeNotes = useMemo<AppReleaseRecord[]>(() => {
+    const combined: AppReleaseRecord[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (item: AppReleaseRecord | null | undefined) => {
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      combined.push(item);
+    };
+
+    mandatory.forEach(pushUnique);
+    if (liveRemoteRelease) pushUnique(liveRemoteRelease);
+    pending.forEach(pushUnique);
+    if (combined.length === 0) {
+      pushUnique(CURRENT_RELEASE);
+    }
+    return combined;
+  }, [mandatory, liveRemoteRelease, pending]);
+
+  // Dismiss IMMEDIATELY and optimistically — never block UI waiting on backend
+  const dismissCurrent = useCallback(() => {
+    const ackIds = activeNotes
+      .map((r) => r.id)
+      .filter((id) => !id.startsWith('manifest_v'));
+    const newestId = activeNotes[0]?.id ?? CURRENT_RELEASE.id;
+
     writeLocalAckId(newestId);
-    if (ids.length > 0) {
-      setBusyAck(true);
-      try {
-        await wafulaApi.ackReleases(ids, true);
-      } catch {
-        // Keep closed for this session even if backend endpoint is unavailable
-      } finally {
-        setBusyAck(false);
-      }
-    }
-    setOpen(false);
+    writeLocalAckId(CURRENT_RELEASE.id);
+    setServerOpen(false);
     setShowHistory(false);
-    if (whatsNewOpen) {
-      dismissWhatsNew();
+    setMandatory([]);
+    setPending([]);
+    dismissWhatsNew();
+
+    // Sync acknowledgement to server asynchronously in the background (with 4s timeout)
+    if (ackIds.length > 0) {
+      const uniqueIds = Array.from(new Set([...ackIds, CURRENT_RELEASE.id]));
+      void wafulaApi.ackReleases(uniqueIds, true).catch(() => {
+        // Local acknowledgement already guarantees the modal stays dismissed
+      });
     }
-  }, [mandatory, pending, whatsNewOpen, dismissWhatsNew]);
+  }, [activeNotes, dismissWhatsNew]);
 
   const openHistory = useCallback(async () => {
     setShowHistory(true);
@@ -133,7 +204,9 @@ export function WhatsNewModal() {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && mandatory.length === 0) void dismissCurrent();
+      if (e.key === 'Escape' && mandatory.length === 0) {
+        dismissCurrent();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => {
@@ -145,10 +218,6 @@ export function WhatsNewModal() {
   if (!isVisible || typeof document === 'undefined') return null;
 
   const hasMandatory = mandatory.length > 0;
-  const activeNotes =
-    mandatory.length > 0 || pending.length > 0
-      ? [...mandatory, ...pending]
-      : [CURRENT_RELEASE];
   const displayed = showHistory ? history : activeNotes;
   const headerRelease = activeNotes[0];
 
@@ -162,7 +231,7 @@ export function WhatsNewModal() {
       <button
         type="button"
         onClick={() => {
-          if (!hasMandatory) void dismissCurrent();
+          if (!hasMandatory) dismissCurrent();
         }}
         aria-label="Close update highlights"
         className="mh-backdrop-blur absolute inset-0 bg-slate-950/65 backdrop-blur-xl"
@@ -208,7 +277,7 @@ export function WhatsNewModal() {
           {!hasMandatory && (
             <button
               type="button"
-              onClick={() => void dismissCurrent()}
+              onClick={dismissCurrent}
               aria-label="Close"
               className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-full text-[var(--mh-muted)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
             >
@@ -255,7 +324,9 @@ export function WhatsNewModal() {
 
                 {(rel.shortDescription || rel.detailedDescription) && (
                   <p className="text-sm font-semibold text-[var(--mh-muted)] leading-relaxed">
-                    {showHistory ? rel.shortDescription || rel.detailedDescription : rel.detailedDescription || rel.shortDescription}
+                    {showHistory
+                      ? rel.shortDescription || rel.detailedDescription
+                      : rel.detailedDescription || rel.shortDescription}
                   </p>
                 )}
 
@@ -316,11 +387,10 @@ export function WhatsNewModal() {
           </button>
           <button
             type="button"
-            disabled={busyAck}
-            onClick={() => void dismissCurrent()}
+            onClick={dismissCurrent}
             className="btn-primary !min-h-[46px] !px-6 whitespace-nowrap shrink-0"
           >
-            {busyAck ? 'Saving…' : hasMandatory ? 'Acknowledge & Continue' : 'Got it'}
+            {hasMandatory ? 'Acknowledge & Continue' : 'Got it'}
           </button>
         </div>
       </div>

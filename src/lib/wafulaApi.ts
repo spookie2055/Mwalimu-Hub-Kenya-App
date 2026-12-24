@@ -469,6 +469,20 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+async function apiJsonWithTimeout<T>(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await apiJson<T>(url, { ...init, signal: controller.signal });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 async function apiJsonWithFallback<T>(
   url: string,
   init: RequestInit | undefined,
@@ -623,17 +637,24 @@ export const wafulaApi = {
   deleteTeacherResource: (id: string) =>
     apiJson<{ ok: boolean }>(`/api/wafula/resources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  // Release Notes (in-app updates for all authenticated users)
+  // Release Notes (in-app updates for all authenticated users — always bounded by timeout)
   getPendingReleases: () =>
-    apiJson<{ ok: boolean; pending: AppReleaseRecord[]; mandatory: AppReleaseRecord[]; isFirstTimeUser: boolean }>(
-      '/api/releases/pending'
+    apiJsonWithTimeout<{ ok: boolean; pending: AppReleaseRecord[]; mandatory: AppReleaseRecord[]; isFirstTimeUser: boolean }>(
+      '/api/releases/pending',
+      undefined,
+      4500
     ),
-  getReleaseHistory: () => apiJson<{ ok: boolean; releases: AppReleaseRecord[] }>('/api/releases/history'),
+  getReleaseHistory: () =>
+    apiJsonWithTimeout<{ ok: boolean; releases: AppReleaseRecord[] }>('/api/releases/history', undefined, 4500),
   ackReleases: (releaseIds: string[], dismiss = true) =>
-    apiJson<{ ok: boolean }>('/api/releases/ack', {
-      method: 'POST',
-      body: JSON.stringify({ releaseIds, dismiss }),
-    }),
+    apiJsonWithTimeout<{ ok: boolean }>(
+      '/api/releases/ack',
+      {
+        method: 'POST',
+        body: JSON.stringify({ releaseIds, dismiss }),
+      },
+      4000
+    ),
   listAdminReleases: () => apiJson<{ ok: boolean; releases: AppReleaseRecord[] }>('/api/admin/releases'),
   createAdminRelease: (payload: Partial<AppReleaseRecord>) =>
     apiJson<{ ok: boolean; release: AppReleaseRecord }>('/api/admin/releases', {

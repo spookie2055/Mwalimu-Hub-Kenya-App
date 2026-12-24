@@ -41,7 +41,36 @@ const BUILD_ID_STORAGE_KEY = 'mh_acknowledged_build_id';
 const COMMIT_SHA_STORAGE_KEY = 'mh_acknowledged_commit_sha';
 const PREV_UPDATE_MARKER_KEY = 'mh_prev_update_marker';
 const WHATS_NEW_ACK_STORAGE_KEY = 'mh_whats_new_ack_key';
+export const WHATS_NEW_ACK_RELEASE_KEY = 'mh_whats_new_ack_release_id';
 const AUTO_APPLIED_SESSION_KEY = 'mh_auto_applied_marker';
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = globalThis.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          globalThis.clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          globalThis.clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
 
 export type UpdateSyncStage = 'idle' | 'checking' | 'syncing' | 'applying' | 'synced';
 
@@ -263,7 +292,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const swRegistrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const lastFocusCheckRef = useRef<number>(0);
   const apkBlobUrlRef = useRef<string | null>(null);
-  const whatsNewCheckedRef = useRef<boolean>(false);
+  const lastAutoPromptedMarkerRef = useRef<string>('');
 
   // Strip _upd query param cleanly on mount so repeated reloads never re-trigger it
   useEffect(() => {
@@ -965,27 +994,43 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       }
 
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+        const regs = await withTimeout(
+          navigator.serviceWorker.getRegistrations().catch(() => []),
+          2500,
+          []
+        );
         // Always unregister before deleting caches so an active SW never throws ERR_FAILED
         // trying to serve a deleted precached /index.html during the reload navigation.
-        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+        await withTimeout(
+          Promise.all(regs.map((r) => r.unregister().catch(() => false))),
+          2500,
+          []
+        );
         swRegistrationRef.current = undefined;
       }
 
       if (typeof caches !== 'undefined') {
-        const names = await caches.keys().catch(() => [] as string[]);
-        await Promise.all(
-          names
-            .filter(
-              (name) =>
-                name.includes('workbox') ||
-                name.includes('precache') ||
-                name.includes('vite') ||
-                name.includes('mwalimu') ||
-                name.includes('mh-') ||
-                name.includes('assets')
-            )
-            .map((name) => caches.delete(name).catch(() => false))
+        const names = await withTimeout(
+          caches.keys().catch(() => [] as string[]),
+          2000,
+          [] as string[]
+        );
+        await withTimeout(
+          Promise.all(
+            names
+              .filter(
+                (name) =>
+                  name.includes('workbox') ||
+                  name.includes('precache') ||
+                  name.includes('vite') ||
+                  name.includes('mwalimu') ||
+                  name.includes('mh-') ||
+                  name.includes('assets')
+              )
+              .map((name) => caches.delete(name).catch(() => false))
+          ),
+          2500,
+          []
         );
       }
 
@@ -1091,34 +1136,38 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     applyApprovedUpdate,
   ]);
 
-  // Strict "What's New" modal gating: opens automatically ONLY after an actual new update
+  // Automatic "What's New" popup gating: opens immediately whenever a genuinely new
+  // version/build/release lands — including mid-session — and never re-opens after dismiss.
   useEffect(() => {
-    if (typeof window === 'undefined' || whatsNewCheckedRef.current) return;
-    if (!hasUpdParamFlag && !releaseInfo && !versionManifest) return;
-
-    whatsNewCheckedRef.current = true;
+    if (typeof window === 'undefined') return;
     const prevMarker = readStoredValue(PREV_UPDATE_MARKER_KEY);
     const ackKey = readStoredValue(WHATS_NEW_ACK_STORAGE_KEY);
+    const ackReleaseId = readStoredValue(WHATS_NEW_ACK_RELEASE_KEY);
+    const releaseIdChanged = ackReleaseId !== CURRENT_RELEASE.id;
 
-    if (!prevMarker && !ackKey && !hasUpdParamFlag) {
-      // First-ever launch: record baseline silently without showing What's New popup
-      writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
-      writeAckWhatsNewKey(currentUpdateMarker);
+    if (ackKey === currentUpdateMarker && !releaseIdChanged && !hasUpdParamFlag) {
+      return;
+    }
+    if (lastAutoPromptedMarkerRef.current === `${currentUpdateMarker}::${CURRENT_RELEASE.id}`) {
       return;
     }
 
-    if (
+    const shouldOpen =
+      releaseIdChanged ||
       shouldAutoOpenWhatsNew({
         currentMarker: currentUpdateMarker,
         previousMarker: prevMarker,
         ackKey,
         hasUpdParam: hasUpdParamFlag,
-      })
-    ) {
+        releaseIdChanged,
+      });
+
+    if (shouldOpen) {
+      lastAutoPromptedMarkerRef.current = `${currentUpdateMarker}::${CURRENT_RELEASE.id}`;
       writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
       const timer = window.setTimeout(() => {
         setWhatsNewOpen(true);
-      }, 420);
+      }, 280);
       return () => window.clearTimeout(timer);
     }
   }, [hasUpdParamFlag, releaseInfo, versionManifest, currentUpdateMarker]);
@@ -1151,6 +1200,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const dismissWhatsNew = useCallback(() => {
     writeAckWhatsNewKey(currentUpdateMarker);
     writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
+    writeStoredValue(WHATS_NEW_ACK_RELEASE_KEY, CURRENT_RELEASE.id);
+    lastAutoPromptedMarkerRef.current = `${currentUpdateMarker}::${CURRENT_RELEASE.id}`;
     setWhatsNewOpen(false);
   }, [currentUpdateMarker]);
 

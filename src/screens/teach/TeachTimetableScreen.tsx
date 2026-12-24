@@ -4,9 +4,11 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Coffee,
   Download,
   FileStack,
   Pencil,
+  Plus,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -51,7 +53,6 @@ import {
 } from '../../lib/teachHelpers';
 import {
   DAYS,
-  DAY_FULL,
   DAY_SHORT_UPPER,
   JSS_GRADES,
   UPPER_PRIMARY_GRADES,
@@ -60,12 +61,15 @@ import {
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
   buildTeacherUnifiedDaySchedule,
+  computeRoutineColumnSegments,
   formatMatrixCellLabel,
+  formatTime12h,
+  formatTimeRange12h,
   getClubSpanRange,
   getGradesForLevel,
   getLevelForGrade,
   getTodayDayKey,
-  getVerticalBandLetter,
+  getWholeColumnRoutineLabel,
   isClubCell,
   isNonTeachingPeriod,
   normalizeClubConfig,
@@ -74,6 +78,7 @@ import {
   sortTimetableGrades,
   type ClubConfig,
   type DayKey,
+  type PeriodKind,
   type PeriodsByLevel,
   type SlotsMap,
   type TimetableLevel,
@@ -94,6 +99,13 @@ interface EditingSlotTarget {
   day: DayKey;
   period: TimetablePeriod;
   current: TimetableSlotData | null;
+  allowTargetPick?: boolean;
+}
+
+interface TimesModalTarget {
+  level: TimetableLevel;
+  focusPeriodId?: string;
+  initialAddKind?: PeriodKind;
 }
 
 function buildSlotsMergePatch(
@@ -160,8 +172,9 @@ function formatSavedTime(ts: unknown): string | null {
   if (!Number.isFinite(num) || num <= 0) return null;
   try {
     return new Date(num).toLocaleTimeString('en-KE', {
-      hour: '2-digit',
+      hour: 'numeric',
       minute: '2-digit',
+      hour12: true,
     });
   } catch {
     return null;
@@ -171,6 +184,22 @@ function formatSavedTime(ts: unknown): string | null {
 function shortGradeNum(grade: string): string {
   const num = parseGradeNumber(grade);
   return num !== null ? String(num) : formatGradeLabel(grade).replace(/^Grade\s+/i, '');
+}
+
+function buildRoutineSegmentMap(
+  periods: ReadonlyArray<TimetablePeriod>,
+  clubConfig: ClubConfig,
+  level: TimetableLevel
+): Map<string, number> {
+  const map = new Map<string, number>();
+  periods.forEach((p, pIdx) => {
+    if (!isNonTeachingPeriod(p)) return;
+    const segs = computeRoutineColumnSegments(periods, pIdx, clubConfig, level);
+    segs.forEach((seg) => {
+      map.set(`${p.id}:${seg.startDayIdx}`, seg.daySpan);
+    });
+  });
+  return map;
 }
 
 export function TeachTimetableScreen() {
@@ -188,10 +217,7 @@ export function TeachTimetableScreen() {
     [schoolDocs]
   );
 
-  // Strict single-DOS governance:
-  // - Only the school's appointed DOS creates/edits timetables.
-  // - Head Teacher may set it up only when no DOS is appointed yet.
-  // - Platform Admin gets full read/export oversight across all schools without overriding.
+  // Single-DOS governance + Platform Admin full override powers for support fixes
   const canEdit = useMemo(
     () => canManageTimetable(profile, settingsDoc?.body, isPlatformAdmin),
     [profile, settingsDoc?.body, isPlatformAdmin]
@@ -223,7 +249,7 @@ export function TeachTimetableScreen() {
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
 
   const [editingSlot, setEditingSlot] = useState<EditingSlotTarget | null>(null);
-  const [showTimesModal, setShowTimesModal] = useState(false);
+  const [timesModal, setTimesModal] = useState<TimesModalTarget | null>(null);
   const [showAutofillModal, setShowAutofillModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSavedTs, setLastSavedTs] = useState<number | null>(null);
@@ -390,7 +416,6 @@ export function TeachTimetableScreen() {
 
       await saveDoc('timetable/main', {
         periodsByLevel: params.nextPeriodsByLevel,
-        // Keep legacy `periods` synced to active default for older readers
         periods: params.nextPeriodsByLevel.jss,
         slots: slotsPatch,
         wk: [...DAYS],
@@ -412,18 +437,22 @@ export function TeachTimetableScreen() {
     }
   };
 
-  const handleSaveSlot = async (nextSlot: TimetableSlotData | null) => {
-    if (!editingSlot) return;
+  const handleSaveSlot = async (
+    nextSlot: TimetableSlotData | null,
+    overrideTarget?: { grade: string; day: DayKey; period: TimetablePeriod }
+  ) => {
+    const activeTarget = overrideTarget ?? editingSlot;
+    if (!activeTarget) return;
     const nextSlots: SlotsMap = structuredClone(slotsMap);
     const existingGradeKey =
-      Object.keys(nextSlots).find((k) => gradesMatch(k, editingSlot.grade)) ??
-      editingSlot.grade;
+      Object.keys(nextSlots).find((k) => gradesMatch(k, activeTarget.grade)) ??
+      activeTarget.grade;
 
     if (!nextSlot) {
-      if (nextSlots[existingGradeKey]?.[editingSlot.day]) {
-        delete nextSlots[existingGradeKey][editingSlot.day][editingSlot.period.id];
-        if (Object.keys(nextSlots[existingGradeKey][editingSlot.day]).length === 0) {
-          delete nextSlots[existingGradeKey][editingSlot.day];
+      if (nextSlots[existingGradeKey]?.[activeTarget.day]) {
+        delete nextSlots[existingGradeKey][activeTarget.day][activeTarget.period.id];
+        if (Object.keys(nextSlots[existingGradeKey][activeTarget.day]).length === 0) {
+          delete nextSlots[existingGradeKey][activeTarget.day];
         }
         if (Object.keys(nextSlots[existingGradeKey]).length === 0) {
           delete nextSlots[existingGradeKey];
@@ -431,10 +460,10 @@ export function TeachTimetableScreen() {
       }
     } else {
       if (!nextSlots[existingGradeKey]) nextSlots[existingGradeKey] = {};
-      if (!nextSlots[existingGradeKey][editingSlot.day]) {
-        nextSlots[existingGradeKey][editingSlot.day] = {};
+      if (!nextSlots[existingGradeKey][activeTarget.day]) {
+        nextSlots[existingGradeKey][activeTarget.day] = {};
       }
-      nextSlots[existingGradeKey][editingSlot.day][editingSlot.period.id] = nextSlot;
+      nextSlots[existingGradeKey][activeTarget.day][activeTarget.period.id] = nextSlot;
     }
 
     const ok = await persistTimetable({
@@ -454,9 +483,9 @@ export function TeachTimetableScreen() {
       nextPeriodsByLevel,
       nextSlots: slotsMap,
       nextClub,
-      successMessage: 'Bell times and club span saved.',
+      successMessage: 'Times and breaks saved.',
     });
-    if (ok) setShowTimesModal(false);
+    if (ok) setTimesModal(null);
   };
 
   const handleConfirmAutofill = async (
@@ -484,6 +513,27 @@ export function TeachTimetableScreen() {
       }.`,
     });
     if (ok) setShowAutofillModal(false);
+  };
+
+  const openQuickAddLesson = () => {
+    const defaultGrade =
+      activeTab === 'by_class' || activeTab === 'student'
+        ? selectedGrade
+        : masterScope === 'upper'
+        ? UPPER_PRIMARY_GRADES[0]
+        : JSS_GRADES[0];
+    const targetLevel = getLevelForGrade(defaultGrade);
+    const firstLesson =
+      periodsByLevel[targetLevel].find((p) => !isNonTeachingPeriod(p)) ??
+      periodsByLevel[targetLevel][0];
+    if (!firstLesson) return;
+    setEditingSlot({
+      grade: defaultGrade,
+      day: selectedDay,
+      period: firstLesson,
+      current: null,
+      allowTargetPick: true,
+    });
   };
 
   const schoolSlug = (brand.schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -541,6 +591,7 @@ export function TeachTimetableScreen() {
         teacher: targetTeacher,
         periodsByLevel,
         slotsMap,
+        clubConfig,
         filename: `${schoolSlug}-${(targetTeacher.name || targetTeacher.username)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')}-timetable.pdf`,
@@ -549,7 +600,98 @@ export function TeachTimetableScreen() {
   };
 
   /* ---------------------------------------------------------------------- */
-  /*  Exact Template Matrix Renderer (DAY | GR | Time Columns + Teachers)   */
+  /*  Shared 12-Hour Column Header Renderer (identical across ALL views)    */
+  /* ---------------------------------------------------------------------- */
+
+  const renderTimeHeaderCell = (p: TimetablePeriod, targetLevel: TimetableLevel) => {
+    const isBand = isNonTeachingPeriod(p);
+    const startLabel = formatTime12h(p.start) || p.label;
+    const endLabel = formatTime12h(p.end);
+    const fullRange = formatTimeRange12h(p.start, p.end);
+
+    return (
+      <th
+        key={p.id}
+        className={`border border-slate-400/70 dark:border-slate-600 p-0 text-[10px] leading-tight whitespace-nowrap ${
+          isBand
+            ? 'w-[40px] bg-slate-100/90 dark:bg-[#1e293b]'
+            : 'min-w-[68px]'
+        }`}
+      >
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setTimesModal({ level: targetLevel, focusPeriodId: p.id })}
+            title={`Edit ${isBand ? getWholeColumnRoutineLabel(p) : 'time slot'} (${fullRange})`}
+            className="w-full h-full px-1 py-1.5 hover:bg-blue-50/75 dark:hover:bg-blue-900/30 transition-colors"
+          >
+            <div className="font-bold text-[var(--mh-navy)] dark:text-slate-100">
+              {startLabel}
+            </div>
+            {endLabel && (
+              <div className="font-medium text-[var(--mh-muted)] mt-0.5">
+                {endLabel}
+              </div>
+            )}
+          </button>
+        ) : (
+          <div className="px-1 py-1.5">
+            <div className="font-bold text-[var(--mh-navy)] dark:text-slate-100">
+              {startLabel}
+            </div>
+            {endLabel && (
+              <div className="font-medium text-[var(--mh-muted)] mt-0.5">
+                {endLabel}
+              </div>
+            )}
+          </div>
+        )}
+      </th>
+    );
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /*  Shared Whole-Column Routine Cell (e.g. LUNCH BREAK, MORNING BREAK)    */
+  /* ---------------------------------------------------------------------- */
+
+  const renderWholeRoutineCell = (
+    period: TimetablePeriod,
+    dayIdx: number,
+    rowSpan: number,
+    targetLevel: TimetableLevel
+  ) => {
+    const routineLabel = getWholeColumnRoutineLabel(period);
+    const fullRange = formatTimeRange12h(period.start, period.end);
+    return (
+      <td
+        key={`band-${period.id}-${dayIdx}`}
+        rowSpan={rowSpan}
+        title={canEdit ? `Click to edit ${routineLabel} (${fullRange})` : `${routineLabel} (${fullRange})`}
+        className="border border-slate-400/80 dark:border-slate-600 bg-slate-100/85 dark:bg-[#1a243d] p-0 align-middle"
+      >
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setTimesModal({ level: targetLevel, focusPeriodId: period.id })}
+            className="w-full h-full min-h-[56px] px-0.5 py-2 flex items-center justify-center hover:bg-amber-100/70 dark:hover:bg-amber-900/30 transition-colors"
+          >
+            <span className="inline-block [writing-mode:vertical-rl] rotate-180 font-extrabold text-[10px] tracking-[0.16em] text-[var(--mh-navy)] dark:text-slate-200 whitespace-nowrap select-none">
+              {routineLabel}
+            </span>
+          </button>
+        ) : (
+          <div className="px-0.5 py-2 flex items-center justify-center">
+            <span className="inline-block [writing-mode:vertical-rl] rotate-180 font-extrabold text-[10px] tracking-[0.16em] text-[var(--mh-navy)] dark:text-slate-200 whitespace-nowrap select-none">
+              {routineLabel}
+            </span>
+          </div>
+        )}
+      </td>
+    );
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /*  1. Master Timetable Matrix (JSS & Upper Primary)                      */
   /* ---------------------------------------------------------------------- */
 
   const renderTemplateMasterMatrix = (targetLevel: TimetableLevel) => {
@@ -557,6 +699,7 @@ export function TeachTimetableScreen() {
     const levelPeriods = periodsByLevel[targetLevel];
     const grades = sortTimetableGrades(isJss ? JSS_GRADES : UPPER_PRIMARY_GRADES);
     const usedTeacherCodes = new Set<number>();
+    const routineSegments = buildRoutineSegmentMap(levelPeriods, clubConfig, targetLevel);
 
     const sectionTitle = isJss
       ? 'JSS MASTER TIMETABLE'
@@ -565,7 +708,6 @@ export function TeachTimetableScreen() {
       ? 'Grades 7–9 · Monday to Friday'
       : 'Grades 4–6 · Monday to Friday';
 
-    // Determine which teacher codes appear on this grid
     for (const day of DAYS) {
       for (const grade of grades) {
         for (const p of levelPeriods) {
@@ -587,7 +729,6 @@ export function TeachTimetableScreen() {
 
     return (
       <GlassCard key={targetLevel} padding="none" className="overflow-hidden border border-[var(--mh-line)]">
-        {/* Crisp Executive Header */}
         <div className="relative bg-white dark:bg-[#0f172a] border-b-2 border-[var(--mh-navy)] px-4 sm:px-6 pt-4 pb-3 text-center">
           <div className="absolute top-0 left-0 right-0 h-1 bg-[var(--mh-navy)]" />
           <div className="absolute top-0 left-0 w-24 h-1 bg-[#d9a21b]" />
@@ -603,9 +744,8 @@ export function TeachTimetableScreen() {
           </p>
         </div>
 
-        {/* Exact DAY | GR | TIME Matrix */}
         <div className="overflow-x-auto bg-white dark:bg-[#0f172a]">
-          <table className="w-full min-w-[980px] border-collapse text-center text-[11px]">
+          <table className="w-full min-w-[1040px] border-collapse text-center text-[11px]">
             <thead>
               <tr className="bg-slate-50 dark:bg-[#17213a] text-[var(--mh-navy)] dark:text-slate-100">
                 <th className="w-[46px] border border-slate-400/70 dark:border-slate-600 px-1 py-2 font-extrabold tracking-wide">
@@ -614,38 +754,12 @@ export function TeachTimetableScreen() {
                 <th className="w-[34px] border border-slate-400/70 dark:border-slate-600 px-1 py-2 font-extrabold tracking-wide">
                   GR
                 </th>
-                {levelPeriods.map((p) => {
-                  const isBand = isNonTeachingPeriod(p);
-                  return (
-                    <th
-                      key={p.id}
-                      className={`border border-slate-400/70 dark:border-slate-600 px-1 py-1.5 font-mono text-[10px] leading-tight ${
-                        isBand
-                          ? 'w-[34px] bg-slate-100/90 dark:bg-[#1e293b]'
-                          : 'min-w-[58px]'
-                      }`}
-                    >
-                      <div className="font-bold text-[var(--mh-navy)] dark:text-slate-100">
-                        {p.start || p.label}
-                      </div>
-                      {p.end && (
-                        <div className="font-normal text-[var(--mh-muted)] mt-0.5">
-                          {p.end}
-                        </div>
-                      )}
-                    </th>
-                  );
-                })}
+                {levelPeriods.map((p) => renderTimeHeaderCell(p, targetLevel))}
               </tr>
             </thead>
             <tbody>
               {DAYS.map((day, dayIdx) => {
-                const clubSpan = getClubSpanRange(
-                  levelPeriods,
-                  day,
-                  clubConfig,
-                  targetLevel
-                );
+                const clubSpan = getClubSpanRange(levelPeriods, day, clubConfig, targetLevel);
 
                 return (
                   <Fragment key={day}>
@@ -672,7 +786,6 @@ export function TeachTimetableScreen() {
                           </td>
 
                           {levelPeriods.map((period, pIdx) => {
-                            // Merged CLUBS span rendered once on first grade row
                             if (clubSpan && pIdx >= clubSpan.startIdx && pIdx <= clubSpan.endIdx) {
                               if (isFirstGrade && pIdx === clubSpan.startIdx) {
                                 return (
@@ -689,19 +802,15 @@ export function TeachTimetableScreen() {
                               return null;
                             }
 
-                            // Merged vertical band (ASSEMBLY / BREAK / LUNCH / GAMES)
                             if (isNonTeachingPeriod(period)) {
                               if (!isFirstGrade) return null;
-                              const token = getVerticalBandLetter(period, dayIdx);
-                              return (
-                                <td
-                                  key={`band-${day}-${period.id}`}
-                                  rowSpan={grades.length}
-                                  title={`${period.label} (${period.start}–${period.end})`}
-                                  className={`border border-slate-400/80 dark:border-slate-600 bg-slate-100/70 dark:bg-[#1a243d] font-extrabold text-xs text-[var(--mh-navy)] dark:text-slate-200 align-middle ${topBorder} ${botBorder}`}
-                                >
-                                  {token}
-                                </td>
+                              const segDays = routineSegments.get(`${period.id}:${dayIdx}`);
+                              if (!segDays) return null;
+                              return renderWholeRoutineCell(
+                                period,
+                                dayIdx,
+                                segDays * grades.length,
+                                targetLevel
                               );
                             }
 
@@ -711,6 +820,7 @@ export function TeachTimetableScreen() {
                             const cellLabel = slot
                               ? formatMatrixCellLabel(slot, teacherLookup)
                               : '';
+                            const timeRange = formatTimeRange12h(period.start, period.end);
 
                             return (
                               <td
@@ -736,8 +846,8 @@ export function TeachTimetableScreen() {
                                       cellClashes
                                         ? `Clash with ${cellClashes.join(', ')}`
                                         : slot
-                                        ? `${getSubjectDisplayName(slot.subj)} · ${slot.teacher || 'Unassigned'}`
-                                        : `Add lesson (${formatGradeLabel(grade)} · ${day} ${period.start})`
+                                        ? `${getSubjectDisplayName(slot.subj)} · ${slot.teacher || 'Unassigned'} (${timeRange})`
+                                        : `Add lesson (${formatGradeLabel(grade)} · ${day} ${timeRange})`
                                     }
                                     className="w-full h-full min-h-[38px] px-1 py-1.5 flex items-center justify-center gap-0.5 hover:bg-blue-50/80 dark:hover:bg-blue-900/30 transition-colors"
                                   >
@@ -763,7 +873,7 @@ export function TeachTimetableScreen() {
                                       cellClashes
                                         ? `Clash with ${cellClashes.join(', ')}`
                                         : slot
-                                        ? `${getSubjectDisplayName(slot.subj)} · ${slot.teacher || 'Unassigned'}`
+                                        ? `${getSubjectDisplayName(slot.subj)} · ${slot.teacher || 'Unassigned'} (${timeRange})`
                                         : 'Free'
                                     }
                                     className="min-h-[38px] px-1 py-1.5 flex items-center justify-center"
@@ -798,7 +908,6 @@ export function TeachTimetableScreen() {
           </table>
         </div>
 
-        {/* Bottom TEACHERS Legend matching uploaded template */}
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50/60 dark:bg-[#11192e] border-t border-[var(--mh-line)]">
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-slate-200 mb-2">
             Teachers
@@ -827,53 +936,40 @@ export function TeachTimetableScreen() {
   };
 
   /* ---------------------------------------------------------------------- */
-  /*  Individual Class / Student Timetable View (Matrix + Mobile List)      */
+  /*  2. Class / Student Timetable Matrix (exact same format)               */
   /* ---------------------------------------------------------------------- */
 
   const renderClassMatrix = (studentPrivacy: boolean) => {
     const gLevel = getLevelForGrade(selectedGrade);
     const gPeriods = periodsByLevel[gLevel];
+    const routineSegments = buildRoutineSegmentMap(gPeriods, clubConfig, gLevel);
 
     return (
       <div className="space-y-4">
         <GlassCard padding="none" className="overflow-hidden border border-[var(--mh-line)]">
-          <div className="bg-white dark:bg-[#0f172a] border-b border-[var(--mh-line)] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)] dark:text-white">
-                {formatGradeLabel(selectedGrade)} {studentPrivacy ? 'Student' : 'Class'} Timetable
-              </h3>
-              <p className="text-xs text-[var(--mh-muted)]">
-                {gLevel === 'jss' ? 'Junior Secondary (Grades 7–9)' : 'Upper Primary (Grades 4–6)'}
-                {studentPrivacy
-                  ? ' · Teacher subject labels only (names protected)'
-                  : ''}
-              </p>
-            </div>
-            {studentPrivacy && <Pill tone="me">Learner privacy view</Pill>}
+          <div className="relative bg-white dark:bg-[#0f172a] border-b-2 border-[var(--mh-navy)] px-4 sm:px-6 pt-4 pb-3 text-center">
+            <div className="absolute top-0 left-0 right-0 h-1 bg-[var(--mh-navy)]" />
+            <div className="absolute top-0 left-0 w-24 h-1 bg-[#d9a21b]" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--mh-muted)]">
+              {brand.schoolName}
+            </p>
+            <h2 className="font-[var(--font-head)] text-lg sm:text-xl font-extrabold uppercase tracking-wide text-[var(--mh-navy)] dark:text-white mt-0.5">
+              {formatGradeLabel(selectedGrade).toUpperCase()} {studentPrivacy ? 'STUDENT' : 'CLASS'} TIMETABLE
+            </h2>
+            <p className="text-[11px] font-semibold text-[var(--mh-muted)] mt-0.5">
+              {gLevel === 'jss' ? 'Junior Secondary (Grades 7–9)' : 'Upper Primary (Grades 4–6)'} · Monday to Friday
+              {studentPrivacy ? ' · Teacher subject labels only' : ''}
+            </p>
           </div>
 
           <div className="overflow-x-auto bg-white dark:bg-[#0f172a]">
-            <table className="w-full min-w-[920px] border-collapse text-center text-[11px]">
+            <table className="w-full min-w-[980px] border-collapse text-center text-[11px]">
               <thead>
                 <tr className="bg-slate-50 dark:bg-[#17213a]">
                   <th className="w-[56px] border border-slate-400/70 dark:border-slate-600 py-2 font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
                     DAY
                   </th>
-                  {gPeriods.map((p) => (
-                    <th
-                      key={p.id}
-                      className={`border border-slate-400/70 dark:border-slate-600 px-1 py-1.5 font-mono text-[10px] ${
-                        isNonTeachingPeriod(p)
-                          ? 'w-[34px] bg-slate-100/90 dark:bg-[#1e293b]'
-                          : 'min-w-[66px]'
-                      }`}
-                    >
-                      <div className="font-bold text-[var(--mh-navy)] dark:text-slate-100">
-                        {p.start}
-                      </div>
-                      <div className="text-[var(--mh-muted)]">{p.end}</div>
-                    </th>
-                  ))}
+                  {gPeriods.map((p) => renderTimeHeaderCell(p, gLevel))}
                 </tr>
               </thead>
               <tbody>
@@ -900,14 +996,9 @@ export function TeachTimetableScreen() {
                           return null;
                         }
                         if (isNonTeachingPeriod(period)) {
-                          return (
-                            <td
-                              key={`band-${day}-${period.id}`}
-                              className="border border-slate-400/80 dark:border-slate-600 bg-slate-100/70 dark:bg-[#1a243d] font-extrabold text-xs text-[var(--mh-navy)] dark:text-slate-200"
-                            >
-                              {getVerticalBandLetter(period, dayIdx)}
-                            </td>
-                          );
+                          const segDays = routineSegments.get(`${period.id}:${dayIdx}`);
+                          if (!segDays) return null;
+                          return renderWholeRoutineCell(period, dayIdx, segDays, gLevel);
                         }
                         const slot = getSlotForCell(selectedGrade, day, period.id);
                         const cellKey = `${normalizeGradeKey(selectedGrade)}|${day}|${period.id}`;
@@ -982,7 +1073,7 @@ export function TeachTimetableScreen() {
           </div>
         </GlassCard>
 
-        {/* Compact Mobile Day List */}
+        {/* Compact Mobile Day List (12-hour times) */}
         <div className="space-y-3 sm:hidden">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             {DAYS.map((day) => (
@@ -997,15 +1088,19 @@ export function TeachTimetableScreen() {
           </div>
           <ListStack>
             {gPeriods.map((period) => {
+              const timeRange = formatTimeRange12h(period.start, period.end);
               if (isNonTeachingPeriod(period)) {
                 return (
-                  <div
+                  <button
                     key={period.id}
-                    className="flex items-center justify-between rounded-[14px] bg-[var(--mh-ae-bg)] px-3.5 py-2 text-xs font-extrabold text-[var(--mh-ae)]"
+                    type="button"
+                    disabled={!canEdit || studentPrivacy}
+                    onClick={() => setTimesModal({ level: gLevel, focusPeriodId: period.id })}
+                    className="w-full flex items-center justify-between rounded-[14px] bg-[var(--mh-ae-bg)] px-3.5 py-2 text-xs font-extrabold text-[var(--mh-ae)]"
                   >
-                    <span className="num">{period.start}–{period.end}</span>
-                    <span>{period.label}</span>
-                  </div>
+                    <span className="num">{timeRange}</span>
+                    <span>{getWholeColumnRoutineLabel(period)}</span>
+                  </button>
                 );
               }
               if (isClubCell(period, selectedDay, clubConfig, gLevel)) {
@@ -1014,7 +1109,7 @@ export function TeachTimetableScreen() {
                     key={period.id}
                     className="flex items-center justify-between rounded-[14px] bg-[var(--mh-ee-bg)] px-3.5 py-2 text-xs font-extrabold text-[var(--mh-ee)]"
                   >
-                    <span className="num">{period.start}–{period.end}</span>
+                    <span className="num">{timeRange}</span>
                     <span>{clubConfig.label}</span>
                   </div>
                 );
@@ -1042,8 +1137,8 @@ export function TeachTimetableScreen() {
                           theme ? theme.stripClass : 'bg-[var(--mh-line)]'
                         }`}
                       />
-                      <span className="w-[74px] text-xs font-extrabold num text-[var(--mh-navy)] dark:text-slate-100">
-                        {period.start}
+                      <span className="w-[74px] text-[11px] font-extrabold num text-[var(--mh-navy)] dark:text-slate-100 leading-tight">
+                        {formatTime12h(period.start)}
                       </span>
                     </div>
                   }
@@ -1053,7 +1148,7 @@ export function TeachTimetableScreen() {
                       ? studentPrivacy
                         ? formatSubjectRoleLabel(slot.subj)
                         : [slot.teacher || 'TBA', slot.room].filter(Boolean).join(' · ')
-                      : `${period.start}–${period.end}`
+                      : timeRange
                   }
                   trailing={
                     canEdit && !studentPrivacy ? (
@@ -1070,8 +1165,158 @@ export function TeachTimetableScreen() {
   };
 
   /* ---------------------------------------------------------------------- */
-  /*  Unified Teacher Timetable (Combines Upper Primary & JSS Clock-Sorted) */
+  /*  3. Teacher / My Timetable Matrix (exact same DAY | TIME format)       */
   /* ---------------------------------------------------------------------- */
+
+  const renderTeacherLevelMatrix = (teacher: UserProfile, targetLevel: TimetableLevel) => {
+    const tName = (teacher.name || teacher.username).trim().toLowerCase();
+    const tUser = (teacher.username || '').trim().toLowerCase();
+    const levelPeriods = periodsByLevel[targetLevel];
+    const grades = sortTimetableGrades(targetLevel === 'jss' ? JSS_GRADES : UPPER_PRIMARY_GRADES);
+    const routineSegments = buildRoutineSegmentMap(levelPeriods, clubConfig, targetLevel);
+
+    const isForTeacher = (cell: TimetableSlotData) => {
+      if (cell.teacherId && cell.teacherId === teacher.id) return true;
+      const cName = (cell.teacher || '').trim().toLowerCase();
+      return Boolean(cName && ((tName && cName === tName) || (tUser && cName === tUser)));
+    };
+
+    const sectionTitle =
+      targetLevel === 'jss'
+        ? `${(teacher.name || teacher.username).toUpperCase()} — JSS TIMETABLE`
+        : `${(teacher.name || teacher.username).toUpperCase()} — UPPER PRIMARY TIMETABLE`;
+
+    return (
+      <GlassCard
+        key={`${teacher.id}-${targetLevel}`}
+        padding="none"
+        className="overflow-hidden border border-[var(--mh-line)]"
+      >
+        <div className="relative bg-white dark:bg-[#0f172a] border-b-2 border-[var(--mh-navy)] px-4 sm:px-6 pt-4 pb-3 text-center">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-[var(--mh-navy)]" />
+          <div className="absolute top-0 left-0 w-24 h-1 bg-[#d9a21b]" />
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--mh-muted)]">
+            {brand.schoolName}
+          </p>
+          <h2 className="font-[var(--font-head)] text-lg sm:text-xl font-extrabold uppercase tracking-wide text-[var(--mh-navy)] dark:text-white mt-0.5">
+            {sectionTitle}
+          </h2>
+          <p className="text-[11px] font-semibold text-[var(--mh-muted)] mt-0.5">
+            {targetLevel === 'jss' ? 'Grades 7–9' : 'Grades 4–6'} · Monday to Friday
+            {teacher.tsc ? ` · TSC ${teacher.tsc}` : ''}
+          </p>
+        </div>
+
+        <div className="overflow-x-auto bg-white dark:bg-[#0f172a]">
+          <table className="w-full min-w-[980px] border-collapse text-center text-[11px]">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-[#17213a]">
+                <th className="w-[56px] border border-slate-400/70 dark:border-slate-600 py-2 font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
+                  DAY
+                </th>
+                {levelPeriods.map((p) => renderTimeHeaderCell(p, targetLevel))}
+              </tr>
+            </thead>
+            <tbody>
+              {DAYS.map((day, dayIdx) => {
+                const clubSpan = getClubSpanRange(levelPeriods, day, clubConfig, targetLevel);
+                return (
+                  <tr key={day}>
+                    <td className="border border-slate-400/80 dark:border-slate-600 py-4 font-extrabold text-[var(--mh-navy)] dark:text-slate-100 bg-slate-50/70 dark:bg-[#131d35]">
+                      {DAY_SHORT_UPPER[day]}
+                    </td>
+                    {levelPeriods.map((period, pIdx) => {
+                      if (clubSpan && pIdx >= clubSpan.startIdx && pIdx <= clubSpan.endIdx) {
+                        if (pIdx === clubSpan.startIdx) {
+                          return (
+                            <td
+                              key={`club-${day}`}
+                              colSpan={clubSpan.endIdx - clubSpan.startIdx + 1}
+                              className="border border-slate-400/80 dark:border-slate-600 bg-emerald-50/75 dark:bg-emerald-950/35 font-extrabold tracking-[0.24em] text-xs text-[var(--mh-navy)] dark:text-emerald-200"
+                            >
+                              {(clubConfig.label || 'CLUBS').toUpperCase()}
+                            </td>
+                          );
+                        }
+                        return null;
+                      }
+                      if (isNonTeachingPeriod(period)) {
+                        const segDays = routineSegments.get(`${period.id}:${dayIdx}`);
+                        if (!segDays) return null;
+                        return renderWholeRoutineCell(period, dayIdx, segDays, targetLevel);
+                      }
+
+                      const hits: Array<{ grade: string; slot: TimetableSlotData }> = [];
+                      for (const g of grades) {
+                        const s = getSlotForCell(g, day, period.id);
+                        if (s && isForTeacher(s)) {
+                          hits.push({ grade: g, slot: s });
+                        }
+                      }
+                      const primaryHit = hits[0] ?? null;
+                      const hasCellClash =
+                        hits.length > 1 ||
+                        (primaryHit !== null &&
+                          Boolean(
+                            clashIndex.cellClashMap.get(
+                              `${normalizeGradeKey(primaryHit.grade)}|${day}|${period.id}`
+                            )
+                          ));
+
+                      return (
+                        <td
+                          key={`${day}-${period.id}`}
+                          className={`border border-slate-400/70 dark:border-slate-600 p-1 ${
+                            hasCellClash ? 'bg-red-50 dark:bg-red-950/40' : ''
+                          }`}
+                        >
+                          {primaryHit ? (
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() =>
+                                setEditingSlot({
+                                  grade: primaryHit.grade,
+                                  day,
+                                  period,
+                                  current: primaryHit.slot,
+                                })
+                              }
+                              className="w-full min-h-[48px] flex flex-col items-center justify-center rounded-[8px] px-1 py-1 hover:bg-blue-50/70 dark:hover:bg-blue-900/30 disabled:cursor-default"
+                            >
+                              <p
+                                className={`font-extrabold ${
+                                  hasCellClash
+                                    ? 'text-red-700 dark:text-red-300'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
+                                {primaryHit.slot.subj}
+                              </p>
+                              <p className="text-[9.5px] font-bold text-[var(--mh-muted)]">
+                                {formatGradeLabel(primaryHit.grade)}
+                              </p>
+                              {hits.length > 1 && (
+                                <p className="text-[9px] font-extrabold text-red-600">
+                                  +{hits.length - 1} clash
+                                </p>
+                              )}
+                            </button>
+                          ) : (
+                            <span className="text-slate-300 dark:text-slate-700">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </GlassCard>
+    );
+  };
 
   const renderUnifiedTeacherView = (teacher: UserProfile | null, emptyText: string) => {
     if (!teacher) {
@@ -1084,91 +1329,38 @@ export function TeachTimetableScreen() {
       );
     }
 
-    const teacherName = teacher.name || teacher.username;
-    const weeklyLessons = DAYS.reduce(
+    const levelSet = new Set<TimetableLevel>();
+    for (const day of DAYS) {
+      const lessons = buildTeacherUnifiedDaySchedule(slotsMap, periodsByLevel, day, teacher);
+      lessons.forEach((l) => levelSet.add(l.level));
+    }
+    const levelsToShow: TimetableLevel[] =
+      levelSet.size > 0
+        ? (['jss', 'upper'] as TimetableLevel[]).filter((l) => levelSet.has(l))
+        : ['jss', 'upper'];
+
+    const weeklyCount = DAYS.reduce(
       (sum, d) =>
-        sum +
-        buildTeacherUnifiedDaySchedule(slotsMap, periodsByLevel, d, teacher).length,
+        sum + buildTeacherUnifiedDaySchedule(slotsMap, periodsByLevel, d, teacher).length,
       0
     );
 
     return (
-      <GlassCard padding="none" className="overflow-hidden border border-[var(--mh-line)]">
-        <div className="bg-white dark:bg-[#0f172a] border-b border-[var(--mh-line)] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)] dark:text-white">
-              {teacherName}
-            </h3>
-            <p className="text-xs text-[var(--mh-muted)]">
-              Unified schedule across Upper Primary (Grades 4–6) &amp; JSS (Grades 7–9) · {weeklyLessons} weekly lessons
-            </p>
-          </div>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <p className="text-xs font-bold text-[var(--mh-muted)]">
+            {teacher.name || teacher.username} · {weeklyCount} weekly lesson
+            {weeklyCount === 1 ? '' : 's'} across{' '}
+            {levelsToShow.length === 2
+              ? 'JSS & Upper Primary'
+              : levelsToShow[0] === 'jss'
+              ? 'JSS'
+              : 'Upper Primary'}
+          </p>
           {teacher.tsc && <Pill tone="me">TSC {teacher.tsc}</Pill>}
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-[var(--mh-line)] bg-white dark:bg-[#0f172a]">
-          {DAYS.map((day) => {
-            const lessons = buildTeacherUnifiedDaySchedule(
-              slotsMap,
-              periodsByLevel,
-              day,
-              teacher
-            );
-            return (
-              <div key={day} className="p-3 space-y-2.5 min-w-0">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-slate-100 border-b border-[var(--mh-line)] pb-1.5 flex items-center justify-between">
-                  <span>{DAY_FULL[day]}</span>
-                  <span className="num text-[10px] text-[var(--mh-muted)]">
-                    {lessons.length}
-                  </span>
-                </p>
-
-                {lessons.length === 0 ? (
-                  <p className="text-xs text-[var(--mh-muted)] py-3 text-center">Free day</p>
-                ) : (
-                  <div className="space-y-2">
-                    {lessons.map((lesson) => (
-                      <div
-                        key={`${lesson.grade}-${lesson.periodId}`}
-                        className={`rounded-[12px] border p-2.5 text-xs space-y-0.5 ${
-                          lesson.hasClash
-                            ? 'border-red-400 bg-red-50 dark:bg-red-950/35'
-                            : lesson.level === 'jss'
-                            ? 'border-blue-200/80 bg-blue-50/50 dark:border-blue-900/60 dark:bg-blue-950/25'
-                            : 'border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/25'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono text-[10.5px] font-bold text-[var(--mh-navy)] dark:text-slate-200">
-                            {lesson.start}–{lesson.end}
-                          </span>
-                          <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--mh-muted)]">
-                            {lesson.level === 'jss' ? 'JSS' : 'UP'}
-                          </span>
-                        </div>
-                        <p className="font-extrabold text-slate-900 dark:text-white">
-                          {formatGradeLabel(lesson.grade)} · {lesson.slot.subj}
-                        </p>
-                        {lesson.slot.room && (
-                          <p className="text-[10px] text-[var(--mh-muted)] truncate">
-                            {lesson.slot.room}
-                          </p>
-                        )}
-                        {lesson.hasClash && (
-                          <p className="text-[10px] font-bold text-red-700 dark:text-red-300 flex items-center gap-1 pt-0.5">
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            <span>Overlaps {lesson.clashDetails[0]}</span>
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </GlassCard>
+        {levelsToShow.map((lvl) => renderTeacherLevelMatrix(teacher, lvl))}
+      </div>
     );
   };
 
@@ -1193,7 +1385,7 @@ export function TeachTimetableScreen() {
         }}
       >
         <div className="space-y-4 min-w-0">
-          {/* Governance Banner (Single DOS owner / Platform Admin override for support fixes) */}
+          {/* Governance Banner */}
           {isPlatformAdmin ? (
             <div className="rounded-[16px] border border-[var(--mh-primary)]/25 bg-[var(--mh-me-bg)]/55 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-2 font-bold text-[var(--mh-navy)] dark:text-slate-100">
@@ -1327,6 +1519,50 @@ export function TeachTimetableScreen() {
               </select>
             )}
 
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={openQuickAddLesson}
+                  className="btn-primary !min-h-[44px] !px-3.5 !text-xs"
+                >
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Add lesson</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTimesModal({
+                      level: masterScope === 'upper' ? 'upper' : 'jss',
+                      initialAddKind: 'break',
+                    })
+                  }
+                  className="btn-tonal !min-h-[44px] !px-3.5 !text-xs"
+                >
+                  <Coffee className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Add break</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTimesModal({ level: masterScope === 'upper' ? 'upper' : 'jss' })
+                  }
+                  className="btn-tonal !min-h-[44px] !text-xs"
+                >
+                  <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Edit times &amp; breaks</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAutofillModal(true)}
+                  className="min-h-[44px] px-3.5 rounded-[14px] border border-[#d9a21b]/45 bg-[var(--mh-ae-bg)] text-xs font-extrabold text-[var(--mh-ae)] inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Auto-fill</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={handleDownloadCurrentPdf}
@@ -1350,27 +1586,6 @@ export function TeachTimetableScreen() {
               <FileStack className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Full Pack PDF</span>
             </button>
-
-            {canEdit && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowTimesModal(true)}
-                  className="btn-tonal !min-h-[44px] !text-xs"
-                >
-                  <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Edit bell times</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAutofillModal(true)}
-                  className="min-h-[44px] px-3.5 rounded-[14px] border border-[#d9a21b]/45 bg-[var(--mh-ae-bg)] text-xs font-extrabold text-[var(--mh-ae)] inline-flex items-center gap-1.5"
-                >
-                  <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Auto-fill</span>
-                </button>
-              </>
-            )}
           </div>
 
           {/* 3. Summary KPIs */}
@@ -1464,34 +1679,37 @@ export function TeachTimetableScreen() {
         </div>
       </M3PullToRefresh>
 
-      {/* Modals (DOS / unassigned Head Teacher only — never Platform Admin) */}
+      {/* Modals (DOS / unassigned Head Teacher / Platform Admin support override) */}
       {canEdit && editingSlot && (
         <TimetableSlotModal
           grade={editingSlot.grade}
           day={editingSlot.day}
           period={editingSlot.period}
           initialSlot={editingSlot.current}
+          allowTargetPick={editingSlot.allowTargetPick}
           slotsMap={slotsMap}
           periodsByLevel={periodsByLevel}
           markDocs={markDocs}
           teachers={teachers}
           saving={saving}
-          onSave={(slot) => void handleSaveSlot(slot)}
+          onSave={(slot, target) => void handleSaveSlot(slot, target)}
           onClose={() => {
             if (!saving) setEditingSlot(null);
           }}
         />
       )}
 
-      {canEdit && showTimesModal && (
+      {canEdit && timesModal && (
         <TimetableTimesModal
           initialPeriodsByLevel={periodsByLevel}
           initialClub={clubConfig}
-          initialLevel={masterScope === 'upper' ? 'upper' : 'jss'}
+          initialLevel={timesModal.level}
+          focusPeriodId={timesModal.focusPeriodId}
+          initialAddKind={timesModal.initialAddKind}
           saving={saving}
           onSave={(nextByLevel, nextClub) => void handleSaveTimes(nextByLevel, nextClub)}
           onClose={() => {
-            if (!saving) setShowTimesModal(false);
+            if (!saving) setTimesModal(null);
           }}
         />
       )}

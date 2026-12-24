@@ -16,7 +16,8 @@ test('package.json, public/version.json, and CURRENT_RELEASE versions are strict
 
   assert.equal(pkg.version, CURRENT_RELEASE.version);
   assert.equal(manifest.version, CURRENT_RELEASE.version);
-  assert.match(manifest.notes, /PT403/i);
+  assert.match(manifest.notes, /What's New/i);
+  assert.match(manifest.notes, /8:00 am/i);
   assert.doesNotMatch(manifest.notes, /friendly blue bird guide/i);
 });
 
@@ -36,8 +37,8 @@ test('CURRENT_RELEASE is newest in RELEASE_ARCHIVE and contains no stale paralla
     ...CURRENT_RELEASE.bugFixes,
   ].join(' ');
   assert.doesNotMatch(combinedText, /parallax/i);
-  assert.match(combinedText, /PT403/i);
-  assert.match(combinedText, /Error Code Dictionary/i);
+  assert.match(combinedText, /LUNCH BREAK/i);
+  assert.match(combinedText, /8:00 am/i);
 });
 
 test('server releaseNotes returns CURRENT_RELEASE as the latest pending update for first-time users', () => {

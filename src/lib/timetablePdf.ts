@@ -1,19 +1,21 @@
 import { PRODUCT_ATTRIBUTION } from './brand';
 import { triggerBlobDownload } from './download';
-import { getSubjectDisplayName } from './schemes';
 import { formatSubjectRoleLabel } from './teacherRoleLabel';
 import { parseGradeNumber } from './cbc';
 import {
   DAYS,
   DAY_SHORT_UPPER,
+  DEFAULT_CLUB_CONFIG,
   JSS_GRADES,
   UPPER_PRIMARY_GRADES,
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
   buildTeacherUnifiedDaySchedule,
+  computeRoutineColumnSegments,
   formatMatrixCellLabel,
+  formatTime12h,
   getClubSpanRange,
-  getVerticalBandLetter,
+  getWholeColumnRoutineLabel,
   isNonTeachingPeriod,
   sortTimetableGrades,
   type ClubConfig,
@@ -131,6 +133,40 @@ class PageCanvas {
     this.ops.push(`${f(col[0])} ${f(col[1])} ${f(col[2])} rg`);
     this.ops.push(`1 0 0 1 ${f(drawX)} ${f(y)} Tm`);
     this.ops.push(`(${textToDraw}) Tj`);
+    this.ops.push('ET');
+  }
+
+  /**
+   * Draws rotated vertical text reading bottom-to-top, centered inside box (x, y, w, h).
+   */
+  verticalText(
+    raw: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts: {
+      font?: 'F1' | 'F2' | 'F3' | 'F4';
+      size: number;
+      color?: Rgb;
+    }
+  ) {
+    const clean = pdfEscape(raw);
+    if (!clean.trim()) return;
+    const isBold = opts.font === 'F2' || opts.font === 'F4';
+    let fontSize = opts.size;
+    while (fontSize > 4.2 && approxTextWidth(clean, fontSize, isBold) > h - 8) {
+      fontSize -= 0.4;
+    }
+    const textW = approxTextWidth(clean, fontSize, isBold);
+    const drawX = x + w / 2 + fontSize * 0.34;
+    const drawY = y + Math.max(4, (h - textW) / 2);
+    const col = opts.color ?? C.navy;
+    this.ops.push('BT');
+    this.ops.push(`/${opts.font ?? 'F2'} ${f(fontSize)} Tf`);
+    this.ops.push(`${f(col[0])} ${f(col[1])} ${f(col[2])} rg`);
+    this.ops.push(`0 1 -1 0 ${f(drawX)} ${f(drawY)} Tm`);
+    this.ops.push(`(${clean}) Tj`);
     this.ops.push('ET');
   }
 
@@ -394,16 +430,16 @@ function drawMasterLevelPage(
       stroke: C.border,
       lineWidth: 0.6,
     });
-    c.text(p.start || p.label, cx, hdrY + 15.2, {
+    c.text(formatTime12h(p.start) || p.label, cx, hdrY + 15.2, {
       font: 'F2',
-      size: 6.1,
+      size: 5.5,
       color: C.navy,
       align: 'center',
       boxW: cw,
     });
-    c.text(p.end || '', cx, hdrY + 6.2, {
+    c.text(formatTime12h(p.end), cx, hdrY + 6.2, {
       font: 'F1',
-      size: 5.9,
+      size: 5.3,
       color: C.muted,
       align: 'center',
       boxW: cw,
@@ -488,30 +524,6 @@ function drawMasterLevelPage(
       });
     });
 
-    // Draw vertical band letters (ASSEMBLY / BREAK / LUNCH / GAMES) merged across the day
-    opts.periods.forEach((period, pIdx) => {
-      if (clubSpan && pIdx >= clubSpan.startIdx && pIdx <= clubSpan.endIdx) {
-        return;
-      }
-      if (!isNonTeachingPeriod(period)) return;
-      const cx = colXs[pIdx];
-      const cw = colWidths[pIdx];
-      c.rect(cx, dayBottomY, cw, dayH, {
-        stroke: C.border,
-        lineWidth: 0.7,
-      });
-      const token = getVerticalBandLetter(period, dayIdx);
-      if (token) {
-        c.text(token, cx, dayBottomY + dayH / 2 - 3.2, {
-          font: 'F2',
-          size: 8.5,
-          color: C.navy,
-          align: 'center',
-          boxW: cw,
-        });
-      }
-    });
-
     // Draw merged CLUBS cell spanning all grades in the day
     if (clubSpan) {
       const spanX = colXs[clubSpan.startIdx];
@@ -534,6 +546,30 @@ function drawMasterLevelPage(
 
     // Crisp horizontal separator between days
     c.line(MARGIN_X, dayBottomY, MARGIN_X + CONTENT_W, dayBottomY, C.border, 1.0);
+  });
+
+  // Draw continuous whole-column school routine blocks (e.g. LUNCH BREAK, MORNING BREAK)
+  opts.periods.forEach((period, pIdx) => {
+    if (!isNonTeachingPeriod(period)) return;
+    const cx = colXs[pIdx];
+    const cw = colWidths[pIdx];
+    const segments = computeRoutineColumnSegments(opts.periods, pIdx, opts.clubConfig, opts.level);
+    const label = getWholeColumnRoutineLabel(period);
+    for (const seg of segments) {
+      const segTopY = hdrY - seg.startDayIdx * dayH;
+      const segH = seg.daySpan * dayH;
+      const segBotY = segTopY - segH;
+      c.rect(cx, segBotY, cw, segH, {
+        fill: C.bandFill,
+        stroke: C.border,
+        lineWidth: 0.7,
+      });
+      c.verticalText(label, cx, segBotY, cw, segH, {
+        font: 'F2',
+        size: 7.5,
+        color: C.navy,
+      });
+    }
   });
 
   // Outer crisp frame around the entire grid
@@ -651,16 +687,16 @@ function drawClassOrStudentMatrixPage(
       stroke: C.border,
       lineWidth: 0.6,
     });
-    c.text(p.start || p.label, cx, hdrY + 16, {
+    c.text(formatTime12h(p.start) || p.label, cx, hdrY + 16, {
       font: 'F2',
-      size: 6.4,
+      size: 5.7,
       color: C.navy,
       align: 'center',
       boxW: cw,
     });
-    c.text(p.end || '', cx, hdrY + 6.8, {
+    c.text(formatTime12h(p.end), cx, hdrY + 6.8, {
       font: 'F1',
-      size: 6.0,
+      size: 5.4,
       color: C.muted,
       align: 'center',
       boxW: cw,
@@ -683,21 +719,9 @@ function drawClassOrStudentMatrixPage(
 
     opts.periods.forEach((period, pIdx) => {
       if (clubSpan && pIdx >= clubSpan.startIdx && pIdx <= clubSpan.endIdx) return;
+      if (isNonTeachingPeriod(period)) return;
       const cx = colXs[pIdx];
       const cw = colWidths[pIdx];
-
-      if (isNonTeachingPeriod(period)) {
-        c.rect(cx, dBotY, cw, dayH, { fill: C.bandFill, stroke: C.border, lineWidth: 0.7 });
-        const tok = getVerticalBandLetter(period, dayIdx);
-        c.text(tok, cx, dBotY + dayH / 2 - 3.2, {
-          font: 'F2',
-          size: 8.5,
-          color: C.navy,
-          align: 'center',
-          boxW: cw,
-        });
-        return;
-      }
 
       c.rect(cx, dBotY, cw, dayH, { stroke: C.borderLight, lineWidth: 0.55 });
       const slot = getSlot(opts.slotsMap, opts.grade, day, period.id);
@@ -737,8 +761,7 @@ function drawClassOrStudentMatrixPage(
 
     if (clubSpan) {
       const spanX = colXs[clubSpan.startIdx];
-      const spanW =
-        colXs[clubSpan.endIdx] + colWidths[clubSpan.endIdx] - spanX;
+      const spanW = colXs[clubSpan.endIdx] + colWidths[clubSpan.endIdx] - spanX;
       c.rect(spanX, dBotY, spanW, dayH, {
         fill: C.clubFill,
         stroke: C.border,
@@ -754,6 +777,30 @@ function drawClassOrStudentMatrixPage(
     }
   });
 
+  // Whole-column school routine blocks (e.g. LUNCH BREAK)
+  opts.periods.forEach((period, pIdx) => {
+    if (!isNonTeachingPeriod(period)) return;
+    const cx = colXs[pIdx];
+    const cw = colWidths[pIdx];
+    const segments = computeRoutineColumnSegments(opts.periods, pIdx, opts.clubConfig, level);
+    const label = getWholeColumnRoutineLabel(period);
+    for (const seg of segments) {
+      const segTopY = hdrY - seg.startDayIdx * dayH;
+      const segH = seg.daySpan * dayH;
+      const segBotY = segTopY - segH;
+      c.rect(cx, segBotY, cw, segH, {
+        fill: C.bandFill,
+        stroke: C.border,
+        lineWidth: 0.7,
+      });
+      c.verticalText(label, cx, segBotY, cw, segH, {
+        font: 'F2',
+        size: 8.2,
+        color: C.navy,
+      });
+    }
+  });
+
   const gridBotY = hdrY - DAYS.length * dayH;
   c.rect(MARGIN_X, gridBotY, CONTENT_W, gridTopY - gridBotY, {
     stroke: C.border,
@@ -763,13 +810,15 @@ function drawClassOrStudentMatrixPage(
   drawFooter(c, `${gradeLabel} Timetable`, opts.pageNum, opts.totalPages);
 }
 
-function drawTeacherUnifiedPage(
+function drawTeacherLevelMatrixPage(
   c: PageCanvas,
   opts: {
     schoolName: string;
     teacher: UserProfile;
-    periodsByLevel: PeriodsByLevel;
+    level: TimetableLevel;
+    periods: ReadonlyArray<TimetablePeriod>;
     slotsMap: SlotsMap;
+    clubConfig: ClubConfig;
     termLabel?: string;
     pageNum: number;
     totalPages: number;
@@ -777,84 +826,175 @@ function drawTeacherUnifiedPage(
 ) {
   c.watermarkMH();
   const teacherName = opts.teacher.name || opts.teacher.username;
+  const tName = teacherName.trim().toLowerCase();
+  const tUser = (opts.teacher.username || '').trim().toLowerCase();
+  const grades = sortTimetableGrades(opts.level === 'jss' ? JSS_GRADES : UPPER_PRIMARY_GRADES);
+  const title =
+    opts.level === 'jss'
+      ? `${teacherName.toUpperCase()} - JSS TIMETABLE`
+      : `${teacherName.toUpperCase()} - UPPER PRIMARY TIMETABLE`;
   const gridTopY = drawExecutiveHeader(c, {
     schoolName: opts.schoolName,
-    title: 'TEACHER TIMETABLE',
-    subtitle: [teacherName, 'Unified Upper Primary & JSS Schedule', opts.termLabel]
+    title,
+    subtitle: [opts.level === 'jss' ? 'Grades 7 - 9' : 'Grades 4 - 6', opts.termLabel || 'Monday to Friday']
       .filter(Boolean)
       .join('  |  '),
-    metaRight: opts.teacher.tsc ? `TSC: ${opts.teacher.tsc}` : undefined,
+    metaRight: opts.teacher.tsc ? `TSC: ${opts.teacher.tsc}` : 'Teacher Copy',
   });
 
-  const colW = CONTENT_W / DAYS.length;
-  const hdrH = 26;
-  const hdrY = gridTopY - hdrH;
-  const bodyH = hdrY - 38;
+  const dayColW = 54;
+  const periodsAreaW = CONTENT_W - dayColW;
+  const weights = opts.periods.map((p) => (isNonTeachingPeriod(p) ? 0.65 : 1));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+  const colWidths = weights.map((w) => (w / totalWeight) * periodsAreaW);
+  const colXs: number[] = [];
+  let cursorX = MARGIN_X + dayColW;
+  for (const w of colWidths) {
+    colXs.push(cursorX);
+    cursorX += w;
+  }
 
-  DAYS.forEach((day, idx) => {
-    const x = MARGIN_X + idx * colW;
-    c.rect(x, hdrY, colW, hdrH, { fill: C.headerFill, stroke: C.border, lineWidth: 0.7 });
-    c.text(DAY_SHORT_UPPER[day], x, hdrY + 9.5, {
+  const headerH = 28;
+  const availableGridH = Math.max(260, gridTopY - 46 - headerH);
+  const dayH = availableGridH / DAYS.length;
+  const hdrY = gridTopY - headerH;
+
+  c.rect(MARGIN_X, hdrY, dayColW, headerH, { fill: C.headerFill, stroke: C.border, lineWidth: 0.8 });
+  c.text('DAY', MARGIN_X, hdrY + headerH / 2 - 2.6, {
+    font: 'F2',
+    size: 8.5,
+    color: C.navy,
+    align: 'center',
+    boxW: dayColW,
+  });
+
+  opts.periods.forEach((p, idx) => {
+    const cx = colXs[idx];
+    const cw = colWidths[idx];
+    c.rect(cx, hdrY, cw, headerH, {
+      fill: isNonTeachingPeriod(p) ? C.bandFill : C.headerFill,
+      stroke: C.border,
+      lineWidth: 0.6,
+    });
+    c.text(formatTime12h(p.start) || p.label, cx, hdrY + 16, {
+      font: 'F2',
+      size: 5.7,
+      color: C.navy,
+      align: 'center',
+      boxW: cw,
+    });
+    c.text(formatTime12h(p.end), cx, hdrY + 6.8, {
+      font: 'F1',
+      size: 5.4,
+      color: C.muted,
+      align: 'center',
+      boxW: cw,
+    });
+  });
+
+  DAYS.forEach((day, dayIdx) => {
+    const dTopY = hdrY - dayIdx * dayH;
+    const dBotY = dTopY - dayH;
+    c.rect(MARGIN_X, dBotY, dayColW, dayH, { stroke: C.border, lineWidth: 0.9 });
+    c.text(DAY_SHORT_UPPER[day], MARGIN_X, dBotY + dayH / 2 - 2.8, {
       font: 'F2',
       size: 9,
       color: C.navy,
       align: 'center',
-      boxW: colW,
+      boxW: dayColW,
     });
-    c.rect(x, 38, colW, bodyH, { stroke: C.borderLight, lineWidth: 0.55 });
 
-    const lessons = buildTeacherUnifiedDaySchedule(
-      opts.slotsMap,
-      opts.periodsByLevel,
-      day,
-      opts.teacher
-    );
-    let cy = hdrY - 10;
-    if (lessons.length === 0) {
-      c.text('No lessons scheduled', x, cy - 10, {
-        font: 'F3',
-        size: 7.2,
-        color: C.muted,
+    const clubSpan = getClubSpanRange(opts.periods, day, opts.clubConfig, opts.level);
+    opts.periods.forEach((period, pIdx) => {
+      if (clubSpan && pIdx >= clubSpan.startIdx && pIdx <= clubSpan.endIdx) return;
+      if (isNonTeachingPeriod(period)) return;
+      const cx = colXs[pIdx];
+      const cw = colWidths[pIdx];
+      c.rect(cx, dBotY, cw, dayH, { stroke: C.borderLight, lineWidth: 0.55 });
+
+      const hits: Array<{ grade: string; subj: string; room?: string }> = [];
+      for (const g of grades) {
+        const slot = getSlot(opts.slotsMap, g, day, period.id);
+        if (!slot) continue;
+        const cName = (slot.teacher || '').trim().toLowerCase();
+        const isMine =
+          Boolean(slot.teacherId && slot.teacherId === opts.teacher.id) ||
+          Boolean(cName && ((tName && cName === tName) || (tUser && cName === tUser)));
+        if (isMine) hits.push({ grade: g, subj: slot.subj, room: slot.room });
+      }
+      if (hits.length > 0) {
+        const first = hits[0];
+        c.text(first.subj.toUpperCase(), cx, dBotY + dayH / 2 + 4, {
+          font: 'F2',
+          size: 8.4,
+          color: hits.length > 1 ? [0.7, 0.15, 0.14] : C.navy,
+          align: 'center',
+          boxW: cw,
+        });
+        c.text(formatGradeLabel(first.grade), cx, dBotY + dayH / 2 - 8, {
+          font: 'F1',
+          size: 5.9,
+          color: C.muted,
+          align: 'center',
+          boxW: cw,
+        });
+        if (first.room) {
+          c.text(first.room, cx, dBotY + dayH / 2 - 17, {
+            font: 'F3',
+            size: 5.4,
+            color: C.muted,
+            align: 'center',
+            boxW: cw,
+          });
+        }
+      }
+    });
+
+    if (clubSpan) {
+      const spanX = colXs[clubSpan.startIdx];
+      const spanW = colXs[clubSpan.endIdx] + colWidths[clubSpan.endIdx] - spanX;
+      c.rect(spanX, dBotY, spanW, dayH, {
+        fill: C.clubFill,
+        stroke: C.border,
+        lineWidth: 0.8,
+      });
+      c.text((opts.clubConfig.label || 'CLUBS').toUpperCase().split('').join(' '), spanX, dBotY + dayH / 2 - 4, {
+        font: 'F2',
+        size: 12,
+        color: C.navy,
         align: 'center',
-        boxW: colW,
+        boxW: spanW,
       });
-      return;
     }
+  });
 
-    for (const lesson of lessons) {
-      if (cy - 34 < 42) break;
-      const boxH = 34;
-      c.rect(x + 5, cy - boxH, colW - 10, boxH, {
-        fill: lesson.hasClash ? [0.99, 0.92, 0.92] : C.headerFill,
-        stroke: lesson.hasClash ? [0.75, 0.18, 0.16] : C.borderLight,
-        lineWidth: lesson.hasClash ? 0.8 : 0.45,
+  opts.periods.forEach((period, pIdx) => {
+    if (!isNonTeachingPeriod(period)) return;
+    const cx = colXs[pIdx];
+    const cw = colWidths[pIdx];
+    const segments = computeRoutineColumnSegments(opts.periods, pIdx, opts.clubConfig, opts.level);
+    const label = getWholeColumnRoutineLabel(period);
+    for (const seg of segments) {
+      const segTopY = hdrY - seg.startDayIdx * dayH;
+      const segH = seg.daySpan * dayH;
+      const segBotY = segTopY - segH;
+      c.rect(cx, segBotY, cw, segH, {
+        fill: C.bandFill,
+        stroke: C.border,
+        lineWidth: 0.7,
       });
-      c.text(`${lesson.start}-${lesson.end}`, x + 10, cy - 10, {
+      c.verticalText(label, cx, segBotY, cw, segH, {
         font: 'F2',
-        size: 6.5,
-        color: lesson.hasClash ? [0.7, 0.15, 0.14] : C.primary,
+        size: 8.2,
+        color: C.navy,
       });
-      c.text(`${lesson.slot.subj} - ${formatGradeLabel(lesson.grade)}`, x + 10, cy - 20, {
-        font: 'F2',
-        size: 7.6,
-        color: C.black,
-        maxW: colW - 20,
-      });
-      const meta = [
-        lesson.level === 'jss' ? 'JSS' : 'Upper Primary',
-        lesson.slot.room,
-        lesson.hasClash ? 'CLASH!' : '',
-      ]
-        .filter(Boolean)
-        .join(' | ');
-      c.text(meta || getSubjectDisplayName(lesson.slot.subj), x + 10, cy - 29, {
-        font: 'F1',
-        size: 5.8,
-        color: lesson.hasClash ? [0.7, 0.15, 0.14] : C.muted,
-        maxW: colW - 20,
-      });
-      cy -= boxH + 6;
     }
+  });
+
+  const gridBotY = hdrY - DAYS.length * dayH;
+  c.rect(MARGIN_X, gridBotY, CONTENT_W, gridTopY - gridBotY, {
+    stroke: C.border,
+    lineWidth: 1.1,
   });
 
   drawFooter(c, `Teacher Timetable - ${teacherName}`, opts.pageNum, opts.totalPages);
@@ -970,19 +1110,42 @@ export function exportTeacherTimetablePdf(input: {
   teacher: UserProfile;
   periodsByLevel: PeriodsByLevel;
   slotsMap: SlotsMap;
+  clubConfig?: ClubConfig;
   termLabel?: string;
   filename: string;
 }): void {
-  const canvas = new PageCanvas();
-  drawTeacherUnifiedPage(canvas, {
-    schoolName: input.schoolName,
-    teacher: input.teacher,
-    periodsByLevel: input.periodsByLevel,
-    slotsMap: input.slotsMap,
-    termLabel: input.termLabel,
-    pageNum: 1,
-    totalPages: 1,
+  const levelSet = new Set<TimetableLevel>();
+  for (const day of DAYS) {
+    const lessons = buildTeacherUnifiedDaySchedule(
+      input.slotsMap,
+      input.periodsByLevel,
+      day,
+      input.teacher
+    );
+    lessons.forEach((l) => levelSet.add(l.level));
+  }
+  const levelsToExport: TimetableLevel[] =
+    levelSet.size > 0
+      ? (['jss', 'upper'] as TimetableLevel[]).filter((l) => levelSet.has(l))
+      : ['jss', 'upper'];
+  const clubConfig = input.clubConfig ?? DEFAULT_CLUB_CONFIG;
+
+  const pages = levelsToExport.map((lvl, idx) => {
+    const canvas = new PageCanvas();
+    drawTeacherLevelMatrixPage(canvas, {
+      schoolName: input.schoolName,
+      teacher: input.teacher,
+      level: lvl,
+      periods: input.periodsByLevel[lvl],
+      slotsMap: input.slotsMap,
+      clubConfig,
+      termLabel: input.termLabel,
+      pageNum: idx + 1,
+      totalPages: levelsToExport.length,
+    });
+    return canvas;
   });
-  const bytes = assemblePdf([canvas]);
+
+  const bytes = assemblePdf(pages);
   triggerBlobDownload(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), input.filename);
 }
