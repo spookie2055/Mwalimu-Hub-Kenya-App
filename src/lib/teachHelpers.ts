@@ -67,20 +67,30 @@ export function canEditSchoolCalendar(
   return isHeadTeacher(profile);
 }
 
+export function getPrimaryDosId(
+  schoolSettingsBody?: Record<string, unknown> | null
+): string | null {
+  if (!schoolSettingsBody || typeof schoolSettingsBody !== 'object') return null;
+  if (typeof schoolSettingsBody.dos === 'string' && schoolSettingsBody.dos.trim()) {
+    return schoolSettingsBody.dos.trim();
+  }
+  if (Array.isArray(schoolSettingsBody.dosIds)) {
+    for (const val of schoolSettingsBody.dosIds) {
+      const clean = String(val ?? '').trim();
+      if (clean) return clean;
+    }
+  }
+  return null;
+}
+
+export function isPlatformAdminProfile(profile: UserProfile | null): boolean {
+  return Boolean(profile && profile.role === 'admin' && !profile.school_id);
+}
+
 export function hasAssignedDos(
   schoolSettingsBody?: Record<string, unknown> | null
 ): boolean {
-  if (!schoolSettingsBody || typeof schoolSettingsBody !== 'object') return false;
-  if (typeof schoolSettingsBody.dos === 'string' && schoolSettingsBody.dos.trim()) {
-    return true;
-  }
-  if (
-    Array.isArray(schoolSettingsBody.dosIds) &&
-    schoolSettingsBody.dosIds.some((val) => Boolean(String(val ?? '').trim()))
-  ) {
-    return true;
-  }
-  return false;
+  return Boolean(getPrimaryDosId(schoolSettingsBody));
 }
 
 export function isDosOfficer(
@@ -94,13 +104,8 @@ export function isDosOfficer(
   if (raw.dos === true || raw.is_dos === true) return true;
   if (schoolSettingsBody && typeof schoolSettingsBody === 'object') {
     const ids = [profile.id, profile.username].filter(Boolean).map(String);
-    if (typeof schoolSettingsBody.dos === 'string' && ids.includes(schoolSettingsBody.dos)) {
-      return true;
-    }
-    if (
-      Array.isArray(schoolSettingsBody.dosIds) &&
-      schoolSettingsBody.dosIds.some((val) => ids.includes(String(val)))
-    ) {
+    const primaryDos = getPrimaryDosId(schoolSettingsBody);
+    if (primaryDos && ids.includes(primaryDos)) {
       return true;
     }
   }
@@ -110,14 +115,36 @@ export function isDosOfficer(
 /**
  * DOS controls academic approvals, exam publishing, schemes, and learner content access.
  * Falls back to Head Teacher (admin) only when no DOS has been appointed yet.
+ * Platform Admin always has override powers throughout the system for support fixes.
  */
 export function canControlAcademic(
   profile: UserProfile | null,
-  schoolSettingsBody?: Record<string, unknown> | null
+  schoolSettingsBody?: Record<string, unknown> | null,
+  isPlatformAdmin?: boolean
 ): boolean {
   if (!profile) return false;
+  if (isPlatformAdmin ?? isPlatformAdminProfile(profile)) return true;
   if (isDosOfficer(profile, schoolSettingsBody)) return true;
   if (profile.role === 'admin' && !hasAssignedDos(schoolSettingsBody)) return true;
+  return false;
+}
+
+/**
+ * Only the school's single appointed Director of Studies (DOS) creates and edits timetables.
+ * Falls back to the school's Head Teacher only when no DOS has been appointed yet.
+ * Platform Admin always has override powers throughout the system for support fixes.
+ */
+export function canManageTimetable(
+  profile: UserProfile | null,
+  schoolSettingsBody?: Record<string, unknown> | null,
+  isPlatformAdmin?: boolean
+): boolean {
+  if (!profile) return false;
+  if (isPlatformAdmin ?? isPlatformAdminProfile(profile)) return true;
+  if (isDosOfficer(profile, schoolSettingsBody)) return true;
+  if (isHeadTeacher(profile) && profile.school_id && !hasAssignedDos(schoolSettingsBody)) {
+    return true;
+  }
   return false;
 }
 

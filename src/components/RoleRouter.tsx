@@ -10,6 +10,7 @@ import { SignInScreen } from '../screens/SignInScreen';
 import { LearnAccountScreen } from '../screens/learn/LearnAccountScreen';
 import { LearnMoreScreen } from '../screens/learn/LearnMoreScreen';
 import { LearnOverviewScreen } from '../screens/learn/LearnOverviewScreen';
+import { LearnTimetableScreen } from '../screens/learn/LearnTimetableScreen';
 import { TeachAccountScreen } from '../screens/teach/TeachAccountScreen';
 import { TeachBoardingScreen } from '../screens/teach/TeachBoardingScreen';
 import { TeachCalendarScreen } from '../screens/teach/TeachCalendarScreen';
@@ -540,6 +541,7 @@ export function RoleRouter() {
               <Route path="results" element={<LearnResultsScreen />} />
               <Route path="fees" element={<LearnFeesScreen />} />
               <Route path="assignments" element={<LearnAssignmentsScreen />} />
+              <Route path="timetable" element={<LearnTimetableScreen />} />
               <Route path="library" element={<LearnLibraryScreen />} />
               <Route path="more" element={<LearnMoreScreen />} />
               <Route path="live" element={<LearnLiveClassScreen />} />

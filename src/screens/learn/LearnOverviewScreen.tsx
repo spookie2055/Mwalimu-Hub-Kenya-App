@@ -366,9 +366,17 @@ export function LearnOverviewScreen() {
                   Today
                 </h2>
               </div>
-              <span className="text-xs font-bold text-[var(--mh-muted)] num shrink-0">
-                {todayLessons.length} {todayLessons.length === 1 ? 'lesson' : 'lessons'}
-              </span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="text-xs font-bold text-[var(--mh-muted)] num">
+                  {todayLessons.length} {todayLessons.length === 1 ? 'lesson' : 'lessons'}
+                </span>
+                <Link
+                  to="/learn/timetable"
+                  className="text-xs font-extrabold text-[var(--mh-primary)] hover:underline whitespace-nowrap"
+                >
+                  Full timetable
+                </Link>
+              </div>
             </div>
 
             {loadingTimetable ? (

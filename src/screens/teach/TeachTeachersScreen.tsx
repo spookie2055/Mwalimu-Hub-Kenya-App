@@ -201,20 +201,25 @@ export function TeachTeachersScreen() {
     [schoolDocs]
   );
 
-  const dosIdSet = useMemo(() => {
-    const set = new Set<string>();
+  const currentDosId = useMemo(() => {
     const body = settingsDoc?.body;
     if (body && typeof body === 'object') {
-      if (typeof body.dos === 'string' && body.dos.trim()) set.add(body.dos.trim());
+      if (typeof body.dos === 'string' && body.dos.trim()) return body.dos.trim();
       if (Array.isArray(body.dosIds)) {
-        body.dosIds.forEach((v) => {
+        for (const v of body.dosIds) {
           const s = String(v ?? '').trim();
-          if (s) set.add(s);
-        });
+          if (s) return s;
+        }
       }
     }
-    return set;
+    return null;
   }, [settingsDoc]);
+
+  const dosIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (currentDosId) set.add(currentDosId);
+    return set;
+  }, [currentDosId]);
 
   const [teachers, setTeachers] = useState<UserProfile[]>([]);
   const [requests, setRequests] = useState<PasswordRequestItem[]>([]);
@@ -258,24 +263,33 @@ export function TeachTeachersScreen() {
     if (!headTeacher) return;
     setBusyDosId(teacher.id);
     try {
-      const nextSet = new Set(dosIdSet);
-      const isCurrentlyDos = nextSet.has(teacher.id) || nextSet.has(teacher.username);
-      if (isCurrentlyDos) {
-        nextSet.delete(teacher.id);
-        nextSet.delete(teacher.username);
-      } else {
-        nextSet.add(teacher.id);
-      }
-      const nextList = Array.from(nextSet);
+      const isCurrentlyDos =
+        dosIdSet.has(teacher.id) || dosIdSet.has(teacher.username);
+      const prevDos =
+        !isCurrentlyDos && currentDosId
+          ? teachers.find(
+              (t) => t.id === currentDosId || t.username === currentDosId
+            )
+          : null;
+
+      // Strictly ONE DOS per school
+      const nextList = isCurrentlyDos ? [] : [teacher.id];
       await saveDoc('school/settings', {
         dosIds: nextList,
         dos: nextList[0] ?? null,
       });
-      showSuccess(
-        isCurrentlyDos
-          ? `${teacher.name || teacher.username} removed from DOS role.`
-          : `${teacher.name || teacher.username} designated as Director of Studies (DOS).`
-      );
+
+      if (isCurrentlyDos) {
+        showSuccess(`${teacher.name || teacher.username} removed from DOS role.`);
+      } else if (prevDos) {
+        showSuccess(
+          `${teacher.name || teacher.username} is now the Director of Studies (DOS), replacing ${prevDos.name || prevDos.username}.`
+        );
+      } else {
+        showSuccess(
+          `${teacher.name || teacher.username} designated as the Director of Studies (DOS).`
+        );
+      }
       await refetchSchool();
     } catch (err) {
       showError(err);
@@ -849,6 +863,18 @@ export function TeachTeachersScreen() {
         {/* ACCOUNTS LIST */}
         <section className="space-y-3">
           <SectionHeader title={`Staff & teacher accounts (${teachers.length})`} className="!mt-2" />
+          <div className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--mh-muted)] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Rule: <strong className="text-[var(--mh-navy)] dark:text-slate-100">Only one Director of Studies (DOS) per school.</strong> The DOS creates and manages the school timetable and academic approvals.
+            </span>
+            {currentDosId && (
+              <Pill tone="primary">
+                Current DOS:{' '}
+                {teachers.find((t) => t.id === currentDosId || t.username === currentDosId)?.name ||
+                  currentDosId}
+              </Pill>
+            )}
+          </div>
 
           {loadingStaff ? (
             <Skeleton variant="listRow" count={4} />
@@ -976,7 +1002,9 @@ export function TeachTeachersScreen() {
                           }`}
                         >
                           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{isDos ? 'DOS ✓' : 'Make DOS'}</span>
+                          <span className="truncate">
+                            {isDos ? 'DOS ✓' : currentDosId ? 'Replace DOS' : 'Make DOS'}
+                          </span>
                         </button>
 
                         <button

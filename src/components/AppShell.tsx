@@ -73,6 +73,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/learn/results': 'My results',
   '/learn/fees': 'My fees',
   '/learn/assignments': 'Work',
+  '/learn/timetable': 'My timetable',
   '/learn/library': 'Library',
   '/learn/more': 'More',
   '/learn/live': 'Live class',

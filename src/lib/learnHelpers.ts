@@ -137,6 +137,7 @@ function findDayEntries(container: unknown, dayIdx: number): unknown[] {
 
 /**
  * Extracts today's lessons from docs path 'timetable/main' body.
+ * Supports both unified `{ slots, periodsByLevel }` and legacy `{ [grade]: { [day]: [...] } }` shapes.
  */
 export function extractTodayLessons(
   body: Record<string, unknown> | null | undefined,
@@ -144,7 +145,73 @@ export function extractTodayLessons(
 ): LessonSlot[] {
   if (!body || typeof body !== 'object') return [];
   const dayIdx = new Date().getDay();
+  const shortDay = WEEKDAY_SHORT[dayIdx];
+  const gradeNum = cgrade ? parseGradeNumber(String(cgrade)) : null;
 
+  // 1. Canonical unified timetable/main format: body.slots[grade][dayKey][periodId]
+  if (body.slots && typeof body.slots === 'object' && !Array.isArray(body.slots) && cgrade) {
+    const slotsObj = body.slots as Record<string, unknown>;
+    const gradeBucket = findGradeBucket(slotsObj, cgrade);
+    if (gradeBucket && typeof gradeBucket === 'object' && !Array.isArray(gradeBucket)) {
+      const daysObj = gradeBucket as Record<string, unknown>;
+      const dayKeyMatch = Object.keys(daysObj).find((k) => {
+        const lower = k.trim().toLowerCase();
+        return lower === shortDay || lower === WEEKDAY_NAMES[dayIdx] || lower.startsWith(shortDay);
+      });
+      const dayMap = dayKeyMatch ? daysObj[dayKeyMatch] : null;
+      if (dayMap && typeof dayMap === 'object' && !Array.isArray(dayMap)) {
+        const levelKey = gradeNum !== null && gradeNum >= 7 ? 'jss' : 'upper';
+        const byLevel =
+          body.periodsByLevel && typeof body.periodsByLevel === 'object'
+            ? (body.periodsByLevel as Record<string, unknown>)
+            : null;
+        const rawPeriods =
+          (byLevel && Array.isArray(byLevel[levelKey]) ? byLevel[levelKey] : null) ??
+          (Array.isArray(body.periods) ? body.periods : []);
+        const periodLookup = new Map<string, { start: string; end: string; label: string; sortKey: number }>();
+        rawPeriods.forEach((item, idx) => {
+          if (!item || typeof item !== 'object') return;
+          const p = item as Record<string, unknown>;
+          const id = String(p.id ?? `p${idx + 1}`);
+          const start = String(p.start ?? '');
+          const end = String(p.end ?? '');
+          const m = start.match(/^(\d{1,2}):(\d{2})/);
+          const sortKey = m ? Number(m[1]) * 60 + Number(m[2]) : idx * 100;
+          periodLookup.set(id, { start, end, label: String(p.label ?? id), sortKey });
+        });
+
+        const entries = Object.entries(dayMap as Record<string, unknown>)
+          .map(([periodId, rawCell], idx) => {
+            if (!rawCell || typeof rawCell !== 'object') return null;
+            const c = rawCell as Record<string, unknown>;
+            const subj = String(c.subj ?? c.subject ?? '').trim();
+            if (!subj) return null;
+            const meta = periodLookup.get(periodId);
+            const time =
+              meta && meta.start && meta.end
+                ? `${meta.start} – ${meta.end}`
+                : meta?.start || meta?.label || periodId;
+            return {
+              sortKey: meta?.sortKey ?? idx * 100,
+              slot: {
+                id: `${periodId}-${subj}`,
+                time,
+                subject: subj,
+                room: c.room ? String(c.room) : undefined,
+              } as LessonSlot,
+            };
+          })
+          .filter((x): x is { sortKey: number; slot: LessonSlot } => x !== null)
+          .sort((a, b) => a.sortKey - b.sortKey);
+
+        if (entries.length > 0) {
+          return entries.map((e) => e.slot);
+        }
+      }
+    }
+  }
+
+  // 2. Legacy timetable shapes
   const gradeBucket = findGradeBucket(body, cgrade);
   const rawList = gradeBucket ? findDayEntries(gradeBucket, dayIdx) : findDayEntries(body, dayIdx);
 

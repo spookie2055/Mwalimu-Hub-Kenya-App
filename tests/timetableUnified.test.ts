@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_CLUB_CONFIG,
+  DEFAULT_JSS_PERIODS,
+  DEFAULT_UPPER_PERIODS,
+  autoFillTimetableSlots,
+  buildCrossLevelClashIndex,
+  buildTeacherCodeEntries,
+  buildTeacherCodeLookup,
+  buildTeacherUnifiedDaySchedule,
+  findCrossLevelTeacherClashes,
+  formatMatrixCellLabel,
+  getVerticalBandLetter,
+  intervalsOverlap,
+  type PeriodsByLevel,
+  type SlotsMap,
+} from '../src/lib/timetableHelpers.ts';
+import { buildUnifiedMasterTimetablePdfBytes } from '../src/lib/timetablePdf.ts';
+import { canManageTimetable, getPrimaryDosId, isDosOfficer } from '../src/lib/teachHelpers.ts';
+import type { UserProfile } from '../src/types/app.ts';
+
+const SHARED_TEACHER: UserProfile = {
+  id: 't_dorcas',
+  username: 'dorcas',
+  name: 'Dorcas Adhiambo',
+  role: 'teacher',
+  assign: { 'Grade 5': ['MAT'], 'Grade 8': ['MAT'] },
+  must_change: false,
+  school_id: 'sch_1',
+  photo: null,
+  trole: 'subject',
+  cgrade: null,
+  learner_id: null,
+};
+
+const SECOND_TEACHER: UserProfile = {
+  id: 't_heskey',
+  username: 'heskey',
+  name: 'Heskey Hamstring',
+  role: 'teacher',
+  assign: { 'Grade 7': ['ENG', 'CAS'] },
+  must_change: false,
+  school_id: 'sch_1',
+  photo: null,
+  trole: 'subject',
+  cgrade: null,
+  learner_id: null,
+};
+
+const PERIODS_BY_LEVEL: PeriodsByLevel = {
+  upper: DEFAULT_UPPER_PERIODS,
+  jss: DEFAULT_JSS_PERIODS,
+};
+
+test('intervalsOverlap detects overlapping Upper Primary (35-min) and JSS (40-min) bell slots', () => {
+  // Grade 5 u_p4 (09:15-09:50) overlaps Grade 7 j_p3 (08:50-09:30)
+  assert.equal(intervalsOverlap('09:15', '09:50', '08:50', '09:30'), true);
+  // Grade 5 u_p7 (11:50-12:25) overlaps JSS j_p6 (11:40-12:20) and j_p7 (12:20-13:00)
+  assert.equal(intervalsOverlap('11:50', '12:25', '11:40', '12:20'), true);
+  assert.equal(intervalsOverlap('11:50', '12:25', '12:20', '13:00'), true);
+  // Adjacent non-overlapping intervals should NOT clash
+  assert.equal(intervalsOverlap('08:10', '08:50', '08:50', '09:30'), false);
+});
+
+test('cross-level clash detection catches shared teacher double-booked between Grade 5 and Grade 7', () => {
+  const slots: SlotsMap = {
+    'Grade 5': {
+      Mon: {
+        u_p4: { subj: 'MAT', teacherId: SHARED_TEACHER.id, teacher: SHARED_TEACHER.name },
+      },
+    },
+  };
+
+  const jssP3 = DEFAULT_JSS_PERIODS.find((p) => p.id === 'j_p3')!; // 08:50–09:30
+  const clashes = findCrossLevelTeacherClashes(
+    slots,
+    PERIODS_BY_LEVEL,
+    'Mon',
+    'Grade 7',
+    jssP3,
+    SHARED_TEACHER.id,
+    SHARED_TEACHER.name
+  );
+  assert.equal(clashes.length, 1);
+  assert.equal(clashes[0].grade, 'Grade 5');
+  assert.equal(clashes[0].crossLevel, true);
+
+  // If added anyway, full index flags it as a cross-level clash
+  slots['Grade 7'] = {
+    Mon: {
+      j_p3: { subj: 'MAT', teacherId: SHARED_TEACHER.id, teacher: SHARED_TEACHER.name },
+    },
+  };
+  const idx = buildCrossLevelClashIndex(slots, PERIODS_BY_LEVEL);
+  assert.equal(idx.totalClashes, 1);
+  assert.equal(idx.crossLevelClashes, 1);
+
+  const unified = buildTeacherUnifiedDaySchedule(slots, PERIODS_BY_LEVEL, 'Mon', SHARED_TEACHER);
+  assert.equal(unified.length, 2);
+  assert.equal(unified[0].hasClash, true);
+  assert.equal(unified[1].hasClash, true);
+});
+
+test('autoFillTimetableSlots schedules Upper Primary and JSS without double-booking shared teachers', () => {
+  const { nextSlots } = autoFillTimetableSlots({
+    existingSlots: {},
+    periods: DEFAULT_JSS_PERIODS,
+    periodsByLevel: PERIODS_BY_LEVEL,
+    clubConfig: DEFAULT_CLUB_CONFIG,
+    grades: ['Grade 5', 'Grade 8'],
+    markDocs: [],
+    teachers: [SHARED_TEACHER, SECOND_TEACHER],
+    overwriteExisting: false,
+  });
+
+  const idx = buildCrossLevelClashIndex(nextSlots, PERIODS_BY_LEVEL);
+  assert.equal(idx.totalClashes, 0);
+  assert.equal(idx.crossLevelClashes, 0);
+});
+
+test('teacher codes stay deterministic across both Upper Primary and JSS', () => {
+  const entries = buildTeacherCodeEntries([SECOND_TEACHER, SHARED_TEACHER]);
+  const lookup = buildTeacherCodeLookup(entries);
+  assert.equal(lookup.get(`id:${SHARED_TEACHER.id}`), 1); // Dorcas alphabetically first
+  assert.equal(lookup.get(`id:${SECOND_TEACHER.id}`), 2);
+  assert.equal(
+    formatMatrixCellLabel({ subj: 'MAT', teacherId: SHARED_TEACHER.id }, lookup),
+    'MAT 1'
+  );
+  assert.equal(
+    formatMatrixCellLabel({ subj: 'ENG', teacherId: SECOND_TEACHER.id }, lookup),
+    'ENG 2'
+  );
+});
+
+test('vertical band tokens match uploaded template labels', () => {
+  const assembly = DEFAULT_JSS_PERIODS.find((p) => p.kind === 'assembly')!;
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map((i) => getVerticalBandLetter(assembly, i)),
+    ['A', 'SS', 'E', 'MB', 'LY']
+  );
+  const lunch = DEFAULT_JSS_PERIODS.find((p) => p.kind === 'lunch')!;
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map((i) => getVerticalBandLetter(lunch, i)),
+    ['L', 'U', 'N', 'C', 'H']
+  );
+});
+
+test('single DOS owns timetable; Head Teacher falls back only when unassigned; Platform Admin has override powers', () => {
+  const platformAdmin: UserProfile = {
+    ...SHARED_TEACHER,
+    id: 'admin_plat',
+    role: 'admin',
+    school_id: null,
+    trole: null,
+  };
+  const headTeacher: UserProfile = {
+    ...SHARED_TEACHER,
+    id: 'head_1',
+    role: 'admin',
+    school_id: 'sch_1',
+    trole: null,
+  };
+  const dosTeacher: UserProfile = {
+    ...SHARED_TEACHER,
+    id: 'dos_1',
+    role: 'teacher',
+    school_id: 'sch_1',
+    trole: null,
+  };
+  const otherTeacher: UserProfile = {
+    ...SHARED_TEACHER,
+    id: 'teacher_2',
+    role: 'teacher',
+    school_id: 'sch_1',
+    trole: null,
+  };
+
+  // No DOS appointed yet: Head Teacher can manage, Platform Admin has override powers
+  const noDosSettings = { dos: null, dosIds: [] };
+  assert.equal(getPrimaryDosId(noDosSettings), null);
+  assert.equal(canManageTimetable(platformAdmin, noDosSettings, true), true);
+  assert.equal(canManageTimetable(headTeacher, noDosSettings, false), true);
+  assert.equal(canManageTimetable(otherTeacher, noDosSettings, false), false);
+
+  // Single DOS appointed: appointed DOS manages timetable; Platform Admin retains override powers for support fixes
+  const withDosSettings = { dos: 'dos_1', dosIds: ['dos_1'] };
+  assert.equal(getPrimaryDosId(withDosSettings), 'dos_1');
+  assert.equal(isDosOfficer(dosTeacher, withDosSettings), true);
+  assert.equal(canManageTimetable(dosTeacher, withDosSettings, false), true);
+  assert.equal(canManageTimetable(headTeacher, withDosSettings, false), false);
+  assert.equal(canManageTimetable(platformAdmin, withDosSettings, true), true);
+  assert.equal(canManageTimetable(otherTeacher, withDosSettings, false), false);
+});
+
+test('unified master PDF exports valid 2-page PDF matching JSS + Upper Primary layout', () => {
+  const bytes = buildUnifiedMasterTimetablePdfBytes({
+    schoolName: 'Ryal Christian School',
+    periodsByLevel: PERIODS_BY_LEVEL,
+    slotsMap: {
+      'Grade 7': {
+        Mon: { j_p1: { subj: 'ENG', teacherId: SECOND_TEACHER.id, teacher: SECOND_TEACHER.name } },
+      },
+      'Grade 5': {
+        Mon: { u_p1: { subj: 'MAT', teacherId: SHARED_TEACHER.id, teacher: SHARED_TEACHER.name } },
+      },
+    },
+    clubConfig: DEFAULT_CLUB_CONFIG,
+    teachers: [SHARED_TEACHER, SECOND_TEACHER],
+    levels: ['jss', 'upper'],
+  });
+  const text = new TextDecoder().decode(bytes);
+  assert.ok(text.startsWith('%PDF-1.4'));
+  assert.ok(text.includes('/Count 2'));
+  assert.ok(text.includes('JSS MASTER TIMETABLE'));
+  assert.ok(text.includes('UPPER PRIMARY MASTER TIMETABLE'));
+  assert.ok(text.includes('Mwalimu Hub powered by Hart Technologies'));
+  assert.ok(text.includes('%%EOF'));
+});

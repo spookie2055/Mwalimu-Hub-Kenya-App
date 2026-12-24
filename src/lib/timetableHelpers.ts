@@ -12,6 +12,14 @@ import type { UserProfile } from '../types/app';
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 export type DayKey = (typeof DAYS)[number];
 
+export const DAY_SHORT_UPPER: Record<DayKey, string> = {
+  Mon: 'MON',
+  Tue: 'TUE',
+  Wed: 'WED',
+  Thu: 'THU',
+  Fri: 'FRI',
+};
+
 export const DAY_FULL: Record<DayKey, string> = {
   Mon: 'Monday',
   Tue: 'Tuesday',
@@ -21,8 +29,8 @@ export const DAY_FULL: Record<DayKey, string> = {
 };
 
 export type TimetableLevel = 'upper' | 'jss';
-export type TimetableTab = 'master' | 'by_class' | 'by_teacher' | 'mine';
-export type PeriodKind = 'lesson' | 'break' | 'club';
+export type TimetableTab = 'master' | 'by_class' | 'by_teacher' | 'mine' | 'student';
+export type PeriodKind = 'lesson' | 'break' | 'assembly' | 'lunch' | 'games' | 'club';
 
 export interface TimetablePeriod {
   id: string;
@@ -33,6 +41,11 @@ export interface TimetablePeriod {
   isBreak?: boolean;
   isClub?: boolean;
   days?: DayKey[];
+}
+
+export interface PeriodsByLevel {
+  upper: TimetablePeriod[];
+  jss: TimetablePeriod[];
 }
 
 export interface TimetableSlotData {
@@ -48,6 +61,10 @@ export interface ClubConfig {
   label: string;
   days: DayKey[];
   periodId: string;
+  periodIds?: string[];
+  /** Optional level-specific club period IDs for merged CLUBS span (e.g. JSS Tue 11:40–15:20). */
+  jssPeriodIds?: string[];
+  upperPeriodIds?: string[];
   notes?: string;
 }
 
@@ -58,47 +75,112 @@ export const JSS_SUBJECTS = [
   'ENG',
   'KIS',
   'MAT',
-  'INT',
+  'ISC',
   'AGR',
   'SST',
   'CRE',
   'CAS',
-  'PRE',
+  'PRT',
 ] as const;
 
 export const DEFAULT_CLUB_CONFIG: ClubConfig = {
-  label: 'Clubs & Societies',
-  days: ['Wed', 'Fri'],
-  periodId: 'c1',
-  notes: 'Co-curricular clubs, sports, and pastoral life',
+  label: 'CLUBS',
+  days: ['Tue'],
+  periodId: 'j_p6',
+  jssPeriodIds: ['j_p6', 'j_p7', 'j_b3', 'j_p8', 'j_p9'],
+  upperPeriodIds: [],
+  notes: 'Co-curricular clubs & societies',
 };
 
-export const DEFAULT_PERIODS: TimetablePeriod[] = [
-  { id: 'p1', label: 'Lesson 1', start: '08:00', end: '08:40', kind: 'lesson' },
-  { id: 'p2', label: 'Lesson 2', start: '08:40', end: '09:20', kind: 'lesson' },
-  { id: 'p3', label: 'Lesson 3', start: '09:20', end: '10:00', kind: 'lesson' },
-  { id: 'b1', label: 'Morning Break', start: '10:00', end: '10:30', kind: 'break', isBreak: true },
-  { id: 'p4', label: 'Lesson 4', start: '10:30', end: '11:10', kind: 'lesson' },
-  { id: 'p5', label: 'Lesson 5', start: '11:10', end: '11:50', kind: 'lesson' },
-  { id: 'p6', label: 'Lesson 6', start: '11:50', end: '12:30', kind: 'lesson' },
-  { id: 'b2', label: 'Lunch Break', start: '12:30', end: '14:00', kind: 'break', isBreak: true },
-  { id: 'p7', label: 'Lesson 7', start: '14:00', end: '14:40', kind: 'lesson' },
-  { id: 'p8', label: 'Lesson 8', start: '14:40', end: '15:20', kind: 'lesson' },
-  {
-    id: 'c1',
-    label: 'Clubs & Games',
-    start: '15:20',
-    end: '16:00',
-    kind: 'club',
-    isClub: true,
-    days: ['Wed', 'Fri'],
-  },
+/**
+ * Exact JSS (Grades 7–9) bell schedule matching the uploaded master timetable template:
+ * 06:30–17:00 (40-min lessons + Assembly, Breaks, Lunch, Games).
+ */
+export const DEFAULT_JSS_PERIODS: TimetablePeriod[] = [
+  { id: 'j_p1', label: 'Lesson 1', start: '06:30', end: '07:40', kind: 'lesson' },
+  { id: 'j_a1', label: 'Assembly', start: '07:40', end: '08:10', kind: 'assembly', isBreak: true },
+  { id: 'j_p2', label: 'Lesson 2', start: '08:10', end: '08:50', kind: 'lesson' },
+  { id: 'j_p3', label: 'Lesson 3', start: '08:50', end: '09:30', kind: 'lesson' },
+  { id: 'j_b1', label: 'Break', start: '09:30', end: '09:50', kind: 'break', isBreak: true },
+  { id: 'j_p4', label: 'Lesson 4', start: '09:50', end: '10:30', kind: 'lesson' },
+  { id: 'j_p5', label: 'Lesson 5', start: '10:30', end: '11:10', kind: 'lesson' },
+  { id: 'j_b2', label: 'Break', start: '11:10', end: '11:40', kind: 'break', isBreak: true },
+  { id: 'j_p6', label: 'Lesson 6', start: '11:40', end: '12:20', kind: 'lesson' },
+  { id: 'j_p7', label: 'Lesson 7', start: '12:20', end: '13:00', kind: 'lesson' },
+  { id: 'j_b3', label: 'Lunch', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
+  { id: 'j_p8', label: 'Lesson 8', start: '14:00', end: '14:40', kind: 'lesson' },
+  { id: 'j_p9', label: 'Lesson 9', start: '14:40', end: '15:20', kind: 'lesson' },
+  { id: 'j_g1', label: 'Games', start: '15:20', end: '16:10', kind: 'games', isBreak: true },
+  { id: 'j_p10', label: 'Lesson 10', start: '16:10', end: '17:00', kind: 'lesson' },
 ];
+
+/**
+ * Exact Upper Primary (Grades 4–6) bell schedule matching the uploaded master timetable template:
+ * 07:00–15:00 (35-min lessons + Assembly, Breaks, Lunch, Games).
+ */
+export const DEFAULT_UPPER_PERIODS: TimetablePeriod[] = [
+  { id: 'u_p1', label: 'Lesson 1', start: '07:00', end: '07:35', kind: 'lesson' },
+  { id: 'u_p2', label: 'Lesson 2', start: '07:35', end: '08:10', kind: 'lesson' },
+  { id: 'u_a1', label: 'Assembly', start: '08:10', end: '08:40', kind: 'assembly', isBreak: true },
+  { id: 'u_p3', label: 'Lesson 3', start: '08:40', end: '09:15', kind: 'lesson' },
+  { id: 'u_p4', label: 'Lesson 4', start: '09:15', end: '09:50', kind: 'lesson' },
+  { id: 'u_b1', label: 'Break', start: '09:50', end: '10:10', kind: 'break', isBreak: true },
+  { id: 'u_p5', label: 'Lesson 5', start: '10:10', end: '10:45', kind: 'lesson' },
+  { id: 'u_p6', label: 'Lesson 6', start: '10:45', end: '11:20', kind: 'lesson' },
+  { id: 'u_b2', label: 'Break', start: '11:20', end: '11:50', kind: 'break', isBreak: true },
+  { id: 'u_p7', label: 'Lesson 7', start: '11:50', end: '12:25', kind: 'lesson' },
+  { id: 'u_p8', label: 'Lesson 8', start: '12:25', end: '13:00', kind: 'lesson' },
+  { id: 'u_b3', label: 'Lunch', start: '13:00', end: '14:00', kind: 'lunch', isBreak: true },
+  { id: 'u_g1', label: 'Games', start: '14:00', end: '15:00', kind: 'games', isBreak: true },
+];
+
+export const DEFAULT_PERIODS: TimetablePeriod[] = DEFAULT_UPPER_PERIODS;
+
+const VERTICAL_BAND_TOKENS: Record<string, string[]> = {
+  assembly: ['A', 'SS', 'E', 'MB', 'LY'],
+  break: ['B', 'R', 'E', 'A', 'K'],
+  lunch: ['L', 'U', 'N', 'C', 'H'],
+  games: ['G', 'A', 'M', 'E', 'S'],
+};
+
+/**
+ * Returns the vertical token for a non-teaching band cell on a given day row (0=Mon .. 4=Fri),
+ * matching the uploaded timetable template (A / SS / E / MB / LY, B / R / E / A / K, etc.).
+ */
+export function getVerticalBandLetter(
+  period: TimetablePeriod,
+  dayIdx: number
+): string {
+  const kind = period.kind;
+  const preset = VERTICAL_BAND_TOKENS[kind];
+  if (preset) return preset[dayIdx] ?? '';
+  const clean = (period.label || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+  if (!clean) return '';
+  if (clean.includes('ASSEM')) return VERTICAL_BAND_TOKENS.assembly[dayIdx] ?? '';
+  if (clean.includes('LUNCH')) return VERTICAL_BAND_TOKENS.lunch[dayIdx] ?? '';
+  if (clean.includes('GAME') || clean.includes('SPORT')) {
+    return VERTICAL_BAND_TOKENS.games[dayIdx] ?? '';
+  }
+  if (clean.includes('BREAK')) return VERTICAL_BAND_TOKENS.break[dayIdx] ?? '';
+  const letters = clean.slice(0, 5).split('');
+  return letters[dayIdx] ?? '';
+}
+
+export function isNonTeachingPeriod(period: TimetablePeriod): boolean {
+  return (
+    period.kind === 'break' ||
+    period.kind === 'assembly' ||
+    period.kind === 'lunch' ||
+    period.kind === 'games' ||
+    period.isBreak === true
+  );
+}
 
 const WEEKLY_WEIGHT_BY_SUBJECT: Record<string, number> = {
   MAT: 6,
   ENG: 6,
   KIS: 5,
+  ISC: 5,
   INT: 5,
   SCT: 4,
   AGR: 4,
@@ -108,6 +190,7 @@ const WEEKLY_WEIGHT_BY_SUBJECT: Record<string, number> = {
   HRE: 3,
   CAS: 4,
   CAR: 4,
+  PRT: 4,
   PRE: 4,
   BUS: 3,
   HEC: 3,
@@ -144,23 +227,27 @@ export function normalizePeriods(raw: unknown): TimetablePeriod[] {
     const id = String(obj.id ?? obj.key ?? `p${idx + 1}`);
     const label = String(obj.label ?? obj.name ?? `Period ${idx + 1}`);
     const lowerLabel = label.toLowerCase();
-    const isClub =
-      obj.kind === 'club' ||
-      obj.isClub === true ||
-      obj.club === true ||
-      lowerLabel.includes('club');
-    const isBreak =
-      !isClub &&
-      (obj.kind === 'break' ||
-        obj.isBreak === true ||
-        obj.break === true ||
-        lowerLabel.includes('break') ||
-        lowerLabel.includes('lunch'));
-    const kind: PeriodKind = isClub ? 'club' : isBreak ? 'break' : 'lesson';
+    const rawKind = String(obj.kind ?? '').toLowerCase();
+
+    let kind: PeriodKind = 'lesson';
+    if (rawKind === 'club' || obj.isClub === true || obj.club === true || lowerLabel.includes('club')) {
+      kind = 'club';
+    } else if (rawKind === 'assembly' || lowerLabel.includes('assembly')) {
+      kind = 'assembly';
+    } else if (rawKind === 'lunch' || lowerLabel.includes('lunch')) {
+      kind = 'lunch';
+    } else if (rawKind === 'games' || lowerLabel.includes('games') || lowerLabel.includes('sports')) {
+      kind = 'games';
+    } else if (rawKind === 'break' || obj.isBreak === true || obj.break === true || lowerLabel.includes('break')) {
+      kind = 'break';
+    }
 
     const parsedDays = Array.isArray(obj.days)
       ? obj.days.map((d) => normalizeDayKey(String(d))).filter((d): d is DayKey => d !== null)
       : undefined;
+
+    const nonTeaching =
+      kind === 'break' || kind === 'assembly' || kind === 'lunch' || kind === 'games';
 
     return {
       id,
@@ -168,11 +255,47 @@ export function normalizePeriods(raw: unknown): TimetablePeriod[] {
       start: String(obj.start ?? obj.from ?? ''),
       end: String(obj.end ?? obj.to ?? ''),
       kind,
-      isBreak: kind === 'break',
+      isBreak: nonTeaching,
       isClub: kind === 'club',
       days: parsedDays && parsedDays.length > 0 ? parsedDays : undefined,
     };
   });
+}
+
+/**
+ * Resolves independent bell schedules for Upper Primary (Grades 4–6) and JSS (Grades 7–9)
+ * from `timetable/main` doc body, falling back cleanly to the uploaded template defaults.
+ */
+export function normalizePeriodsByLevel(
+  body: Record<string, unknown> | null | undefined
+): PeriodsByLevel {
+  const byLevel =
+    body?.periodsByLevel && typeof body.periodsByLevel === 'object'
+      ? (body.periodsByLevel as Record<string, unknown>)
+      : null;
+
+  const upperRaw = byLevel?.upper ? normalizePeriods(byLevel.upper) : [];
+  const jssRaw = byLevel?.jss ? normalizePeriods(byLevel.jss) : [];
+
+  // Backwards compatibility with legacy single `periods` array
+  const legacyRaw = !byLevel && body?.periods ? normalizePeriods(body.periods) : [];
+
+  const upper = sortPeriodsByStartTime(
+    upperRaw.length > 0
+      ? upperRaw
+      : legacyRaw.length > 0
+      ? legacyRaw
+      : DEFAULT_UPPER_PERIODS
+  );
+  const jss = sortPeriodsByStartTime(
+    jssRaw.length > 0
+      ? jssRaw
+      : legacyRaw.length > 0
+      ? legacyRaw
+      : DEFAULT_JSS_PERIODS
+  );
+
+  return { upper, jss };
 }
 
 export function normalizeClubConfig(
@@ -185,6 +308,8 @@ export function normalizeClubConfig(
       label: clubPeriod?.label || DEFAULT_CLUB_CONFIG.label,
       days: clubPeriod?.days ?? DEFAULT_CLUB_CONFIG.days,
       periodId: clubPeriod?.id ?? DEFAULT_CLUB_CONFIG.periodId,
+      jssPeriodIds: clubPeriod ? [clubPeriod.id] : DEFAULT_CLUB_CONFIG.jssPeriodIds,
+      upperPeriodIds: clubPeriod ? [clubPeriod.id] : [],
       notes: DEFAULT_CLUB_CONFIG.notes,
     };
   }
@@ -192,10 +317,23 @@ export function normalizeClubConfig(
   const rawDays = Array.isArray(obj.days)
     ? obj.days.map((d) => normalizeDayKey(String(d))).filter((d): d is DayKey => d !== null)
     : [];
+  const jssPeriodIds = Array.isArray(obj.jssPeriodIds)
+    ? obj.jssPeriodIds.map(String).filter(Boolean)
+    : undefined;
+  const upperPeriodIds = Array.isArray(obj.upperPeriodIds)
+    ? obj.upperPeriodIds.map(String).filter(Boolean)
+    : undefined;
+  const periodIds = Array.isArray(obj.periodIds)
+    ? obj.periodIds.map(String).filter(Boolean)
+    : undefined;
+
   return {
     label: String(obj.label ?? clubPeriod?.label ?? DEFAULT_CLUB_CONFIG.label),
     days: rawDays.length > 0 ? rawDays : clubPeriod?.days ?? DEFAULT_CLUB_CONFIG.days,
     periodId: String(obj.periodId ?? clubPeriod?.id ?? DEFAULT_CLUB_CONFIG.periodId),
+    periodIds,
+    jssPeriodIds,
+    upperPeriodIds,
     notes: obj.notes ? String(obj.notes) : DEFAULT_CLUB_CONFIG.notes,
   };
 }
@@ -306,6 +444,32 @@ export function parseTimeMinutes(raw: string): number {
   return h * 60 + m;
 }
 
+/**
+ * True real-minute clock interval overlap check.
+ * Handles Upper Primary (35-min periods) vs JSS (40-min periods) accurately.
+ */
+export function intervalsOverlap(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string
+): boolean {
+  const a0 = parseTimeMinutes(startA);
+  const a1 = parseTimeMinutes(endA);
+  const b0 = parseTimeMinutes(startB);
+  const b1 = parseTimeMinutes(endB);
+  if (
+    a0 === Number.MAX_SAFE_INTEGER ||
+    a1 === Number.MAX_SAFE_INTEGER ||
+    b0 === Number.MAX_SAFE_INTEGER ||
+    b1 === Number.MAX_SAFE_INTEGER
+  ) {
+    return false;
+  }
+  if (a1 <= a0 || b1 <= b0) return false;
+  return a0 < b1 && b0 < a1;
+}
+
 export function sortPeriodsByStartTime(
   periods: ReadonlyArray<TimetablePeriod>
 ): TimetablePeriod[] {
@@ -335,20 +499,62 @@ export function getLevelForGrade(grade: string): TimetableLevel {
   return num !== null && num >= 7 ? 'jss' : 'upper';
 }
 
+export function resolvePeriodForGrade(
+  grade: string,
+  periodId: string,
+  periodsByLevel: PeriodsByLevel
+): TimetablePeriod | null {
+  const level = getLevelForGrade(grade);
+  return (
+    periodsByLevel[level].find((p) => p.id === periodId) ??
+    periodsByLevel[level === 'jss' ? 'upper' : 'jss'].find((p) => p.id === periodId) ??
+    null
+  );
+}
+
 export function isClubCell(
   period: TimetablePeriod,
   day: DayKey,
-  clubConfig: ClubConfig
+  clubConfig: ClubConfig,
+  level?: TimetableLevel
 ): boolean {
   if (period.kind === 'club') {
     const activeDays = period.days && period.days.length > 0 ? period.days : clubConfig.days;
     return activeDays.length === 0 || activeDays.includes(day);
   }
-  return Boolean(
-    clubConfig.periodId &&
-      period.id === clubConfig.periodId &&
-      clubConfig.days.includes(day)
-  );
+  if (!clubConfig.days.includes(day)) return false;
+
+  if (level === 'jss' && clubConfig.jssPeriodIds && clubConfig.jssPeriodIds.length > 0) {
+    return clubConfig.jssPeriodIds.includes(period.id);
+  }
+  if (level === 'upper' && clubConfig.upperPeriodIds && clubConfig.upperPeriodIds.length > 0) {
+    return clubConfig.upperPeriodIds.includes(period.id);
+  }
+  if (clubConfig.periodIds && clubConfig.periodIds.length > 0) {
+    return clubConfig.periodIds.includes(period.id);
+  }
+  return Boolean(clubConfig.periodId && period.id === clubConfig.periodId);
+}
+
+/**
+ * Returns contiguous club period column span for a given level & day (used for merged `CLUBS` block).
+ */
+export function getClubSpanRange(
+  periods: ReadonlyArray<TimetablePeriod>,
+  day: DayKey,
+  clubConfig: ClubConfig,
+  level?: TimetableLevel
+): { startIdx: number; endIdx: number } | null {
+  let startIdx = -1;
+  let endIdx = -1;
+  periods.forEach((p, idx) => {
+    if (isClubCell(p, day, clubConfig, level)) {
+      if (startIdx === -1) startIdx = idx;
+      endIdx = idx;
+    }
+  });
+  if (startIdx === -1 || endIdx === -1) return null;
+  return { startIdx, endIdx };
 }
 
 export function subjectsMatch(a: string, b: string): boolean {
@@ -359,6 +565,80 @@ export function subjectsMatch(a: string, b: string): boolean {
   const na = getSubjectDisplayName(ca).toUpperCase();
   const nb = getSubjectDisplayName(cb).toUpperCase();
   return na === cb || nb === ca || na === nb;
+}
+
+export interface TeacherCodeEntry {
+  code: number;
+  teacher: UserProfile;
+  subjects: string[];
+  levels: TimetableLevel[];
+}
+
+/**
+ * Assigns stable, deterministic numeric codes (1, 2, 3...) to teachers across BOTH
+ * Upper Primary and JSS so Teacher #2 in Grade 5 is the same Teacher #2 in Grade 8.
+ */
+export function buildTeacherCodeEntries(
+  teachers: ReadonlyArray<UserProfile>
+): TeacherCodeEntry[] {
+  const sorted = [...teachers].sort((a, b) =>
+    (a.name || a.username).localeCompare(b.name || b.username)
+  );
+  return sorted.map((t, idx) => {
+    const entries = getAssignEntries(t);
+    const subjSet = new Set<string>();
+    const levelSet = new Set<TimetableLevel>();
+    for (const entry of entries) {
+      levelSet.add(getLevelForGrade(entry.grade));
+      for (const s of entry.subjects) {
+        const clean = s.trim().toUpperCase();
+        if (clean) subjSet.add(clean);
+      }
+    }
+    return {
+      code: idx + 1,
+      teacher: t,
+      subjects: Array.from(subjSet),
+      levels: Array.from(levelSet),
+    };
+  });
+}
+
+export function buildTeacherCodeLookup(
+  entries: ReadonlyArray<TeacherCodeEntry>
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const e of entries) {
+    if (e.teacher.id) map.set(`id:${e.teacher.id}`, e.code);
+    const nameKey = (e.teacher.name || '').trim().toLowerCase();
+    const userKey = (e.teacher.username || '').trim().toLowerCase();
+    if (nameKey) map.set(`name:${nameKey}`, e.code);
+    if (userKey) map.set(`name:${userKey}`, e.code);
+  }
+  return map;
+}
+
+export function getTeacherCodeForSlot(
+  slot: TimetableSlotData,
+  lookup: Map<string, number>
+): number | null {
+  if (slot.teacherId && lookup.has(`id:${slot.teacherId}`)) {
+    return lookup.get(`id:${slot.teacherId}`) ?? null;
+  }
+  if (slot.teacher?.trim()) {
+    const key = `name:${slot.teacher.trim().toLowerCase()}`;
+    if (lookup.has(key)) return lookup.get(key) ?? null;
+  }
+  return null;
+}
+
+export function formatMatrixCellLabel(
+  slot: TimetableSlotData,
+  lookup: Map<string, number>
+): string {
+  const code = getTeacherCodeForSlot(slot, lookup);
+  const subj = (slot.subj || '').trim().toUpperCase();
+  return code !== null ? `${subj} ${code}` : subj;
 }
 
 export function getSubjectsForTimetableGrade(
@@ -386,7 +666,6 @@ export function getSubjectsForTimetableGrade(
     extractSubjectKeysFromMarks(markDocs).forEach(add);
   }
 
-  // Include any additional subjects allocated to teachers in this grade
   for (const t of teachers) {
     const entries = getAssignEntries(t);
     for (const entry of entries) {
@@ -419,8 +698,6 @@ export function getEligibleTeachersForGradeSubject(
       continue;
     }
 
-    // If a class teacher for this grade has no explicit subject list recorded for this grade yet,
-    // allow them as eligible for their own class.
     if (
       t.trole === 'class' &&
       gradesMatch(t.cgrade, grade) &&
@@ -433,6 +710,95 @@ export function getEligibleTeachersForGradeSubject(
   return eligible.sort((a, b) =>
     (a.name || a.username).localeCompare(b.name || b.username)
   );
+}
+
+export interface CrossLevelClash {
+  grade: string;
+  level: TimetableLevel;
+  periodId: string;
+  start: string;
+  end: string;
+  slot: TimetableSlotData;
+  crossLevel: boolean;
+}
+
+function sameTeacher(
+  teacherId: string,
+  teacherName: string,
+  cell: TimetableSlotData
+): boolean {
+  const cleanId = teacherId.trim();
+  const cleanName = teacherName.trim().toLowerCase();
+  const idMatch = Boolean(cleanId && cell.teacherId && cell.teacherId === cleanId);
+  const cellName = (cell.teacher || '').trim().toLowerCase();
+  const nameMatch = Boolean(!cleanId && cleanName && cellName && cellName === cleanName);
+  const crossNameMatch = Boolean(
+    cleanId && cleanName && !cell.teacherId && cellName === cleanName
+  );
+  return idMatch || nameMatch || crossNameMatch;
+}
+
+/**
+ * Checks for teacher collisions across BOTH Upper Primary and JSS using TRUE real-minute clock
+ * interval overlaps (`startA < endB && startB < endA`).
+ */
+export function findCrossLevelTeacherClashes(
+  slotsMap: SlotsMap,
+  periodsByLevel: PeriodsByLevel,
+  day: DayKey,
+  targetGrade: string,
+  targetPeriod: TimetablePeriod,
+  teacherId: string,
+  teacherName: string
+): CrossLevelClash[] {
+  const cleanId = teacherId.trim();
+  const cleanName = teacherName.trim().toLowerCase();
+  if (!cleanId && !cleanName) return [];
+
+  const targetLevel = getLevelForGrade(targetGrade);
+  const clashes: CrossLevelClash[] = [];
+
+  for (const [gKey, dayObj] of Object.entries(slotsMap)) {
+    const pMap = dayObj[day];
+    if (!pMap) continue;
+    const otherLevel = getLevelForGrade(gKey);
+
+    for (const [otherPeriodId, cell] of Object.entries(pMap)) {
+      if (!cell || !sameTeacher(cleanId, cleanName, cell)) continue;
+      if (gradesMatch(gKey, targetGrade) && otherPeriodId === targetPeriod.id) {
+        continue;
+      }
+
+      const otherPeriod = resolvePeriodForGrade(gKey, otherPeriodId, periodsByLevel);
+      const exactPeriodCollision = otherPeriodId === targetPeriod.id;
+      const clockOverlap =
+        otherPeriod !== null &&
+        targetPeriod.start &&
+        targetPeriod.end &&
+        otherPeriod.start &&
+        otherPeriod.end &&
+        intervalsOverlap(
+          targetPeriod.start,
+          targetPeriod.end,
+          otherPeriod.start,
+          otherPeriod.end
+        );
+
+      if (exactPeriodCollision || clockOverlap) {
+        clashes.push({
+          grade: formatGradeLabel(gKey) || gKey,
+          level: otherLevel,
+          periodId: otherPeriodId,
+          start: otherPeriod?.start ?? targetPeriod.start,
+          end: otherPeriod?.end ?? targetPeriod.end,
+          slot: cell,
+          crossLevel: otherLevel !== targetLevel,
+        });
+      }
+    }
+  }
+
+  return clashes;
 }
 
 export function findSlotTeacherClashes(
@@ -452,66 +818,137 @@ export function findSlotTeacherClashes(
     if (excludeGrade && gradesMatch(gKey, excludeGrade)) continue;
     const cell = dayObj[day]?.[periodId];
     if (!cell) continue;
-
-    const idMatch = Boolean(cleanId && cell.teacherId && cell.teacherId === cleanId);
-    const cellName = (cell.teacher || '').trim().toLowerCase();
-    const nameMatch = Boolean(!cleanId && cleanName && cellName && cellName === cleanName);
-    const crossNameMatch = Boolean(
-      cleanId && cleanName && !cell.teacherId && cellName === cleanName
-    );
-
-    if (idMatch || nameMatch || crossNameMatch) {
+    if (sameTeacher(cleanId, cleanName, cell)) {
       clashes.push({ grade: formatGradeLabel(gKey) || gKey, slot: cell });
     }
   }
-
   return clashes;
 }
 
 export interface ClashIndex {
   cellClashMap: Map<string, string[]>;
   totalClashes: number;
+  crossLevelClashes: number;
 }
 
-export function buildClashIndex(slotsMap: SlotsMap): ClashIndex {
+/**
+ * Full cross-level clash index checking real clock overlaps between every lesson across
+ * Grades 4–9 (Upper Primary AND JSS together).
+ */
+export function buildCrossLevelClashIndex(
+  slotsMap: SlotsMap,
+  periodsByLevel: PeriodsByLevel
+): ClashIndex {
   const cellClashMap = new Map<string, string[]>();
-  const byTimeTeacher = new Map<string, Array<{ grade: string; subj: string }>>();
+  interface Entry {
+    grade: string;
+    level: TimetableLevel;
+    day: DayKey;
+    periodId: string;
+    startMin: number;
+    endMin: number;
+    start: string;
+    end: string;
+    subj: string;
+    teacherKey: string;
+  }
+
+  const byDayTeacher = new Map<string, Entry[]>();
 
   for (const [gKey, dayObj] of Object.entries(slotsMap)) {
     const gradeLabel = formatGradeLabel(gKey) || gKey;
+    const level = getLevelForGrade(gKey);
     for (const day of DAYS) {
       const pMap = dayObj[day];
       if (!pMap) continue;
       for (const [periodId, cell] of Object.entries(pMap)) {
-        const tKey = cell.teacherId
+        const teacherKey = cell.teacherId
           ? `id:${cell.teacherId}`
           : cell.teacher?.trim()
           ? `name:${cell.teacher.trim().toLowerCase()}`
           : '';
-        if (!tKey) continue;
-        const bucketKey = `${day}|${periodId}|${tKey}`;
-        const list = byTimeTeacher.get(bucketKey) ?? [];
-        list.push({ grade: gradeLabel, subj: cell.subj });
-        byTimeTeacher.set(bucketKey, list);
+        if (!teacherKey) continue;
+        const p = resolvePeriodForGrade(gKey, periodId, periodsByLevel);
+        const start = p?.start ?? '';
+        const end = p?.end ?? '';
+        const entry: Entry = {
+          grade: gradeLabel,
+          level,
+          day,
+          periodId,
+          startMin: parseTimeMinutes(start),
+          endMin: parseTimeMinutes(end),
+          start,
+          end,
+          subj: cell.subj,
+          teacherKey,
+        };
+        const bucketKey = `${day}|${teacherKey}`;
+        const list = byDayTeacher.get(bucketKey) ?? [];
+        list.push(entry);
+        byDayTeacher.set(bucketKey, list);
       }
     }
   }
 
+  const pairSeen = new Set<string>();
   let totalClashes = 0;
-  for (const [bucketKey, entries] of byTimeTeacher.entries()) {
-    if (entries.length < 2) continue;
-    const [day, periodId] = bucketKey.split('|');
-    totalClashes += 1;
-    for (const item of entries) {
-      const others = entries
-        .filter((e) => e.grade !== item.grade)
-        .map((e) => `${e.grade} (${e.subj})`);
-      const cellKey = `${normalizeGradeKey(item.grade)}|${day}|${periodId}`;
-      cellClashMap.set(cellKey, others);
+  let crossLevelClashes = 0;
+
+  for (const entries of byDayTeacher.values()) {
+    for (let i = 0; i < entries.length; i += 1) {
+      for (let j = i + 1; j < entries.length; j += 1) {
+        const a = entries[i];
+        const b = entries[j];
+        if (a.grade === b.grade && a.periodId === b.periodId) continue;
+
+        const sameId = a.periodId === b.periodId;
+        const overlaps =
+          a.startMin !== Number.MAX_SAFE_INTEGER &&
+          a.endMin !== Number.MAX_SAFE_INTEGER &&
+          b.startMin !== Number.MAX_SAFE_INTEGER &&
+          b.endMin !== Number.MAX_SAFE_INTEGER &&
+          a.startMin < b.endMin &&
+          b.startMin < a.endMin;
+
+        if (!sameId && !overlaps) continue;
+
+        const pairKey = [
+          `${normalizeGradeKey(a.grade)}|${a.day}|${a.periodId}`,
+          `${normalizeGradeKey(b.grade)}|${b.day}|${b.periodId}`,
+        ]
+          .sort()
+          .join('::');
+        if (!pairSeen.has(pairKey)) {
+          pairSeen.add(pairKey);
+          totalClashes += 1;
+          if (a.level !== b.level) crossLevelClashes += 1;
+        }
+
+        const keyA = `${normalizeGradeKey(a.grade)}|${a.day}|${a.periodId}`;
+        const keyB = `${normalizeGradeKey(b.grade)}|${b.day}|${b.periodId}`;
+        const tagB = `${b.grade} (${b.subj}${b.start && b.end ? ` · ${b.start}–${b.end}` : ''})`;
+        const tagA = `${a.grade} (${a.subj}${a.start && a.end ? ` · ${a.start}–${a.end}` : ''})`;
+
+        const listA = cellClashMap.get(keyA) ?? [];
+        if (!listA.includes(tagB)) listA.push(tagB);
+        cellClashMap.set(keyA, listA);
+
+        const listB = cellClashMap.get(keyB) ?? [];
+        if (!listB.includes(tagA)) listB.push(tagA);
+        cellClashMap.set(keyB, listB);
+      }
     }
   }
 
-  return { cellClashMap, totalClashes };
+  return { cellClashMap, totalClashes, crossLevelClashes };
+}
+
+export function buildClashIndex(slotsMap: SlotsMap): ClashIndex {
+  return buildCrossLevelClashIndex(slotsMap, {
+    upper: DEFAULT_UPPER_PERIODS,
+    jss: DEFAULT_JSS_PERIODS,
+  });
 }
 
 export function findTeacherHitsInSlot(
@@ -543,9 +980,99 @@ export function findTeacherHitsInSlot(
   return hits;
 }
 
+export interface UnifiedTeacherLesson {
+  grade: string;
+  level: TimetableLevel;
+  day: DayKey;
+  periodId: string;
+  label: string;
+  start: string;
+  end: string;
+  startMin: number;
+  endMin: number;
+  slot: TimetableSlotData;
+  hasClash: boolean;
+  clashDetails: string[];
+}
+
+/**
+ * Returns every lesson taught by a teacher across BOTH Upper Primary and JSS on a given day,
+ * ordered chronologically by real clock time with overlap clash flags.
+ */
+export function buildTeacherUnifiedDaySchedule(
+  slotsMap: SlotsMap,
+  periodsByLevel: PeriodsByLevel,
+  day: DayKey,
+  teacher: Pick<UserProfile, 'id' | 'name' | 'username'> & Partial<UserProfile>
+): UnifiedTeacherLesson[] {
+  const tName = (teacher.name || '').trim().toLowerCase();
+  const tUser = (teacher.username || '').trim().toLowerCase();
+  const lessons: UnifiedTeacherLesson[] = [];
+
+  for (const [gKey, dayObj] of Object.entries(slotsMap)) {
+    const pMap = dayObj[day];
+    if (!pMap) continue;
+    const level = getLevelForGrade(gKey);
+    const gradeLabel = formatGradeLabel(gKey) || gKey;
+
+    for (const [periodId, cell] of Object.entries(pMap)) {
+      if (!cell) continue;
+      const idMatch = Boolean(cell.teacherId && cell.teacherId === teacher.id);
+      const cellName = (cell.teacher || '').trim().toLowerCase();
+      const nameMatch = Boolean(
+        cellName && ((tName && cellName === tName) || (tUser && cellName === tUser))
+      );
+      if (!idMatch && !nameMatch) continue;
+
+      const period = resolvePeriodForGrade(gKey, periodId, periodsByLevel);
+      const start = period?.start ?? '';
+      const end = period?.end ?? '';
+      lessons.push({
+        grade: gradeLabel,
+        level,
+        day,
+        periodId,
+        label: period?.label ?? periodId,
+        start,
+        end,
+        startMin: parseTimeMinutes(start),
+        endMin: parseTimeMinutes(end),
+        slot: cell,
+        hasClash: false,
+        clashDetails: [],
+      });
+    }
+  }
+
+  lessons.sort((a, b) => a.startMin - b.startMin || a.grade.localeCompare(b.grade));
+
+  for (let i = 0; i < lessons.length; i += 1) {
+    for (let j = i + 1; j < lessons.length; j += 1) {
+      const a = lessons[i];
+      const b = lessons[j];
+      if (
+        a.startMin !== Number.MAX_SAFE_INTEGER &&
+        a.endMin !== Number.MAX_SAFE_INTEGER &&
+        b.startMin !== Number.MAX_SAFE_INTEGER &&
+        b.endMin !== Number.MAX_SAFE_INTEGER &&
+        a.startMin < b.endMin &&
+        b.startMin < a.endMin
+      ) {
+        a.hasClash = true;
+        b.hasClash = true;
+        a.clashDetails.push(`${b.grade} (${b.start}–${b.end})`);
+        b.clashDetails.push(`${a.grade} (${a.start}–${a.end})`);
+      }
+    }
+  }
+
+  return lessons;
+}
+
 export function autoFillTimetableSlots(params: {
   existingSlots: SlotsMap;
   periods: ReadonlyArray<TimetablePeriod>;
+  periodsByLevel?: PeriodsByLevel;
   clubConfig: ClubConfig;
   grades: ReadonlyArray<string>;
   markDocs: ReadonlyArray<MarksRowLike>;
@@ -555,14 +1082,71 @@ export function autoFillTimetableSlots(params: {
   const nextSlots: SlotsMap = structuredClone(params.existingSlots);
   let filledCount = 0;
 
-  // Build occupied teacher lookup across ALL grades at each (day, periodId)
-  const occupiedTeachers = new Map<string, Set<string>>();
-  const markTeacherBusy = (day: DayKey, periodId: string, teacherId?: string, teacherName?: string) => {
-    const key = `${day}|${periodId}`;
-    const set = occupiedTeachers.get(key) ?? new Set<string>();
-    if (teacherId) set.add(`id:${teacherId}`);
-    if (teacherName?.trim()) set.add(`name:${teacherName.trim().toLowerCase()}`);
-    occupiedTeachers.set(key, set);
+  const pByLevel: PeriodsByLevel = params.periodsByLevel ?? {
+    upper: [...params.periods],
+    jss: [...params.periods],
+  };
+
+  interface BusyInterval {
+    startMin: number;
+    endMin: number;
+    periodId: string;
+  }
+
+  // Track occupied real-clock intervals per teacher per day across BOTH Upper Primary & JSS
+  const occupiedByDayTeacher = new Map<string, BusyInterval[]>();
+
+  const markTeacherBusy = (
+    day: DayKey,
+    period: TimetablePeriod | null,
+    periodId: string,
+    teacherId?: string,
+    teacherName?: string
+  ) => {
+    const interval: BusyInterval = {
+      startMin: period ? parseTimeMinutes(period.start) : Number.MAX_SAFE_INTEGER,
+      endMin: period ? parseTimeMinutes(period.end) : Number.MAX_SAFE_INTEGER,
+      periodId,
+    };
+    const keys: string[] = [];
+    if (teacherId) keys.push(`${day}|id:${teacherId}`);
+    if (teacherName?.trim()) keys.push(`${day}|name:${teacherName.trim().toLowerCase()}`);
+    for (const k of keys) {
+      const list = occupiedByDayTeacher.get(k) ?? [];
+      list.push(interval);
+      occupiedByDayTeacher.set(k, list);
+    }
+  };
+
+  const isTeacherBusy = (
+    day: DayKey,
+    period: TimetablePeriod,
+    teacher: UserProfile
+  ): boolean => {
+    const pStart = parseTimeMinutes(period.start);
+    const pEnd = parseTimeMinutes(period.end);
+    const keys = [`${day}|id:${teacher.id}`];
+    const nameLower = (teacher.name || teacher.username).trim().toLowerCase();
+    if (nameLower) keys.push(`${day}|name:${nameLower}`);
+
+    for (const k of keys) {
+      const intervals = occupiedByDayTeacher.get(k);
+      if (!intervals) continue;
+      for (const iv of intervals) {
+        if (iv.periodId === period.id) return true;
+        if (
+          pStart !== Number.MAX_SAFE_INTEGER &&
+          pEnd !== Number.MAX_SAFE_INTEGER &&
+          iv.startMin !== Number.MAX_SAFE_INTEGER &&
+          iv.endMin !== Number.MAX_SAFE_INTEGER &&
+          pStart < iv.endMin &&
+          iv.startMin < pEnd
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   };
 
   if (params.overwriteExisting) {
@@ -574,17 +1158,20 @@ export function autoFillTimetableSlots(params: {
     }
   }
 
-  for (const dayObj of Object.values(nextSlots)) {
+  for (const [gKey, dayObj] of Object.entries(nextSlots)) {
     for (const day of DAYS) {
       const pMap = dayObj[day];
       if (!pMap) continue;
       for (const [pId, cell] of Object.entries(pMap)) {
-        markTeacherBusy(day, pId, cell.teacherId, cell.teacher);
+        const period = resolvePeriodForGrade(gKey, pId, pByLevel);
+        markTeacherBusy(day, period, pId, cell.teacherId, cell.teacher);
       }
     }
   }
 
   for (const grade of params.grades) {
+    const gradeLevel = getLevelForGrade(grade);
+    const levelPeriods = pByLevel[gradeLevel];
     const gradeKey =
       Object.keys(nextSlots).find((k) => gradesMatch(k, grade)) ?? grade;
     if (!nextSlots[gradeKey]) nextSlots[gradeKey] = {};
@@ -592,7 +1179,6 @@ export function autoFillTimetableSlots(params: {
     const subjects = getSubjectsForTimetableGrade(grade, params.markDocs, params.teachers);
     if (subjects.length === 0) continue;
 
-    // Build weighted subject rotation queue so lessons distribute evenly across the week
     const weightedQueue: string[] = [];
     const maxWeight = Math.max(
       ...subjects.map((s) => WEEKLY_WEIGHT_BY_SUBJECT[s.toUpperCase()] ?? 3)
@@ -612,18 +1198,15 @@ export function autoFillTimetableSlots(params: {
         if (existing?.subj) usedToday.add(existing.subj.toUpperCase());
       }
 
-      for (const period of params.periods) {
-        if (period.kind === 'break' || period.isBreak) continue;
-        if (isClubCell(period, day, params.clubConfig)) continue;
+      for (const period of levelPeriods) {
+        if (isNonTeachingPeriod(period)) continue;
+        if (isClubCell(period, day, params.clubConfig, gradeLevel)) continue;
         if (nextSlots[gradeKey][day][period.id]) continue;
-
-        const busyKey = `${day}|${period.id}`;
-        const busySet = occupiedTeachers.get(busyKey) ?? new Set<string>();
 
         let chosenSubj: string | null = null;
         let chosenTeacher: UserProfile | null = null;
 
-        // First pass: prefer a subject not yet taught today that has a free eligible teacher
+        // First pass: prefer subject not yet taught today with a free eligible teacher (cross-level checked)
         for (let attempt = 0; attempt < weightedQueue.length; attempt += 1) {
           const candidateSubj = weightedQueue[(cursor + attempt) % weightedQueue.length];
           if (usedToday.has(candidateSubj.toUpperCase())) continue;
@@ -639,11 +1222,7 @@ export function autoFillTimetableSlots(params: {
             cursor = (cursor + attempt + 1) % weightedQueue.length;
             break;
           }
-          const freeTeacher = eligible.find(
-            (t) =>
-              !busySet.has(`id:${t.id}`) &&
-              !busySet.has(`name:${(t.name || t.username).trim().toLowerCase()}`)
-          );
+          const freeTeacher = eligible.find((t) => !isTeacherBusy(day, period, t));
           if (freeTeacher) {
             chosenSubj = candidateSubj;
             chosenTeacher = freeTeacher;
@@ -652,7 +1231,7 @@ export function autoFillTimetableSlots(params: {
           }
         }
 
-        // Second pass: allow repeated subject today if needed, still avoiding teacher clashes
+        // Second pass: allow repeated subject today if needed, still avoiding ANY cross-level clash
         if (!chosenSubj) {
           for (let attempt = 0; attempt < weightedQueue.length; attempt += 1) {
             const candidateSubj = weightedQueue[(cursor + attempt) % weightedQueue.length];
@@ -661,11 +1240,7 @@ export function autoFillTimetableSlots(params: {
               grade,
               candidateSubj
             );
-            const freeTeacher = eligible.find(
-              (t) =>
-                !busySet.has(`id:${t.id}`) &&
-                !busySet.has(`name:${(t.name || t.username).trim().toLowerCase()}`)
-            );
+            const freeTeacher = eligible.find((t) => !isTeacherBusy(day, period, t));
             if (freeTeacher || eligible.length === 0) {
               chosenSubj = candidateSubj;
               chosenTeacher = freeTeacher ?? null;
@@ -685,6 +1260,7 @@ export function autoFillTimetableSlots(params: {
           if (chosenTeacher) {
             markTeacherBusy(
               day,
+              period,
               period.id,
               chosenTeacher.id,
               chosenTeacher.name || chosenTeacher.username
