@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   ArrowUp,
   Award,
   BookOpen,
@@ -52,7 +53,7 @@ import {
   type WafulaOverviewResponse,
   type WafulaSavedItem,
 } from '../../lib/wafulaApi';
-import { WAFULA_MASCOT_SPECS, type WafulaMascotState } from '../../lib/wafulaMascot';
+import { resolveWafulaMascotSpec, type WafulaMascotState } from '../../lib/wafulaMascot';
 import { stripMarkdownForPlainText } from '../../lib/wafulaFormat';
 import { ConfirmSheet, EmptyState, GlassCard, WafulaAvatar } from '../ui';
 import { WafulaMessageBody } from './WafulaMessageBody';
@@ -132,6 +133,7 @@ export function WafulaWorkspace() {
   const [mascotState, setMascotState] = useState<WafulaMascotState>('greeting');
   const [overview, setOverview] = useState<WafulaOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
   // Chat state
@@ -244,11 +246,18 @@ export function WafulaWorkspace() {
     setLoadingOverview(true);
     try {
       const data = await wafulaApi.getOverview();
-      setOverview(data);
-      setConversations(data.recentConversations ?? []);
-      setAchievements(data.achievements ?? []);
+      if (data && typeof data === 'object' && data.providerStatus) {
+        setOverview(data);
+        setBackendUnavailable(false);
+        setConversations(Array.isArray(data.recentConversations) ? data.recentConversations : []);
+        setAchievements(Array.isArray(data.achievements) ? data.achievements : []);
+      } else {
+        setOverview(null);
+        setBackendUnavailable(true);
+      }
     } catch {
-      // Honest offline / unreachable handling
+      setOverview(null);
+      setBackendUnavailable(true);
     } finally {
       setLoadingOverview(false);
     }
@@ -261,15 +270,45 @@ export function WafulaWorkspace() {
   // Load tab data lazily
   useEffect(() => {
     if (tab === 'chat') {
-      wafulaApi.listConversations(historyQuery).then((r) => setConversations(r.conversations)).catch(() => {});
+      wafulaApi
+        .listConversations(historyQuery)
+        .then((r) => {
+          if (Array.isArray(r?.conversations)) setConversations(r.conversations);
+        })
+        .catch(() => {});
     } else if (tab === 'library') {
-      wafulaApi.listSaved().then((r) => setSavedItems(r.saved)).catch(() => {});
-      wafulaApi.listDocuments().then((r) => setDocuments(r.documents)).catch(() => {});
+      wafulaApi
+        .listSaved()
+        .then((r) => {
+          if (Array.isArray(r?.saved)) setSavedItems(r.saved);
+        })
+        .catch(() => {});
+      wafulaApi
+        .listDocuments()
+        .then((r) => {
+          if (Array.isArray(r?.documents)) setDocuments(r.documents);
+        })
+        .catch(() => {});
     } else if (tab === 'tools' && !isStaff) {
-      wafulaApi.getProgress().then((r) => setProgressStats(r.summary)).catch(() => {});
-      wafulaApi.getAchievements().then((r) => setAchievements(r.achievements)).catch(() => {});
+      wafulaApi
+        .getProgress()
+        .then((r) => {
+          if (r?.summary && typeof r.summary === 'object') setProgressStats(r.summary);
+        })
+        .catch(() => {});
+      wafulaApi
+        .getAchievements()
+        .then((r) => {
+          if (Array.isArray(r?.achievements)) setAchievements(r.achievements);
+        })
+        .catch(() => {});
     } else if (tab === 'career') {
-      wafulaApi.getCareerPathways().then((r) => setPathways(r.pathways)).catch(() => {});
+      wafulaApi
+        .getCareerPathways()
+        .then((r) => {
+          if (Array.isArray(r?.pathways)) setPathways(r.pathways);
+        })
+        .catch(() => {});
     }
   }, [tab, historyQuery, isStaff]);
 
@@ -378,7 +417,12 @@ export function WafulaWorkspace() {
                 )
               );
               setAttachment(null);
-              wafulaApi.listConversations(historyQuery).then((r) => setConversations(r.conversations)).catch(() => {});
+              wafulaApi
+                .listConversations(historyQuery)
+                .then((r) => {
+                  if (Array.isArray(r?.conversations)) setConversations(r.conversations);
+                })
+                .catch(() => {});
             },
             onError: (err) => {
               setErrorMsg(err.error);
@@ -465,7 +509,12 @@ export function WafulaWorkspace() {
         showToast('Run the Wafula SQL migration in Supabase to store documents.');
       } else if (res.ok) {
         showToast(`Uploaded ${file.name} (${res.chunkCount ?? 0} RAG chunks indexed).`);
-        wafulaApi.listDocuments().then((r) => setDocuments(r.documents)).catch(() => {});
+        wafulaApi
+          .listDocuments()
+          .then((r) => {
+            if (Array.isArray(r?.documents)) setDocuments(r.documents);
+          })
+          .catch(() => {});
       } else {
         showToast(res.error || 'Could not upload document.');
       }
@@ -496,14 +545,24 @@ export function WafulaWorkspace() {
     }
   };
 
-  const mascotSpec = WAFULA_MASCOT_SPECS[mascotState];
+  const mascotSpec = resolveWafulaMascotSpec(mascotState);
+  const firstName = String(profile?.name ?? '').trim().split(/\s+/)[0] || 'friend';
+  const backHomePath = isStaff ? '/teach' : '/learn';
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 px-3 py-3 sm:px-5 sm:py-4 pb-8 max-w-[1640px] mx-auto w-full">
       {/* Compact Hero Header */}
       <GlassCard padding="md" className="bg-gradient-to-br from-[#eef6ff] via-white to-[#fff8e7] border-[#cde3ff]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to={backHomePath}
+              aria-label="Back to workspace"
+              title="Back to workspace"
+              className="h-9 w-9 rounded-xl border border-[var(--mh-line)] bg-white/90 text-[var(--mh-navy)] inline-flex items-center justify-center hover:bg-sky-50 shrink-0 transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </Link>
             <WafulaAvatar size={60} state={mascotState} showStateBadge animated={sending} />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -562,7 +621,22 @@ export function WafulaWorkspace() {
             Offline mode — your draft is saved on this device and ready when you reconnect.
           </div>
         )}
-        {overview && !overview.providerStatus.configured && (
+        {backendUnavailable && !isOffline && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+            <span className="inline-flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              Wafula live AI service could not be reached on this address. Please try again in a moment.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshOverview()}
+              className="rounded-lg bg-amber-100 hover:bg-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-950 transition-colors"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {overview && overview.providerStatus && !overview.providerStatus.configured && (
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
             <ShieldAlert className="h-4 w-4 shrink-0" />
             No AI API key is configured on the server yet. Add GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
@@ -620,7 +694,7 @@ export function WafulaWorkspace() {
           <div className="lg:col-span-2 space-y-4">
             <GlassCard padding="md" className="space-y-3">
               <p className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)]">
-                Habari {profile?.name?.split(' ')[0] || 'friend'}! What shall we work on?
+                Habari {firstName}! What shall we work on?
               </p>
               <div className="flex gap-2">
                 <input
@@ -729,7 +803,7 @@ export function WafulaWorkspace() {
                 <p>
                   Research grounding:{' '}
                   <span className="text-[var(--mh-navy)] font-bold">
-                    {overview?.providerStatus.liveSearchConfigured ? 'Live web + School KB' : 'AI knowledge + School KB'}
+                    {overview?.providerStatus?.liveSearchConfigured ? 'Live web + School KB' : 'AI knowledge + School KB'}
                   </span>
                 </p>
               </div>
@@ -983,7 +1057,7 @@ export function WafulaWorkspace() {
                     <WafulaAvatar size={68} state={mascotState} showStateBadge animated={sending} />
                     <div className="space-y-1.5 max-w-md">
                       <h3 className="font-[var(--font-head)] text-xl sm:text-[24px] font-semibold tracking-[-0.02em] text-slate-950 dark:text-white">
-                        What shall we work on, {profile?.name?.split(' ')[0] || 'friend'}?
+                        What shall we work on, {firstName}?
                       </h3>
                       <p className="text-[13.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
                         {mode === 'teacher'
@@ -1020,11 +1094,14 @@ export function WafulaWorkspace() {
                             Support &amp; Safety Notice
                           </p>
                           <p>{msg.safeguarding.guidanceMessage}</p>
-                          <ul className="list-disc pl-5 space-y-0.5">
-                            {msg.safeguarding.suggestedSupportContacts.map((c, idx) => (
-                              <li key={idx}>{c}</li>
-                            ))}
-                          </ul>
+                          {Array.isArray(msg.safeguarding.suggestedSupportContacts) &&
+                            msg.safeguarding.suggestedSupportContacts.length > 0 && (
+                              <ul className="list-disc pl-5 space-y-0.5">
+                                {msg.safeguarding.suggestedSupportContacts.map((c, idx) => (
+                                  <li key={idx}>{c}</li>
+                                ))}
+                              </ul>
+                            )}
                         </div>
                       )}
 
@@ -1364,8 +1441,18 @@ export function WafulaWorkspace() {
                     setReflectionTopic('');
                     setMascotState('celebrating');
                     showToast('Great job! Study session logged.');
-                    wafulaApi.getProgress().then((r) => setProgressStats(r.summary)).catch(() => {});
-                    wafulaApi.getAchievements().then((r) => setAchievements(r.achievements)).catch(() => {});
+                    wafulaApi
+                      .getProgress()
+                      .then((r) => {
+                        if (r?.summary && typeof r.summary === 'object') setProgressStats(r.summary);
+                      })
+                      .catch(() => {});
+                    wafulaApi
+                      .getAchievements()
+                      .then((r) => {
+                        if (Array.isArray(r?.achievements)) setAchievements(r.achievements);
+                      })
+                      .catch(() => {});
                   }}
                   className="btn-primary !rounded-xl !text-xs"
                 >

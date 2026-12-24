@@ -1945,6 +1945,7 @@ export function buildSchemeTemplateFromSchoolScheme(params: {
   schoolLogoUrl?: string | null;
   schoolInitials?: string;
   teacherName: string;
+  teacherTsc?: string;
   learningArea: string;
   gradeLabel: string;
   term: string;
@@ -2044,6 +2045,7 @@ export function buildSchemeTemplateFromSchoolScheme(params: {
     schoolLogoUrl: params.schoolLogoUrl ?? null,
     schoolInitials: params.schoolInitials,
     teacherName: params.teacherName || '',
+    teacherTsc: params.teacherTsc || '',
     learningArea: params.learningArea,
     gradeLabel: params.gradeLabel,
     term: params.term,

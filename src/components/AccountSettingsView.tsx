@@ -262,14 +262,17 @@ export function AccountSettingsView() {
           tsc: isStaff ? tsc.trim() : undefined,
           photo: photo.trim(),
         });
-        await syncContactToAddressBook(entry).catch(() => {});
+        await syncContactToAddressBook(entry, { silent: true }).catch(() => {});
         if (isStaff) {
-          await syncStaffContactMaps({
-            id: profile.id,
-            username: cleanUsername,
-            tsc: tsc.trim(),
-            entry,
-          }).catch(() => {});
+          await syncStaffContactMaps(
+            {
+              id: profile.id,
+              username: cleanUsername,
+              tsc: tsc.trim(),
+              entry,
+            },
+            { silent: true }
+          ).catch(() => {});
         }
       }
       await refreshProfile();

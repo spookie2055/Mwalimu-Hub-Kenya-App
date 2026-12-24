@@ -45,7 +45,7 @@ import { formatSubjectRoleLabel } from '../../lib/teacherRoleLabel';
 import { gradesMatch } from '../../lib/teachHelpers';
 
 export function LearnOverviewScreen() {
-  const { profile, activeSchool } = useAuth();
+  const { user, profile, activeSchool } = useAuth();
   const { openOverflowMenu } = useAppShell();
   const { prefersReducedMotion } = useLowData();
   const readReceiptsVersion = useReadReceiptsVersion();
@@ -84,8 +84,9 @@ export function LearnOverviewScreen() {
       completionDoc,
       learnerDoc,
       settingsDoc,
+      userMeta: (user?.user_metadata as Record<string, unknown> | undefined) ?? null,
     });
-  }, [profile, completionDocs, learnerDocs, schoolDocs]);
+  }, [profile, user?.user_metadata, completionDocs, learnerDocs, schoolDocs]);
 
   const activeLiveClasses = useMemo(() => {
     return liveDocs
@@ -184,15 +185,17 @@ export function LearnOverviewScreen() {
   const submittedDueCount = dueSoonAssignments.filter((doc) =>
     submittedAssignmentIds.has(doc.path.replace(/^assignments\//, ''))
   ).length;
-  const goalPercent =
-    dueSoonAssignments.length > 0
-      ? Math.round((submittedDueCount / dueSoonAssignments.length) * 100)
-      : completionStatus.pct;
-  const goalValueText =
-    dueSoonAssignments.length > 0
-      ? `${submittedDueCount}/${dueSoonAssignments.length}`
-      : `${completionStatus.pct}%`;
-  const goalCaption = dueSoonAssignments.length > 0 ? 'Tasks done' : 'Profile';
+  const hasDueTasks = dueSoonAssignments.length > 0;
+  const showProfileGoalCard =
+    hasDueTasks ||
+    (!loadingCompletion && !loadingLearners && !loadingSchool && completionStatus.pct < 100);
+  const goalPercent = hasDueTasks
+    ? Math.round((submittedDueCount / dueSoonAssignments.length) * 100)
+    : completionStatus.pct;
+  const goalValueText = hasDueTasks
+    ? `${submittedDueCount}/${dueSoonAssignments.length}`
+    : `${completionStatus.pct}%`;
+  const goalCaption = hasDueTasks ? 'Tasks done' : 'Profile';
 
   return (
     <M3PullToRefresh onRefresh={refreshAll}>
@@ -222,7 +225,11 @@ export function LearnOverviewScreen() {
 
         <div className="mt-4 px-3 sm:px-4 lg:px-6 max-w-[1520px] mx-auto space-y-5">
           {/* Friendly illustrated Continue Learning + GoalRing companion row */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4">
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              showProfileGoalCard ? 'lg:grid-cols-[1fr_290px]' : ''
+            }`}
+          >
             <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
               <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
                 <img
@@ -252,17 +259,19 @@ export function LearnOverviewScreen() {
                         }`}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
-                      style={{ width: `${Math.max(8, goalPercent)}%` }}
-                    />
+                {showProfileGoalCard && (
+                  <div className="flex items-center gap-3">
+                    <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
+                        style={{ width: `${Math.max(8, goalPercent)}%` }}
+                      />
+                    </div>
+                    <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
+                      {goalPercent}%
+                    </span>
                   </div>
-                  <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
-                    {goalPercent}%
-                  </span>
-                </div>
+                )}
               </div>
               <Link
                 to={dueSoonAssignments.length > 0 ? '/learn/assignments' : '/learn/library'}
@@ -273,33 +282,35 @@ export function LearnOverviewScreen() {
               </Link>
             </div>
 
-            <GlassCard
-              padding="md"
-              className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
-            >
-              <GoalRing
-                percent={goalPercent}
-                size={96}
-                strokeWidth={9}
-                valueText={goalValueText}
-                caption={goalCaption}
-                icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
-                  Your Goal
-                </p>
-                <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
-                  {goalPercent >= 100
-                    ? 'Awesome job — all caught up!'
-                    : dueSoonAssignments.length > 0
-                    ? `${dueSoonAssignments.length - submittedDueCount} task${
-                        dueSoonAssignments.length - submittedDueCount === 1 ? '' : 's'
-                      } remaining`
-                    : `${completionStatus.pct}% profile complete`}
-                </p>
-              </div>
-            </GlassCard>
+            {showProfileGoalCard && (
+              <GlassCard
+                padding="md"
+                className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
+              >
+                <GoalRing
+                  percent={goalPercent}
+                  size={96}
+                  strokeWidth={9}
+                  valueText={goalValueText}
+                  caption={goalCaption}
+                  icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
+                    Your Goal
+                  </p>
+                  <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
+                    {goalPercent >= 100
+                      ? 'Awesome job — all caught up!'
+                      : hasDueTasks
+                      ? `${dueSoonAssignments.length - submittedDueCount} task${
+                          dueSoonAssignments.length - submittedDueCount === 1 ? '' : 's'
+                        } remaining`
+                      : `${completionStatus.pct}% profile complete`}
+                  </p>
+                </div>
+              </GlassCard>
+            )}
           </div>
           {!loadingCompletion &&
             !loadingLearners &&

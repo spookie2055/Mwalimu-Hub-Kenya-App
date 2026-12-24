@@ -1,18 +1,40 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, History, Sparkles, Wrench, X } from 'lucide-react';
+import { useAppUpdate } from '../context/AppUpdateContext';
 import { useAuth } from '../context/AuthContext';
+import { CURRENT_RELEASE, RELEASE_ARCHIVE } from '../lib/currentRelease';
 import { wafulaApi, type AppReleaseRecord } from '../lib/wafulaApi';
 
+const LOCAL_ACK_KEY = 'mh_whats_new_ack_release_id';
+
+function readLocalAckId(): string {
+  try {
+    return window.localStorage.getItem(LOCAL_ACK_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeLocalAckId(releaseId: string): void {
+  if (!releaseId) return;
+  try {
+    window.localStorage.setItem(LOCAL_ACK_KEY, releaseId);
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Backend-driven Release Notes popup & optional history drawer.
- * - First-time users see a single welcome release (never flooded with old updates).
- * - Returning users see only unacknowledged releases published after their last ack.
- * - Mandatory notices are separated visually from optional feature highlights.
- * - Dismissals persist via POST /api/releases/ack so updates never nag repeatedly.
+ * Release Notes popup & optional history drawer.
+ * - Uses live backend releases from /api/releases/pending when reachable.
+ * - Falls back to the shared CURRENT_RELEASE / RELEASE_ARCHIVE source of truth
+ *   (never outdated hardcoded copy) when running on static hosting.
+ * - Also opens on demand from AppUpdatesSheet ("See what's new").
  */
 export function WhatsNewModal() {
   const { user } = useAuth();
+  const { whatsNewOpen, dismissWhatsNew } = useAppUpdate();
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [pending, setPending] = useState<AppReleaseRecord[]>([]);
@@ -21,6 +43,8 @@ export function WhatsNewModal() {
   const [isFirstTimeUser, setIsFirstTimeUser] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [busyAck, setBusyAck] = useState(false);
+
+  const isVisible = open || whatsNewOpen;
 
   useEffect(() => {
     if (!user) return;
@@ -31,15 +55,34 @@ export function WhatsNewModal() {
         if (!active || !res.ok) return;
         const m = Array.isArray(res.mandatory) ? res.mandatory : [];
         const p = Array.isArray(res.pending) ? res.pending : [];
+        const localAck = readLocalAckId();
+        const currentPubMs = Date.parse(CURRENT_RELEASE.publishedAt || '');
+        const hasCurrentOrNewer = [...m, ...p].some((r) => {
+          if (r.id === CURRENT_RELEASE.id) return true;
+          const rPubMs = Date.parse(r.publishedAt || r.createdAt || '');
+          return Number.isFinite(rPubMs) && Number.isFinite(currentPubMs) && rPubMs > currentPubMs;
+        });
+        const mergedOptional = hasCurrentOrNewer
+          ? p
+          : [CURRENT_RELEASE, ...p.filter((r) => r.id !== 'rel_2026_12_wafula_ecosystem')];
+        const filteredOptional = mergedOptional.filter((r) => r.id !== localAck);
         setMandatory(m);
-        setPending(p);
+        setPending(filteredOptional);
         setIsFirstTimeUser(Boolean(res.isFirstTimeUser));
-        if (m.length > 0 || p.length > 0) {
+        if (m.length > 0 || filteredOptional.length > 0) {
           setOpen(true);
         }
       })
       .catch(() => {
-        // Silent failure: never block the app with an error popup
+        // Static hosting fallback: show CURRENT_RELEASE once per release id
+        if (!active) return;
+        const localAck = readLocalAckId();
+        if (localAck !== CURRENT_RELEASE.id) {
+          setMandatory([]);
+          setPending([CURRENT_RELEASE]);
+          setIsFirstTimeUser(!localAck);
+          setOpen(true);
+        }
       });
     return () => {
       active = false;
@@ -48,19 +91,24 @@ export function WhatsNewModal() {
 
   const dismissCurrent = useCallback(async () => {
     const ids = [...mandatory, ...pending].map((r) => r.id);
+    const newestId = mandatory[0]?.id ?? pending[0]?.id ?? CURRENT_RELEASE.id;
+    writeLocalAckId(newestId);
     if (ids.length > 0) {
       setBusyAck(true);
       try {
         await wafulaApi.ackReleases(ids, true);
       } catch {
-        // Keep closed for this session even if transient network error
+        // Keep closed for this session even if backend endpoint is unavailable
       } finally {
         setBusyAck(false);
       }
     }
     setOpen(false);
     setShowHistory(false);
-  }, [mandatory, pending]);
+    if (whatsNewOpen) {
+      dismissWhatsNew();
+    }
+  }, [mandatory, pending, whatsNewOpen, dismissWhatsNew]);
 
   const openHistory = useCallback(async () => {
     setShowHistory(true);
@@ -68,16 +116,20 @@ export function WhatsNewModal() {
     setLoadingHistory(true);
     try {
       const res = await wafulaApi.getReleaseHistory();
-      if (res.ok) setHistory(res.releases ?? []);
+      if (res.ok && Array.isArray(res.releases) && res.releases.length > 0) {
+        setHistory(res.releases);
+      } else {
+        setHistory([...RELEASE_ARCHIVE]);
+      }
     } catch {
-      // ignore
+      setHistory([...RELEASE_ARCHIVE]);
     } finally {
       setLoadingHistory(false);
     }
   }, [history.length]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!isVisible) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKey = (e: KeyboardEvent) => {
@@ -88,13 +140,17 @@ export function WhatsNewModal() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKey);
     };
-  }, [open, mandatory.length, dismissCurrent]);
+  }, [isVisible, mandatory.length, dismissCurrent]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!isVisible || typeof document === 'undefined') return null;
 
   const hasMandatory = mandatory.length > 0;
-  const displayed = showHistory ? history : [...mandatory, ...pending];
-  const headerRelease = mandatory[0] ?? pending[0];
+  const activeNotes =
+    mandatory.length > 0 || pending.length > 0
+      ? [...mandatory, ...pending]
+      : [CURRENT_RELEASE];
+  const displayed = showHistory ? history : activeNotes;
+  const headerRelease = activeNotes[0];
 
   return createPortal(
     <div

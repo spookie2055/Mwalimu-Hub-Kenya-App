@@ -2,6 +2,7 @@ import './teachPrint.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   History,
   Play,
   RefreshCw,
+  Search,
   ShieldAlert,
   Users,
 } from 'lucide-react';
@@ -34,6 +36,11 @@ import { useToast } from '../../context/ToastContext';
 import { useDocs } from '../../hooks/useDocs';
 import { saveDoc } from '../../lib/docs';
 import { triggerPdfDownload } from '../../lib/download';
+import {
+  ERROR_DICTIONARY,
+  searchErrorDictionary,
+  type ErrorCategory,
+} from '../../lib/errorDictionary';
 import { formatServerError, isSessionExpiredError } from '../../lib/errors';
 import { notifySessionExpired } from '../../lib/sessionEvents';
 import { fetchAllRows, supabase } from '../../lib/supabase';
@@ -313,6 +320,11 @@ export function TeachSystemAuditScreen() {
   const [onlineNowMs, setOnlineNowMs] = useState<number>(() => Date.now());
   const [lastSeenMissing, setLastSeenMissing] = useState<boolean>(false);
 
+  // Admin Error Code Dictionary state
+  const [dictQuery, setDictQuery] = useState<string>('');
+  const [dictCategory, setDictCategory] = useState<ErrorCategory | 'all'>('all');
+  const [expandedCode, setExpandedCode] = useState<string | null>('PT403');
+
   const runIntegrityRpc = useCallback(async () => {
     let res = await supabase.rpc('integrity_report');
     if (res.error && isRpcSignatureMismatch(res.error) && activeSchoolId) {
@@ -514,6 +526,11 @@ export function TeachSystemAuditScreen() {
   const activeOnlineList = onlineTab === 'teachers' ? teacherUsers : learnerUsers;
   const teachersOnlineCount = teacherUsers.filter((u) => u.online).length;
   const learnersOnlineCount = learnerUsers.filter((u) => u.online).length;
+
+  const filteredErrorCodes = useMemo(
+    () => searchErrorDictionary(dictQuery, dictCategory),
+    [dictQuery, dictCategory]
+  );
 
   if (!allowed) {
     return (
@@ -910,6 +927,130 @@ export function TeachSystemAuditScreen() {
             )}
           </GlassCard>
         </div>
+
+        {/* Admin Error Code Dictionary */}
+        <GlassCard as="section" padding="md" className="min-w-0 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-[var(--mh-primary)]" aria-hidden="true" />
+              <div>
+                <h3
+                  style={{ fontFamily: 'var(--font-head)' }}
+                  className="text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
+                >
+                  Error Code Dictionary ({filteredErrorCodes.length}/{ERROR_DICTIONARY.length})
+                </h3>
+                <p className="text-xs text-[var(--mh-muted)]">
+                  Look up system codes such as PT403, 42501, or PGRST301 to see cause and fix.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search
+                className="h-4 w-4 text-[var(--mh-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={dictQuery}
+                onChange={(e) => setDictQuery(e.target.value)}
+                placeholder="Search code (e.g. PT403, 42501, 23505) or keyword..."
+                aria-label="Search error code dictionary"
+                className="w-full !pl-9 !min-h-[42px] text-xs sm:text-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'permissions', label: 'Permissions' },
+                  { id: 'database', label: 'Database' },
+                  { id: 'auth', label: 'Auth' },
+                  { id: 'network', label: 'Network' },
+                  { id: 'http', label: 'HTTP' },
+                ] as Array<{ id: ErrorCategory | 'all'; label: string }>
+              ).map((cat) => (
+                <Chip
+                  key={cat.id}
+                  selected={dictCategory === cat.id}
+                  onClick={() => setDictCategory(cat.id)}
+                >
+                  {cat.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+
+          {filteredErrorCodes.length === 0 ? (
+            <p className="text-xs text-[var(--mh-muted)] py-4 text-center">
+              No error codes match &quot;{dictQuery}&quot;.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--mh-line)] border-t border-[var(--mh-line)]">
+              {filteredErrorCodes.map((entry) => {
+                const isOpen = expandedCode === entry.code;
+                const badgeClass =
+                  entry.severity === 'critical'
+                    ? 'bg-[var(--mh-be-bg)] text-[var(--mh-be)]'
+                    : entry.severity === 'warning'
+                    ? 'bg-[var(--mh-ae-bg)] text-[var(--mh-ae)]'
+                    : 'bg-[var(--mh-me-bg)] text-[var(--mh-primary)]';
+
+                return (
+                  <div key={entry.code} className="py-1">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCode(isOpen ? null : entry.code)}
+                      className="w-full min-h-[52px] flex items-center justify-between gap-3 text-left py-2 px-2 rounded-[12px] hover:bg-[var(--mh-bg)]/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-extrabold num shrink-0 ${badgeClass}`}
+                        >
+                          {entry.code}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                            {entry.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--mh-muted)] capitalize">
+                            {entry.category} · {entry.severity}
+                          </p>
+                        </div>
+                      </div>
+                      {isOpen ? (
+                        <ChevronUp className="h-4 w-4 text-[var(--mh-muted)] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 text-[var(--mh-muted)] shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    {isOpen && (
+                      <div className="mx-2 mb-3 rounded-[14px] bg-[var(--mh-bg)]/70 border border-[var(--mh-line)] p-3.5 space-y-2 text-xs">
+                        <p className="text-[var(--mh-text)] leading-relaxed">
+                          <span className="font-bold">Meaning: </span>
+                          {entry.meaning}
+                        </p>
+                        <p className="text-[var(--mh-text)] leading-relaxed">
+                          <span className="font-bold">Likely cause: </span>
+                          {entry.likelyCause}
+                        </p>
+                        <p className="text-[var(--mh-ee)] leading-relaxed font-semibold">
+                          <span>Recommended admin action: </span>
+                          {entry.adminAction}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
         </div>
       </M3PullToRefresh>
 

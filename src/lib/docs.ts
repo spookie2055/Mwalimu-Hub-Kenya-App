@@ -206,13 +206,18 @@ async function executeReadMergeWrite<T extends Record<string, unknown>>(
   return saved as DocRecord<T>;
 }
 
+export interface SaveDocOptions {
+  silent?: boolean;
+}
+
 /**
  * Saves a document to `docs` using read-merge-write so unknown fields are preserved.
  * Filters strictly by `profile.school_id` and derives `coll` from the first segment of `path`.
  */
 export async function saveDoc<T extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
-  body: Partial<T> | Record<string, unknown>
+  body: Partial<T> | Record<string, unknown>,
+  options?: SaveDocOptions
 ): Promise<DocRecord<T> | null> {
   const normalizedPath = path.trim().replace(/^\/+/, '');
   const coll = getCollFromPath(normalizedPath);
@@ -250,7 +255,9 @@ export async function saveDoc<T extends Record<string, unknown> = Record<string,
       if (pendingRetries.size === 0) {
         notifySaveStatus(navigator.onLine ? 'saved' : 'offline');
       }
-      emitErrorToast(err);
+      if (!options?.silent) {
+        emitErrorToast(err);
+      }
       throw err;
     }
 

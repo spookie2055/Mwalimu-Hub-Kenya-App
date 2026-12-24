@@ -175,7 +175,7 @@ function computeExamStats(
 
 export function TeachOverviewScreen() {
   const navigate = useNavigate();
-  const { profile, activeSchool, activeSchoolId } = useAuth();
+  const { user, profile, activeSchool, activeSchoolId } = useAuth();
   const { openOverflowMenu } = useAppShell();
   const readReceiptsVersion = useReadReceiptsVersion();
   const {
@@ -233,8 +233,9 @@ export function TeachOverviewScreen() {
       completionDoc,
       settingsDoc,
       staffContactsDocs,
+      userMeta: (user?.user_metadata as Record<string, unknown> | undefined) ?? null,
     });
-  }, [profile, completionDocs, settingsDoc, staffContactsDocs]);
+  }, [profile, user?.user_metadata, completionDocs, settingsDoc, staffContactsDocs]);
 
   const staffRolesMap = useMemo(
     () => getStaffRolesMap(staffContactsDocs),
@@ -852,16 +853,18 @@ export function TeachOverviewScreen() {
 
   const completedStepsCount = getStartedSteps.filter((s) => s.done).length;
   const loadingKpis = loadingLearners || loadingExams || loadingMarks;
-  const goalPercent =
-    headTeacher && getStartedSteps.length > 0
-      ? Math.round((completedStepsCount / getStartedSteps.length) * 100)
-      : completionStatus.pct;
-  const goalValueText =
-    headTeacher && getStartedSteps.length > 0
-      ? `${completedStepsCount}/${getStartedSteps.length}`
-      : `${completionStatus.pct}%`;
-  const goalTitle = headTeacher ? 'School Setup' : 'Profile Goal';
-  const goalCaption = headTeacher ? 'Steps done' : 'Complete';
+  const showSchoolSetupGoal = headTeacher && getStartedSteps.length > 0;
+  const showProfileGoalCard =
+    showSchoolSetupGoal ||
+    (!loadingCompletion && !loadingSchool && !loadingStaffContacts && completionStatus.pct < 100);
+  const goalPercent = showSchoolSetupGoal
+    ? Math.round((completedStepsCount / getStartedSteps.length) * 100)
+    : completionStatus.pct;
+  const goalValueText = showSchoolSetupGoal
+    ? `${completedStepsCount}/${getStartedSteps.length}`
+    : `${completionStatus.pct}%`;
+  const goalTitle = showSchoolSetupGoal ? 'School Setup' : 'Profile Goal';
+  const goalCaption = showSchoolSetupGoal ? 'Steps done' : 'Complete';
 
   const pastelTileStyles = [
     { card: 'bg-[#f2eeff] border-[#e4dbff]', icon: 'bg-[#ddd2ff] text-[#6d28d9]' },
@@ -896,8 +899,12 @@ export function TeachOverviewScreen() {
         />
 
         <div className="mt-4 px-3 sm:px-4 lg:px-6 max-w-[1520px] mx-auto space-y-5">
-          {/* Friendly Continue Teaching + GoalRing companion showcase */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4">
+          {/* Friendly Continue Teaching + GoalRing companion showcase (hides Profile Goal card at 100%) */}
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              showProfileGoalCard ? 'lg:grid-cols-[1fr_290px]' : ''
+            }`}
+          >
             <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
               <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
                 <img
@@ -924,17 +931,19 @@ export function TeachOverviewScreen() {
                     {openExamsCount === 1 ? 'exam' : 'exams'}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
-                      style={{ width: `${Math.max(8, goalPercent)}%` }}
-                    />
+                {showProfileGoalCard && (
+                  <div className="flex items-center gap-3">
+                    <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
+                        style={{ width: `${Math.max(8, goalPercent)}%` }}
+                      />
+                    </div>
+                    <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
+                      {goalPercent}%
+                    </span>
                   </div>
-                  <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
-                    {goalPercent}%
-                  </span>
-                </div>
+                )}
               </div>
               <Link
                 to={marksTarget}
@@ -945,33 +954,35 @@ export function TeachOverviewScreen() {
               </Link>
             </div>
 
-            <GlassCard
-              padding="md"
-              className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
-            >
-              <GoalRing
-                percent={goalPercent}
-                size={96}
-                strokeWidth={9}
-                valueText={goalValueText}
-                caption={goalCaption}
-                icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
-                  {goalTitle}
-                </p>
-                <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
-                  {goalPercent >= 100
-                    ? 'Everything is nicely set up!'
-                    : headTeacher
-                    ? `${getStartedSteps.length - completedStepsCount} checklist step${
-                        getStartedSteps.length - completedStepsCount === 1 ? '' : 's'
-                      } left`
-                    : `${completionStatus.pct}% of your profile ready`}
-                </p>
-              </div>
-            </GlassCard>
+            {showProfileGoalCard && (
+              <GlassCard
+                padding="md"
+                className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
+              >
+                <GoalRing
+                  percent={goalPercent}
+                  size={96}
+                  strokeWidth={9}
+                  valueText={goalValueText}
+                  caption={goalCaption}
+                  icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
+                    {goalTitle}
+                  </p>
+                  <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
+                    {goalPercent >= 100
+                      ? 'Everything is nicely set up!'
+                      : showSchoolSetupGoal
+                      ? `${getStartedSteps.length - completedStepsCount} checklist step${
+                          getStartedSteps.length - completedStepsCount === 1 ? '' : 's'
+                        } left`
+                      : `${completionStatus.pct}% of your profile ready`}
+                  </p>
+                </div>
+              </GlassCard>
+            )}
           </div>
           {/* Profile completion reminder banner (rendered only after completion docs settle to prevent load flash) */}
           {!loadingCompletion &&

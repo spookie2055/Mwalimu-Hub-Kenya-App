@@ -1,0 +1,75 @@
+{
+  "releases": [
+    {
+      "id": "rel_2026_12_24_profile_audit_wafula",
+      "version": "2.4.0",
+      "title": "Profile Sync Fix, TSC Auto-Fill & Admin Error Dictionary",
+      "shortDescription": "Stops PT403 permission errors when saving profiles, tracks exact per-field profile completion, auto-fills TSC numbers in schemes and lesson plans, and adds a searchable Error Code Dictionary for admins.",
+      "detailedDescription": "This update fixes profile saving across all roles, recalculates completion from each required field and hides the banner once you hit 100%, carries saved TSC numbers into Schemes of Work and Lesson Plans (including PDF and Word exports), and adds an Error Code Dictionary in System Audit.",
+      "newFeatures": [
+        "Searchable Error Code Dictionary in System Audit explaining codes like PT403, 42501, and PGRST301 with causes and recommended admin actions.",
+        "Role-based Email OTP password resets for Head Teachers, DOS, Directors, Managers, and Platform Admins.",
+        "Searchable Address Book tab inside Communications combining staff and learner contacts."
+      ],
+      "improvements": [
+        "Exact per-field profile completion percentage (5 required fields at 20% each for staff, 6 for learners) that disappears cleanly at 100%.",
+        "Saved TSC numbers automatically populate Schemes of Work and Lesson Plans, plus PDF and Word exports.",
+        "Stronger learner privacy: learners see teacher role labels (for example, Mathematics Teacher) outside staff profiles.",
+        "Refreshed SEO metadata, dynamic sitemap, and full-screen Library layout."
+      ],
+      "bugFixes": [
+        "Eliminated PT403 permission errors when teachers save their own phone, email, TSC number, or profile details.",
+        "Fixed the unexpected error on /teach/wafula when API routes are unavailable on static hosting.",
+        "Fixed profile photo upload and resizing, and prevented the Ask Wafula button from overlapping Add buttons.",
+        "Connected the What’s New popup directly to the latest release notes so stale old announcements stop appearing."
+      ],
+      "targetAudience": "all",
+      "targetRoles": [
+        "all"
+      ],
+      "isActive": true,
+      "isPublished": true,
+      "isMandatory": false,
+      "mandatoryReason": "",
+      "publishedAt": "2026-12-24T15:55:00.000Z",
+      "expiresAt": null,
+      "createdAt": "2026-12-24T15:55:00.000Z",
+      "updatedAt": "2026-12-24T15:55:00.000Z"
+    },
+    {
+      "id": "rel_2026_12_wafula_ecosystem",
+      "version": "2.0.0",
+      "title": "Smarter Wafula AI, Teacher Planning & Public Library",
+      "shortDescription": "Multi-provider Wafula AI routing, animated Wafula companion with persistent minimize, dedicated Schemes & Lesson Plans generators, and the separate Public Learning Library.",
+      "detailedDescription": "This release introduces intelligent task routing across OpenAI, Google Gemini, and Groq, upgrades the adaptive tutoring flow, replaces static photo swapping with a continuous animated Wafula bird character, adds structured CBC Schemes of Work and Lesson Plan generators with PDF/Word export, and launches the standalone Mwalimu Hub Public Learning Library.",
+      "newFeatures": [
+        "Three-provider Wafula AI routing across OpenAI, Google Gemini, and Groq with automatic fallback on availability errors.",
+        "Dedicated CBC Schemes of Work and 12-section Lesson Plan generators with inline editing, saving, and PDF/Word export.",
+        "Standalone Mwalimu Hub Public Learning Library accessible without login at /library.",
+        "Continuous animated Wafula bird character with a persistent minimize option."
+      ],
+      "improvements": [
+        "Adaptive 11-step conversational tutoring that guides learners instead of revealing answers immediately.",
+        "Real-time release notes targeting so users only see active, relevant updates once.",
+        "Aggregated AI usage and cost monitoring for administrators without exposing learner chats."
+      ],
+      "bugFixes": [
+        "Removed outdated hardcoded announcements from the update popup.",
+        "Stopped repeated popup prompts after dismissing a release."
+      ],
+      "targetAudience": "all",
+      "targetRoles": [
+        "all"
+      ],
+      "isActive": true,
+      "isPublished": true,
+      "isMandatory": false,
+      "mandatoryReason": "",
+      "publishedAt": "2026-12-21T12:00:00.000Z",
+      "expiresAt": null,
+      "createdAt": "2026-12-21T12:00:00.000Z",
+      "updatedAt": "2026-12-24T16:00:00.365Z"
+    }
+  ],
+  "acknowledgements": []
+}

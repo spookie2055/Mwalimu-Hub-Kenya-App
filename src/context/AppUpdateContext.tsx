@@ -30,6 +30,7 @@ import {
   type VersionJsonManifest,
 } from '../lib/appVersion';
 import { saveLiveServerOrigin } from '../lib/authHelpers';
+import { CURRENT_RELEASE } from '../lib/currentRelease';
 import { SUPABASE_ANON_KEY, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
@@ -80,26 +81,18 @@ export interface WhatsNewFeatureItem {
 }
 
 const DEFAULT_WHATS_NEW_FEATURES: WhatsNewFeatureItem[] = [
-  {
-    title: 'Automatic GitHub-synced updates',
-    summary:
-      'Mwalimu Hub now checks and applies new updates automatically with a compact in-app updating loader.',
-  },
-  {
-    title: 'Custom school colors & main app icon',
-    summary:
-      'Schools and teachers can personalize theme accent palettes and choose the main app icon logo across devices.',
-  },
-  {
-    title: 'Smooth parallax motion & neon polish',
-    summary:
-      'Refreshed cards, heroes, and buttons respond with parallax scroll, staggered pop-ups, and glowing hover highlights.',
-  },
-  {
-    title: 'Rock-solid teacher sign-in & M-Pesa wallet',
-    summary:
-      'Teacher sign-in retries automatically across fallback routes, and school wallet payments connect live.',
-  },
+  ...CURRENT_RELEASE.newFeatures.map((summary) => ({
+    title: 'New feature',
+    summary,
+  })),
+  ...CURRENT_RELEASE.improvements.slice(0, 2).map((summary) => ({
+    title: 'Improvement',
+    summary,
+  })),
+  ...CURRENT_RELEASE.bugFixes.slice(0, 2).map((summary) => ({
+    title: 'Fix',
+    summary,
+  })),
 ];
 
 export interface ApkDownloadPromptState {
@@ -1143,13 +1136,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       .map((s) => s.replace(/^[-*]\s*/, '').trim())
       .filter((s) => s.length >= 12);
     if (parts.length >= 2) {
-      return parts.slice(0, 5).map((line, i) => ({
-        title: DEFAULT_WHATS_NEW_FEATURES[i]?.title || 'New improvement',
+      return parts.slice(0, 6).map((line) => ({
+        title: `What's new in v${whatsNewVersion}`,
         summary: line.endsWith('.') ? line : `${line}.`,
       }));
     }
     return DEFAULT_WHATS_NEW_FEATURES;
-  }, [latestRelease?.notes, governance.approvedNotes, versionManifest?.notes]);
+  }, [latestRelease?.notes, governance.approvedNotes, versionManifest?.notes, whatsNewVersion]);
 
   const openWhatsNew = useCallback(() => {
     setWhatsNewOpen(true);

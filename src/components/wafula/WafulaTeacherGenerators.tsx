@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useDocs } from '../../hooks/useDocs';
+import { getStaffContactField } from '../../lib/addressBook';
 import { fetchAllRows, supabase } from '../../lib/supabase';
 import { resolveSubjectTeacherForDoc } from '../../lib/subjectTeacher';
 import {
@@ -83,8 +85,9 @@ const SCHEME_COLS: Array<{ key: keyof SchemeRow; label: string; width: string; n
 ];
 
 export function WafulaTeacherGenerators() {
-  const { profile, activeSchool } = useAuth();
+  const { user, profile, activeSchool } = useAuth();
   const { showToast: toast } = useToast();
+  const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const [subTab, setSubTab] = useState<'scheme' | 'lesson' | 'saved'>('scheme');
 
   // Teacher & school auto-population from subject assignment (never stamp admin as subject teacher)
@@ -111,7 +114,7 @@ export function WafulaTeacherGenerators() {
     fetchAllRows<UserProfile>((from, to) =>
       supabase
         .from('profiles')
-        .select('id, school_id, name, username, role, assign, trole, cgrade, must_change, photo, learner_id')
+        .select('id, school_id, name, username, role, assign, trole, cgrade, must_change, photo, learner_id, tsc')
         .eq('school_id', schoolId)
         .range(from, to)
     )
@@ -152,6 +155,7 @@ export function WafulaTeacherGenerators() {
   // Lesson Plan state
   const [lpTitle, setLpTitle] = useState('');
   const [lpTeacher, setLpTeacher] = useState(defaultTeacher);
+  const [lpTeacherTsc, setLpTeacherTsc] = useState('');
   const [lpSchool, setLpSchool] = useState(defaultSchool);
   const [lpGrade, setLpGrade] = useState('Grade 7');
   const [lpArea, setLpArea] = useState('Integrated Science');
@@ -196,6 +200,50 @@ export function WafulaTeacherGenerators() {
     [lpGrade, lpArea, schoolTeachers, profile]
   );
 
+  const resolveTeacherTsc = useCallback(
+    (teacherId?: string | null) => {
+      const metaTsc =
+        typeof (user?.user_metadata as Record<string, unknown> | undefined)?.tsc === 'string'
+          ? String((user?.user_metadata as Record<string, unknown>).tsc).trim()
+          : '';
+      if (teacherId) {
+        const matched = schoolTeachers.find((t) => String(t.id) === String(teacherId));
+        if (matched?.tsc?.trim()) return matched.tsc.trim();
+        const staffTsc = getStaffContactField(
+          staffContactsDocs,
+          'tscs',
+          matched?.id ?? teacherId,
+          matched?.username
+        );
+        if (staffTsc) return staffTsc;
+        if (profile?.id === teacherId) {
+          return String(profile?.tsc || metaTsc || '').trim();
+        }
+      }
+      if (!isAdminLike) {
+        const ownStaffTsc = getStaffContactField(
+          staffContactsDocs,
+          'tscs',
+          profile?.id,
+          profile?.username
+        );
+        return String(profile?.tsc || metaTsc || ownStaffTsc || '').trim();
+      }
+      return '';
+    },
+    [user?.user_metadata, schoolTeachers, staffContactsDocs, profile?.id, profile?.tsc, profile?.username, isAdminLike]
+  );
+
+  const schemeTeacherTsc = useMemo(
+    () => resolveTeacherTsc(resolvedSchemeTeacher.id),
+    [resolveTeacherTsc, resolvedSchemeTeacher.id]
+  );
+
+  const lpResolvedTsc = useMemo(
+    () => resolveTeacherTsc(resolvedLpTeacher.id),
+    [resolveTeacherTsc, resolvedLpTeacher.id]
+  );
+
   useEffect(() => {
     if (resolvedLpTeacher.name) {
       setLpTeacher(resolvedLpTeacher.name);
@@ -205,6 +253,14 @@ export function WafulaTeacherGenerators() {
       setLpTeacher((prev) => prev || defaultTeacher);
     }
   }, [resolvedLpTeacher.name, isAdminLike, defaultTeacher]);
+
+  useEffect(() => {
+    if (lpResolvedTsc) {
+      setLpTeacherTsc(lpResolvedTsc);
+    } else if (isAdminLike && !resolvedLpTeacher.id) {
+      setLpTeacherTsc('');
+    }
+  }, [lpResolvedTsc, isAdminLike, resolvedLpTeacher.id]);
 
   useEffect(() => {
     if (defaultSchool && !lpSchool) setLpSchool(defaultSchool);
@@ -255,6 +311,7 @@ export function WafulaTeacherGenerators() {
         setSchemeDraft({
           ...res.scheme,
           teacherName: subjectTeacherName || res.scheme.teacherName || '',
+          teacherTsc: schemeTeacherTsc || '',
           schoolName: res.scheme.schoolName || defaultSchool,
         });
         setSchemeSavedId(null);
@@ -377,6 +434,7 @@ export function WafulaTeacherGenerators() {
           identification: {
             ...res.lessonPlan.identification,
             teacherName: effectiveLpTeacher || res.lessonPlan.identification.teacherName || '',
+            teacherTsc: lpTeacherTsc.trim() || lpResolvedTsc || '',
           },
         });
         setLpSavedId(null);
@@ -700,6 +758,10 @@ export function WafulaTeacherGenerators() {
               <label className="text-[11px] font-bold text-[var(--mh-muted)] space-y-1">
                 <span>Teacher</span>
                 <input value={lpTeacher} onChange={(e) => setLpTeacher(e.target.value)} className="w-full !min-h-[42px] !text-xs" />
+              </label>
+              <label className="text-[11px] font-bold text-[var(--mh-muted)] space-y-1">
+                <span>TSC Number</span>
+                <input value={lpTeacherTsc} onChange={(e) => setLpTeacherTsc(e.target.value)} placeholder="Auto-filled from profile" className="w-full !min-h-[42px] !text-xs num" />
               </label>
               <label className="text-[11px] font-bold text-[var(--mh-muted)] space-y-1">
                 <span>School</span>

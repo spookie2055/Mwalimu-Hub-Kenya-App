@@ -170,6 +170,7 @@ export interface SchemeOfWorkPayload {
   lessonDurationMinutes: number;
   schoolName: string;
   teacherName: string;
+  teacherTsc?: string;
   disclaimer: string;
   rows: SchemeRow[];
 }
@@ -177,6 +178,7 @@ export interface SchemeOfWorkPayload {
 export interface LessonPlanPayload {
   identification: {
     teacherName: string;
+    teacherTsc?: string;
     schoolName: string;
     gradeLevel: string;
     learningArea: string;
@@ -877,9 +879,18 @@ export async function streamWafulaChat(
     signal,
   });
 
-  if (!res.ok || !res.body) {
-    const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-    callbacks.onError?.({ error: errJson.error || `Could not reach Wafula (${res.status}).` });
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.ok || !res.body || contentType.includes('text/html')) {
+    const errJson = contentType.includes('application/json')
+      ? ((await res.json().catch(() => ({}))) as { error?: string })
+      : {};
+    callbacks.onError?.({
+      error:
+        errJson.error ||
+        (contentType.includes('text/html')
+          ? 'Wafula backend API is not reachable on this deployment.'
+          : `Could not reach Wafula (${res.status}).`),
+    });
     return;
   }
 

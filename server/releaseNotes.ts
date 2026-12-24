@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express, Request, Response } from 'express';
+import { RELEASE_ARCHIVE } from '../src/lib/currentRelease.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', '.data');
@@ -45,53 +46,69 @@ interface ReleaseNotesStore {
 }
 
 function defaultSeedReleases(): AppReleaseRecord[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: 'rel_2026_12_wafula_ecosystem',
-      version: '2.0.0',
-      title: 'Smarter Wafula AI, Teacher Planning & Public Library',
-      shortDescription:
-        'Multi-provider Wafula AI routing, animated Wafula companion with persistent minimize, dedicated Schemes & Lesson Plans generators, and the separate Public Learning Library.',
-      detailedDescription:
-        'This release introduces intelligent task routing across OpenAI, Google Gemini, and Groq, upgrades the adaptive tutoring flow, replaces static photo swapping with a continuous animated Wafula bird character, adds structured CBC Schemes of Work and Lesson Plan generators with PDF/Word export, and launches the standalone Mwalimu Hub Public Learning Library.',
-      newFeatures: [
-        'Three-provider Wafula AI routing across OpenAI, Google Gemini, and Groq with automatic fallback on availability errors.',
-        'Dedicated CBC Schemes of Work and 12-section Lesson Plan generators with inline editing, saving, and PDF/Word export.',
-        'Standalone Mwalimu Hub Public Learning Library accessible without login at /library.',
-        'Continuous animated Wafula bird character with a persistent minimize option.',
-      ],
-      improvements: [
-        'Adaptive 11-step conversational tutoring that guides learners instead of revealing answers immediately.',
-        'Real-time release notes targeting so users only see active, relevant updates once.',
-        'Aggregated AI usage and cost monitoring for administrators without exposing learner chats.',
-      ],
-      bugFixes: [
-        'Removed outdated hardcoded announcements from the update popup.',
-        'Stopped repeated popup prompts after dismissing a release.',
-      ],
-      targetAudience: 'all',
-      targetRoles: ['all'],
-      isActive: true,
-      isPublished: true,
-      isMandatory: false,
-      mandatoryReason: '',
-      publishedAt: now,
-      expiresAt: null,
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+  return RELEASE_ARCHIVE.map((r) => ({
+    ...r,
+    newFeatures: [...r.newFeatures],
+    improvements: [...r.improvements],
+    bugFixes: [...r.bugFixes],
+    targetRoles: [...r.targetRoles],
+  }));
+}
+
+function mergeMissingBuiltInReleases(existing: AppReleaseRecord[]): {
+  releases: AppReleaseRecord[];
+  changed: boolean;
+} {
+  let changed = false;
+  const byId = new Map<string, AppReleaseRecord>();
+  for (const rel of existing) {
+    byId.set(rel.id, rel);
+  }
+  const builtIns = defaultSeedReleases();
+  for (const seed of builtIns) {
+    if (!byId.has(seed.id)) {
+      byId.set(seed.id, seed);
+      changed = true;
+    } else if (seed.id === 'rel_2026_12_wafula_ecosystem') {
+      const current = byId.get(seed.id)!;
+      // Ensure the old seed keeps its historical timestamp instead of floating above newer releases
+      if (
+        current.version === '2.0.0' &&
+        Date.parse(current.publishedAt || '') > Date.parse(seed.publishedAt || '')
+      ) {
+        byId.set(seed.id, {
+          ...current,
+          publishedAt: seed.publishedAt,
+          createdAt: seed.createdAt,
+        });
+        changed = true;
+      }
+    }
+  }
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => Date.parse(b.publishedAt || b.createdAt) - Date.parse(a.publishedAt || a.createdAt)
+  );
+  return { releases: merged, changed };
 }
 
 function loadStore(): ReleaseNotesStore {
   try {
     if (fs.existsSync(STORE_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) as Partial<ReleaseNotesStore>;
-      return {
-        releases: Array.isArray(parsed.releases) ? parsed.releases : defaultSeedReleases(),
+      const rawReleases = Array.isArray(parsed.releases) ? parsed.releases : defaultSeedReleases();
+      const { releases, changed } = mergeMissingBuiltInReleases(rawReleases);
+      const store: ReleaseNotesStore = {
+        releases,
         acknowledgements: Array.isArray(parsed.acknowledgements) ? parsed.acknowledgements : [],
       };
+      if (changed) {
+        try {
+          saveStore(store);
+        } catch {
+          // Ignore write failures on read-only environments
+        }
+      }
+      return store;
     }
   } catch {
     // Fall back to clean seed store
@@ -100,7 +117,11 @@ function loadStore(): ReleaseNotesStore {
     releases: defaultSeedReleases(),
     acknowledgements: [],
   };
-  saveStore(initial);
+  try {
+    saveStore(initial);
+  } catch {
+    // Ignore write failures on read-only environments
+  }
   return initial;
 }
 

@@ -122,12 +122,21 @@ export function getStaffContactPhone(
   return typeof val === 'string' ? val.trim() : '';
 }
 
+export function getProfileMeta(userMeta?: Record<string, unknown> | null): Record<string, unknown> {
+  if (!userMeta || typeof userMeta !== 'object') return {};
+  const mh = userMeta.mh_profile;
+  return mh && typeof mh === 'object' && !Array.isArray(mh)
+    ? (mh as Record<string, unknown>)
+    : {};
+}
+
 export function computeProfileCompletion(params: {
   profile: UserProfile | null | undefined;
   completionDoc?: DocRecord<Record<string, unknown>> | null;
   learnerDoc?: DocRecord<Record<string, unknown>> | null;
   settingsDoc?: DocRecord<Record<string, unknown>> | null;
   staffContactsDocs?: ReadonlyArray<DocRecord<Record<string, unknown>>>;
+  userMeta?: Record<string, unknown> | null;
 }): ProfileCompletionStatus {
   const {
     profile,
@@ -135,6 +144,7 @@ export function computeProfileCompletion(params: {
     learnerDoc,
     settingsDoc,
     staffContactsDocs = [],
+    userMeta = null,
   } = params;
 
   if (!profile) {
@@ -149,6 +159,8 @@ export function computeProfileCompletion(params: {
 
   const isStudent = profile.role === 'student';
   const b = (completionDoc?.body ?? {}) as Partial<ProfileCompletionDraft>;
+  const meta = userMeta && typeof userMeta === 'object' ? userMeta : {};
+  const mh = getProfileMeta(userMeta);
   const rawProfile = profile as unknown as Record<string, unknown>;
   const lb = (learnerDoc?.body ?? {}) as Record<string, unknown>;
   const sb = (settingsDoc?.body?.school ?? {}) as Record<string, unknown>;
@@ -156,6 +168,8 @@ export function computeProfileCompletion(params: {
   const rawRecoveryEmail =
     typeof rawProfile.recovery_email === 'string'
       ? rawProfile.recovery_email
+      : typeof meta.recovery_email === 'string'
+      ? meta.recovery_email
       : typeof rawProfile.email === 'string' &&
         !rawProfile.email.endsWith('@mwalimuhub.app')
       ? rawProfile.email
@@ -166,43 +180,48 @@ export function computeProfileCompletion(params: {
     getStaffContactField(staffContactsDocs, 'phones', profile.id, profile.username);
   const staffEmail = getStaffContactField(staffContactsDocs, 'emails', profile.id, profile.username);
   const staffCounty = getStaffContactField(staffContactsDocs, 'counties', profile.id, profile.username);
-  const phone = String(b.phone || staffPhone || lb.phone || '').trim();
-  const email = cleanEmailValue(b.email || staffEmail || rawRecoveryEmail || lb.email);
-  const county = String(b.county || staffCounty || lb.county || sb.county || '').trim();
+
+  const phone = String(mh.phone || b.phone || meta.phone || staffPhone || lb.phone || '').trim();
+  const email = cleanEmailValue(mh.email || b.email || staffEmail || rawRecoveryEmail || lb.email);
+  const county = String(mh.county || b.county || staffCounty || lb.county || sb.county || '').trim();
 
   if (isStudent) {
-    const roleDetail = String(b.roleDetail || profile.cgrade || lb.grade || '').trim();
-    const guardianName = String(b.guardianName || lb.guardian || '').trim();
+    const roleDetail = String(mh.roleDetail || b.roleDetail || profile.cgrade || lb.grade || '').trim();
+    const guardianName = String(mh.guardianName || b.guardianName || lb.guardian || '').trim();
     const kemisCode = String(
-      b.kemisCode || settingsDoc?.body?.kemisCode || sb.kemisCode || ''
+      mh.kemisCode || b.kemisCode || settingsDoc?.body?.kemisCode || sb.kemisCode || ''
     ).trim();
-    const upi = String(b.upiOrTsc || lb.upi || '').trim();
+    const upi = String(mh.upiOrTsc || b.upiOrTsc || lb.upi || '').trim();
 
-    const contactDone = Boolean(phone && (email || county));
-    const learnerDone = Boolean(roleDetail && guardianName);
-    const kemisDone = Boolean(kemisCode && upi);
-
+    // 6 individual required learner fields
     const checks = [
-      { id: 'contact', label: 'Contact details', done: contactDone },
-      { id: 'learner', label: 'Learner details', done: learnerDone },
-      { id: 'kemis', label: 'KEMIS details', done: kemisDone },
+      { id: 'phone', label: 'Phone number', done: Boolean(phone) },
+      { id: 'county', label: 'County / Home town', done: Boolean(county) },
+      { id: 'roleDetail', label: 'Grade / Class', done: Boolean(roleDetail) },
+      { id: 'guardianName', label: 'Parent / Guardian', done: Boolean(guardianName) },
+      { id: 'kemisCode', label: 'School KEMIS code', done: Boolean(kemisCode) },
+      { id: 'upi', label: 'Learner UPI / Birth cert', done: Boolean(upi) },
     ];
     const doneCount = checks.filter((c) => c.done).length;
-    const pct = b.completed === true ? 100 : Math.round((doneCount / checks.length) * 100);
+    const pct = Math.round((doneCount / checks.length) * 100);
     return {
       isStudent: true,
       pct,
-      completed: pct >= 100,
+      completed: doneCount === checks.length,
       remainingSections: checks.filter((c) => !c.done).map((c) => c.label),
       checks,
     };
   }
 
-  // Teachers & non-teaching staff: NO KEMIS details — Contact details + Personal profile + Profile photo
-  const fullName = String(b.fullName || profile.name || '').trim();
-  const photo = String(b.photo || profile.photo || '').trim();
+  // Teachers & non-teaching staff: 5 individual required parts (20% each).
+  // TSC number is optional (for non-TSC staff) and auto-syncs to Schemes & Lesson Plans when provided.
+  const fullName = String(mh.fullName || b.fullName || meta.name || profile.name || '').trim();
+  const hasPhoto = Boolean(
+    String(b.photo || profile.photo || mh.photoUrl || '').trim() || mh.hasPhoto === true
+  );
   const roleDetail = String(
-    b.roleDetail ||
+    mh.roleDetail ||
+      b.roleDetail ||
       profile.cgrade ||
       (profile.role === 'admin'
         ? profile.school_id
@@ -211,22 +230,20 @@ export function computeProfileCompletion(params: {
         : 'Teaching & Staff')
   ).trim();
 
-  const contactDone = Boolean(phone && email);
-  const personalDone = Boolean(fullName && roleDetail);
-  const photoDone = Boolean(photo);
-
   const checks = [
-    { id: 'contact', label: 'Contact details', done: contactDone },
-    { id: 'personal', label: 'Personal profile', done: personalDone },
-    { id: 'photo', label: 'Profile photo', done: photoDone },
+    { id: 'fullName', label: 'Full name', done: Boolean(fullName) },
+    { id: 'phone', label: 'Phone number', done: Boolean(phone) },
+    { id: 'email', label: 'Email address', done: Boolean(email) },
+    { id: 'roleDetail', label: 'Role / Teaching focus', done: Boolean(roleDetail) },
+    { id: 'photo', label: 'Profile photo', done: hasPhoto },
   ];
   const doneCount = checks.filter((c) => c.done).length;
-  const pct = b.completed === true ? 100 : Math.round((doneCount / checks.length) * 100);
+  const pct = Math.round((doneCount / checks.length) * 100);
 
   return {
     isStudent: false,
     pct,
-    completed: pct >= 100,
+    completed: doneCount === checks.length,
     remainingSections: checks.filter((c) => !c.done).map((c) => c.label),
     checks,
   };

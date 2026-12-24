@@ -202,6 +202,7 @@ export function TeachCommunicationsScreen({
   const { docs: learnerDocs } = useDocs('learners');
   const { docs: staffContactDocs, refetch: refetchStaffContacts } = useDocs('staff_contacts');
   const { docs: addressBookDocs, refetch: refetchAddressBook } = useDocs('address_book');
+  const { docs: profileCompletionDocs } = useDocs('profile_completion');
 
   const headTeacher = isHeadTeacher(profile) || isPlatformAdmin;
   const assignEntries = useMemo(() => getAssignEntries(profile), [profile]);
@@ -357,8 +358,15 @@ export function TeachCommunicationsScreen({
     if (rawPhones && typeof rawPhones === 'object') {
       Object.assign(out, rawPhones as Record<string, unknown>);
     }
+    for (const pc of profileCompletionDocs) {
+      const uid = pc.path.replace(/^profile_completion\/user_/, '').trim();
+      const ph = typeof pc.body?.phone === 'string' ? pc.body.phone.trim() : '';
+      if (uid && ph && !out[uid]) {
+        out[uid] = ph;
+      }
+    }
     return out;
-  }, [staffContactDocs, addressBookDocs]);
+  }, [staffContactDocs, addressBookDocs, profileCompletionDocs]);
 
   // Active learners & parent phones
   const activeLearners = useMemo(() => {
@@ -477,6 +485,25 @@ export function TeachCommunicationsScreen({
       }
     }
 
+    for (const pc of profileCompletionDocs) {
+      const uid = pc.path.replace(/^profile_completion\/user_/, '').trim();
+      if (!uid) continue;
+      const b = (pc.body ?? {}) as Record<string, unknown>;
+      const isLearnerPc = Boolean(b.kemisCode || b.upiOrTsc);
+      upsert(uid, {
+        name: String(b.fullName ?? ''),
+        kind: isLearnerPc ? 'learner' : 'staff',
+        roleLabel: String(b.roleDetail ?? ''),
+        phone: String(b.phone ?? b.guardianPhone ?? ''),
+        email: String(b.email ?? ''),
+        tsc: String(b.tsc ?? ''),
+        upi: String(b.upiOrTsc ?? ''),
+        county: String(b.county ?? ''),
+        photo: String(b.photo ?? ''),
+        guardianName: String(b.guardianName ?? ''),
+      });
+    }
+
     const q = addressQuery.trim().toLowerCase();
     return Array.from(map.values())
       .filter((item) => {
@@ -488,7 +515,7 @@ export function TeachCommunicationsScreen({
           .includes(q);
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [addressBookDocs, staffContactDocs, teachers, learnerDocs, addressQuery, addressFilter]);
+  }, [addressBookDocs, staffContactDocs, profileCompletionDocs, teachers, learnerDocs, addressQuery, addressFilter]);
 
   const gradeOptions = useMemo(() => {
     const map = new Map<string, string>();

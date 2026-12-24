@@ -23,6 +23,7 @@ import {
 } from '../lib/addressBook';
 import { resizeImageUnderLimit } from '../lib/imageResize';
 import {
+  getProfileMeta,
   getStaffContactPhone,
   isProfileCompletionDeferred,
   setCachedProfilePct,
@@ -71,7 +72,7 @@ export function ProfileCompletionGate({
   onUnlocked: () => void;
   manuallyOpened?: boolean;
 }) {
-  const { profile, activeSchool, activeSchoolId, refreshProfile } = useAuth();
+  const { user, profile, activeSchool, activeSchoolId, refreshProfile } = useAuth();
   const { showError, showSuccess } = useToast();
   const { docs: completionDocs, loading: loadingCompletion } = useDocs('profile_completion');
   const { docs: learnerDocs, loading: loadingLearners } = useDocs('learners');
@@ -145,6 +146,8 @@ export function ProfileCompletionGate({
     }
 
     const b = (storedDoc?.body ?? {}) as Record<string, unknown>;
+    const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+    const mh = getProfileMeta(user?.user_metadata as Record<string, unknown> | undefined);
     const rawProfile = profile as unknown as Record<string, unknown>;
     const lb = (matchingLearnerDoc?.body ?? {}) as Record<string, unknown>;
     const sb = (settingsDoc?.body?.school ?? {}) as Record<string, unknown>;
@@ -158,32 +161,36 @@ export function ProfileCompletionGate({
     const rawRecoveryEmail =
       typeof rawProfile.recovery_email === 'string'
         ? rawProfile.recovery_email
+        : typeof meta.recovery_email === 'string'
+        ? meta.recovery_email
         : typeof rawProfile.email === 'string' && !rawProfile.email.endsWith('@mwalimuhub.app')
         ? rawProfile.email
         : '';
 
-    const nextFullName = firstText(b.fullName, profile.name);
-    const nextPhone = firstText(b.phone, staffPhone, lb.phone);
-    const nextEmail = firstText(b.email, staffEmail, rawRecoveryEmail, lb.email);
-    const nextCounty = firstText(b.county, staffCounty, lb.county, sb.county, activeSchool?.county);
+    const nextFullName = firstText(mh.fullName, b.fullName, meta.name, profile.name);
+    const nextPhone = firstText(mh.phone, b.phone, meta.phone, staffPhone, lb.phone);
+    const nextEmail = firstText(mh.email, b.email, staffEmail, rawRecoveryEmail, lb.email);
+    const nextCounty = firstText(mh.county, b.county, staffCounty, lb.county, sb.county, activeSchool?.county);
     const nextRoleDetail = firstText(
+      mh.roleDetail,
       b.roleDetail,
       profile.cgrade,
       lb.grade,
       profile.role === 'admin' ? (profile.school_id ? 'Head Teacher' : 'Platform Admin') : 'Teaching & Staff'
     );
-    const nextGuardianName = firstText(b.guardianName, lb.guardian);
-    const nextGuardianPhone = firstText(b.guardianPhone, lb.phone);
-    const nextTsc = firstText(b.tsc, staffTsc, profile.tsc);
-    const nextPhoto = firstText(b.photo, profile.photo, lb.photo);
-    const nextBio = toText(b.bio);
+    const nextGuardianName = firstText(mh.guardianName, b.guardianName, lb.guardian);
+    const nextGuardianPhone = firstText(mh.guardianPhone, b.guardianPhone, lb.phone);
+    const nextTsc = firstText(mh.tsc, b.tsc, meta.tsc, staffTsc, profile.tsc);
+    const nextPhoto = firstText(b.photo, profile.photo, lb.photo, mh.photoUrl);
+    const nextBio = toText(firstText(mh.bio, b.bio));
     const nextKemisCode = firstText(
+      mh.kemisCode,
       b.kemisCode,
       settingsDoc?.body?.kemisCode,
       sb.kemisCode,
       activeSchool?.id?.slice(0, 8)
     );
-    const nextUpiOrTsc = firstText(b.upiOrTsc, lb.upi);
+    const nextUpiOrTsc = firstText(mh.upiOrTsc, b.upiOrTsc, lb.upi);
 
     setFullName(nextFullName);
     setPhone(nextPhone);
@@ -201,10 +208,11 @@ export function ProfileCompletionGate({
 
     // Auto-unlock only when not manually opened from "Finish up" / Settings
     if (!manuallyOpened && docsReady) {
+      const hasAnyPhoto = Boolean(nextPhoto.trim() || mh.hasPhoto === true);
       const computedDone = isStudent
         ? Boolean(
             nextPhone.trim() &&
-              (nextEmail.trim() || nextCounty.trim()) &&
+              nextCounty.trim() &&
               nextRoleDetail.trim() &&
               nextGuardianName.trim() &&
               nextKemisCode.trim() &&
@@ -215,20 +223,25 @@ export function ProfileCompletionGate({
               cleanEmailValue(nextEmail) &&
               nextFullName.trim() &&
               nextRoleDetail.trim() &&
-              nextPhoto.trim()
+              hasAnyPhoto
           );
 
-      if (b.completed === true || computedDone) {
+      if (computedDone) {
         setProfileCompletionCache(profile.id, true);
         setProfileCompletionDeferred(profile.id, false);
         setCachedProfilePct(profile.id, 100);
         onUnlocked();
-      } else if (b.deferred === true || isProfileCompletionDeferred(profile.id)) {
+      } else if (
+        b.deferred === true ||
+        mh.deferred === true ||
+        isProfileCompletionDeferred(profile.id)
+      ) {
         setProfileCompletionDeferred(profile.id, true);
         onUnlocked();
       }
     }
   }, [
+    user?.user_metadata,
     profile,
     isStudent,
     storedDoc,
@@ -248,27 +261,35 @@ export function ProfileCompletionGate({
     setFormError(null);
   };
 
-  // Completion checks: KEMIS is ONLY for learners; Staff have Contact details + Personal profile + Photo
+  // Exact per-field required-part completion (no coarse buckets)
+  // Staff: 5 required parts (20% each); TSC is optional & auto-syncs to schemes/lesson plans
+  // Learners: 6 required parts (~17% each)
   const validEmail = cleanEmailValue(email);
   const contactDone = isStudent
-    ? Boolean(phone.trim() && (validEmail || county.trim()))
+    ? Boolean(phone.trim() && county.trim())
     : Boolean(phone.trim() && validEmail);
 
   const learnerDone = Boolean(roleDetail.trim() && guardianName.trim());
   const kemisDone = Boolean(kemisCode.trim() && upiOrTsc.trim());
 
   const personalCoreDone = Boolean(fullName.trim() && roleDetail.trim());
-  const photoDone = Boolean(photo.trim());
+  const mhMeta = getProfileMeta(user?.user_metadata as Record<string, unknown> | undefined);
+  const photoDone = Boolean(photo.trim() || (!dirtyRef.current && mhMeta.hasPhoto === true));
 
   const checks = isStudent
     ? [
-        { id: 'contact', label: 'Contact details', done: contactDone, tab: 'contact' as const },
-        { id: 'learner', label: 'Learner details', done: learnerDone, tab: 'learner' as const },
-        { id: 'kemis', label: 'KEMIS details', done: kemisDone, tab: 'kemis' as const },
+        { id: 'phone', label: 'Phone number', done: Boolean(phone.trim()), tab: 'contact' as const },
+        { id: 'county', label: 'County / Home town', done: Boolean(county.trim()), tab: 'contact' as const },
+        { id: 'roleDetail', label: 'Grade / Class', done: Boolean(roleDetail.trim()), tab: 'learner' as const },
+        { id: 'guardianName', label: 'Parent / Guardian', done: Boolean(guardianName.trim()), tab: 'learner' as const },
+        { id: 'kemisCode', label: 'School KEMIS code', done: Boolean(kemisCode.trim()), tab: 'kemis' as const },
+        { id: 'upi', label: 'Learner UPI / Birth cert', done: Boolean(upiOrTsc.trim()), tab: 'kemis' as const },
       ]
     : [
-        { id: 'contact', label: 'Contact details', done: contactDone, tab: 'contact' as const },
-        { id: 'personal', label: 'Personal profile', done: personalCoreDone, tab: 'personal' as const },
+        { id: 'fullName', label: 'Full name', done: Boolean(fullName.trim()), tab: 'personal' as const },
+        { id: 'phone', label: 'Phone number', done: Boolean(phone.trim()), tab: 'contact' as const },
+        { id: 'email', label: 'Email address', done: Boolean(validEmail), tab: 'contact' as const },
+        { id: 'roleDetail', label: 'Role / Teaching focus', done: Boolean(roleDetail.trim()), tab: 'personal' as const },
         { id: 'photo', label: 'Profile photo', done: photoDone, tab: 'personal' as const },
       ];
 
@@ -331,12 +352,23 @@ export function ProfileCompletionGate({
       setPhoto(resized);
 
       // Immediately save the photo to the person's profile + address book so it is never lost
-      const nextCompleted = isStudent
-        ? contactDone && learnerDone && kemisDone
-        : contactDone && personalCoreDone && Boolean(resized.trim());
       const nextDoneCount = isStudent
-        ? [contactDone, learnerDone, kemisDone].filter(Boolean).length
-        : [contactDone, personalCoreDone, Boolean(resized.trim())].filter(Boolean).length;
+        ? [
+            Boolean(phone.trim()),
+            Boolean(county.trim()),
+            Boolean(roleDetail.trim()),
+            Boolean(guardianName.trim()),
+            Boolean(kemisCode.trim()),
+            Boolean(upiOrTsc.trim()),
+          ].filter(Boolean).length
+        : [
+            Boolean(fullName.trim()),
+            Boolean(phone.trim()),
+            Boolean(validEmail),
+            Boolean(roleDetail.trim()),
+            Boolean(resized.trim()),
+          ].filter(Boolean).length;
+      const nextCompleted = nextDoneCount === checks.length;
       const nextPct = Math.round((nextDoneCount / checks.length) * 100);
 
       const res = await persistProfile({
@@ -772,7 +804,7 @@ export function ProfileCompletionGate({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="pc-tsc" className="mh-label block">
-                    TSC number (optional)
+                    TSC number (optional — schemes &amp; lesson plans)
                   </label>
                   <input
                     id="pc-tsc"
@@ -782,7 +814,7 @@ export function ProfileCompletionGate({
                       markDirty();
                       setTsc(e.target.value);
                     }}
-                    placeholder="Optional — leave blank if non-TSC"
+                    placeholder="Auto-fills schemes & lesson plans"
                     className="w-full num"
                   />
                 </div>

@@ -1,3 +1,5 @@
+import { lookupErrorCode } from './errorDictionary';
+
 export function isForbiddenError(err: unknown): boolean {
   if (err && typeof err === 'object') {
     const code = String((err as { code?: unknown }).code ?? '').trim().toUpperCase();
@@ -93,6 +95,7 @@ export function formatServerError(err: unknown): string {
   const code = extractErrorCode(err);
   const codeSuffix = code ? ` (code: ${code})` : '';
   const lower = raw.toLowerCase();
+  const dictEntry = lookupErrorCode(code);
 
   if (isSessionExpiredError(err)) {
     return `Your session has expired. Please sign in again.${codeSuffix}`;
@@ -120,7 +123,7 @@ export function formatServerError(err: unknown): string {
       return `Access restricted: you are not assigned to this subject.${codeSuffix}`;
     }
     if (code && code.toUpperCase() === 'PT403') {
-      return `Permission denied (PT403). Confirm your role allows editing this record in this class.${codeSuffix}`;
+      return `Access denied by school policy (PT403). Admins can look up PT403 in System Audit -> Error Code Dictionary.${codeSuffix}`;
     }
     return `You do not have permission: ${detail}.${codeSuffix}`;
   }
@@ -143,6 +146,6 @@ export function formatServerError(err: unknown): string {
     return 'The sign-in service is momentarily busy. Please wait a second and try again.';
   }
 
-  const base = raw || 'Something went wrong. Please try again.';
+  const base = raw || dictEntry?.meaning || 'Something went wrong. Please try again.';
   return code && !base.includes(code) ? `${base}${codeSuffix}` : base;
 }

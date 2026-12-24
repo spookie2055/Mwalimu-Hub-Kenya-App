@@ -92,25 +92,35 @@ export function getStaffContactField(
   return '';
 }
 
-export async function syncContactToAddressBook(entry: AddressBookEntry): Promise<void> {
+export async function syncContactToAddressBook(
+  entry: AddressBookEntry,
+  options?: { silent?: boolean }
+): Promise<void> {
   if (!entry.id) return;
-  await saveDoc('address_book/main', {
-    entries: {
-      [entry.id]: entry,
+  await saveDoc(
+    'address_book/main',
+    {
+      entries: {
+        [entry.id]: entry,
+      },
+      updatedAt: Date.now(),
     },
-    updatedAt: Date.now(),
-  });
+    options
+  );
 }
 
-export async function syncStaffContactMaps(params: {
-  id: string;
-  username?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  tsc?: string | null;
-  county?: string | null;
-  entry?: AddressBookEntry;
-}): Promise<void> {
+export async function syncStaffContactMaps(
+  params: {
+    id: string;
+    username?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    tsc?: string | null;
+    county?: string | null;
+    entry?: AddressBookEntry;
+  },
+  options?: { silent?: boolean }
+): Promise<void> {
   const id = params.id.trim();
   if (!id) return;
 
@@ -132,7 +142,7 @@ export async function syncStaffContactMaps(params: {
     patch.addressBook = { [id]: params.entry };
   }
 
-  await saveDoc('staff_contacts/main', patch);
+  await saveDoc('staff_contacts/main', patch, options);
 }
 
 export interface SaveCompleteProfilePayload {
@@ -162,6 +172,7 @@ export interface SaveCompleteProfileResult {
   ok: boolean;
   updated: {
     profile: boolean;
+    metadata: boolean;
     completion: boolean;
     staffContacts: boolean;
     addressBook: boolean;
@@ -194,12 +205,56 @@ export async function saveCompleteProfile(
   const isStudent = payload.role === 'student';
   const updated = {
     profile: false,
+    metadata: false,
     completion: false,
     staffContacts: false,
     addressBook: false,
     learner: false,
   };
   const warnings: string[] = [];
+  const cleanEmail = cleanEmailValue(payload.email);
+  const safePhotoUrl = /^https:\/\/[^\s]+$/i.test(payload.photo.trim()) && payload.photo.trim().length <= 512
+    ? payload.photo.trim()
+    : '';
+  const hasPhoto = Boolean(payload.photo.trim());
+
+  // Always persist the user's own small text fields to Supabase Auth user_metadata.
+  // This succeeds for ALL roles (teachers, learners, admins) with zero RLS/PT403 error
+  // on both Express and static deployments. Never store large base64 photos here.
+  try {
+    const { error: metaErr } = await supabase.auth.updateUser({
+      data: {
+        ...(payload.fullName.trim() ? { name: payload.fullName.trim() } : {}),
+        ...(payload.phone.trim() ? { phone: payload.phone.trim() } : {}),
+        ...(cleanEmail ? { recovery_email: cleanEmail } : {}),
+        ...(!isStudent ? { tsc: payload.tsc.trim() || null } : {}),
+        mh_profile: {
+          fullName: payload.fullName.trim(),
+          phone: payload.phone.trim(),
+          email: cleanEmail,
+          county: payload.county.trim(),
+          roleDetail: payload.roleDetail.trim(),
+          guardianName: payload.guardianName.trim(),
+          guardianPhone: payload.guardianPhone.trim(),
+          tsc: isStudent ? '' : payload.tsc.trim(),
+          bio: payload.bio.trim().slice(0, 300),
+          kemisCode: isStudent ? (payload.kemisCode ?? '').trim() : '',
+          upiOrTsc: isStudent ? (payload.upiOrTsc ?? '').trim() : '',
+          hasPhoto,
+          ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
+          completed: payload.completed,
+          deferred: payload.deferred,
+          pct: payload.pct,
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    if (!metaErr) {
+      updated.metadata = true;
+    }
+  } catch {
+    // Non-fatal; continue to server + profile persistence
+  }
 
   // Primary path: authoritative server endpoint that updates profiles, auth metadata,
   // profile_completion, staff_contacts/main, address_book/main, and learner record.
@@ -227,7 +282,14 @@ export async function saveCompleteProfile(
               updated.addressBook &&
               (isStudent ? !payload.learnerId || updated.learner : updated.staffContacts)));
         if (json.ok && allExpectedUpdated) {
-          return json;
+          return {
+            ...json,
+            updated: {
+              ...updated,
+              ...json.updated,
+              metadata: updated.metadata,
+            },
+          };
         }
       } else if (res.status === 400) {
         const errJson = (await res.json().catch(() => ({}))) as { error?: string };
@@ -240,8 +302,6 @@ export async function saveCompleteProfile(
       // Fall through to client-side Supabase fallback for any unfinished targets
     }
   }
-
-  const cleanEmail = cleanEmailValue(payload.email);
 
   const entry = buildAddressBookEntry({
     id: payload.userId,
@@ -306,83 +366,99 @@ export async function saveCompleteProfile(
     }
   }
 
-  // School-scoped documents: only run fallback for targets that were NOT already updated server-side
+  // School-scoped documents: use silent mode so non-admin roles never receive PT403 error toasts
+  // when school-wide docs (staff_contacts/main, address_book/main) are restricted by RLS.
+  const isAdminRole = String(payload.role ?? '').trim().toLowerCase() === 'admin';
+  const silentOpts = { silent: true };
+
   if (payload.schoolId) {
     if (!updated.completion) {
       try {
-        await saveDoc(`profile_completion/user_${payload.userId}`, {
-          fullName: payload.fullName.trim(),
-          phone: payload.phone.trim(),
-          email: cleanEmail,
-          county: payload.county.trim(),
-          roleDetail: payload.roleDetail.trim(),
-          guardianName: payload.guardianName.trim(),
-          guardianPhone: payload.guardianPhone.trim(),
-          tsc: payload.tsc.trim(),
-          photo: payload.photo.trim(),
-          bio: payload.bio.trim(),
-          kemisCode: isStudent ? (payload.kemisCode ?? '').trim() : '',
-          upiOrTsc: isStudent ? (payload.upiOrTsc ?? '').trim() : '',
-          completed: payload.completed,
-          deferred: payload.deferred,
-          pct: payload.pct,
-          completedAt: payload.completed ? Date.now() : null,
-          updatedAt: Date.now(),
-        });
+        await saveDoc(
+          `profile_completion/user_${payload.userId}`,
+          {
+            fullName: payload.fullName.trim(),
+            phone: payload.phone.trim(),
+            email: cleanEmail,
+            county: payload.county.trim(),
+            roleDetail: payload.roleDetail.trim(),
+            guardianName: payload.guardianName.trim(),
+            guardianPhone: payload.guardianPhone.trim(),
+            tsc: payload.tsc.trim(),
+            photo: payload.photo.trim(),
+            bio: payload.bio.trim(),
+            kemisCode: isStudent ? (payload.kemisCode ?? '').trim() : '',
+            upiOrTsc: isStudent ? (payload.upiOrTsc ?? '').trim() : '',
+            completed: payload.completed,
+            deferred: payload.deferred,
+            pct: payload.pct,
+            completedAt: payload.completed ? Date.now() : null,
+            updatedAt: Date.now(),
+          },
+          silentOpts
+        );
         updated.completion = true;
       } catch {
-        warnings.push('Could not save profile completion progress.');
+        // Metadata/profile already hold the user's own details; only warn if nothing saved
       }
     }
 
     if (!isStudent && !updated.staffContacts) {
       try {
-        await syncStaffContactMaps({
-          id: payload.userId,
-          username: payload.username,
-          phone: payload.phone,
-          email: cleanEmail,
-          tsc: payload.tsc,
-          county: payload.county,
-          entry,
-        });
+        await syncStaffContactMaps(
+          {
+            id: payload.userId,
+            username: payload.username,
+            phone: payload.phone,
+            email: cleanEmail,
+            tsc: payload.tsc,
+            county: payload.county,
+            entry,
+          },
+          silentOpts
+        );
         updated.staffContacts = true;
       } catch {
-        warnings.push('Could not update staff contacts.');
+        if (isAdminRole) warnings.push('Could not update staff contacts.');
       }
     }
 
     if (!updated.addressBook) {
       try {
-        await syncContactToAddressBook(entry);
+        await syncContactToAddressBook(entry, silentOpts);
         updated.addressBook = true;
       } catch {
-        warnings.push('Could not add contact to school address book.');
+        if (isAdminRole) warnings.push('Could not add contact to school address book.');
       }
     }
 
     if (isStudent && payload.learnerId && !updated.learner) {
       try {
-        await saveDoc(`learners/${payload.learnerId}`, {
-          ...(payload.guardianPhone.trim() || payload.phone.trim()
-            ? { phone: payload.guardianPhone.trim() || payload.phone.trim() }
-            : {}),
-          ...(payload.guardianName.trim() ? { guardian: payload.guardianName.trim() } : {}),
-          ...(cleanEmail ? { email: cleanEmail } : {}),
-          ...(payload.county.trim() ? { county: payload.county.trim() } : {}),
-          ...(payload.upiOrTsc?.trim() ? { upi: payload.upiOrTsc.trim() } : {}),
-          ...(payload.photo.trim() ? { photo: payload.photo.trim() } : {}),
-          updatedAt: Date.now(),
-        });
+        await saveDoc(
+          `learners/${payload.learnerId}`,
+          {
+            ...(payload.guardianPhone.trim() || payload.phone.trim()
+              ? { phone: payload.guardianPhone.trim() || payload.phone.trim() }
+              : {}),
+            ...(payload.guardianName.trim() ? { guardian: payload.guardianName.trim() } : {}),
+            ...(cleanEmail ? { email: cleanEmail } : {}),
+            ...(payload.county.trim() ? { county: payload.county.trim() } : {}),
+            ...(payload.upiOrTsc?.trim() ? { upi: payload.upiOrTsc.trim() } : {}),
+            ...(payload.photo.trim() ? { photo: payload.photo.trim() } : {}),
+            updatedAt: Date.now(),
+          },
+          silentOpts
+        );
         updated.learner = true;
       } catch {
-        warnings.push('Learner record sync requires teacher approval.');
+        // Non-fatal for learners; metadata + profile already updated
       }
     }
   }
 
   return {
     ok:
+      updated.metadata ||
       updated.profile ||
       updated.completion ||
       updated.staffContacts ||

@@ -27,6 +27,7 @@ export interface SchemeTemplateDocument {
   schoolLogoUrl?: string | null;
   schoolInitials?: string;
   teacherName: string;
+  teacherTsc?: string;
   learningArea: string;
   gradeLabel: string;
   term: string;
@@ -568,7 +569,10 @@ export function buildSchemeTemplatePdfBytes(
     boxWidth: CONTENT_W - 48,
   });
 
-  cover.drawText(`Teacher: ${doc.teacherName || '-'}`, MARGIN_X + 24, outerBottom + outerH * 0.285, {
+  const coverTeacherLabel = doc.teacherTsc
+    ? `Teacher: ${doc.teacherName || '-'} (TSC: ${doc.teacherTsc})`
+    : `Teacher: ${doc.teacherName || '-'}`;
+  cover.drawText(coverTeacherLabel, MARGIN_X + 24, outerBottom + outerH * 0.285, {
     font: 'F1',
     size: 12.8,
     gray: 0.08,
@@ -813,7 +817,10 @@ export function buildSchemeTemplatePdfBytes(
   const sigX = MARGIN_X + 248;
   const dateX = MARGIN_X + 585;
 
-  currentPage.drawText(`Prepared by: ${doc.teacherName || ''}`, MARGIN_X, row1Y, {
+  const preparedByLabel = doc.teacherTsc
+    ? `Prepared by: ${doc.teacherName || ''} (TSC: ${doc.teacherTsc})`
+    : `Prepared by: ${doc.teacherName || ''}`;
+  currentPage.drawText(preparedByLabel, MARGIN_X, row1Y, {
     font: 'F1',
     size: 9.2,
     gray: 0,
