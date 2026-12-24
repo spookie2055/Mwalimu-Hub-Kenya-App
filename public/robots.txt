@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Allow: /library
+Allow: /wafula
+Allow: /results
+Allow: /results-portal
+Allow: /login
+Allow: /support
+
+# Private authenticated workspaces & backend APIs
+Disallow: /teach/
+Disallow: /learn/
+Disallow: /api/
+
+Sitemap: https://mwalimuhubkenya.co.ke/sitemap.xml

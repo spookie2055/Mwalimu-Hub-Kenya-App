@@ -7338,6 +7338,61 @@ async function startServer() {
     });
   });
 
+  // Dynamic SEO endpoints (sitemap.xml & robots.txt matching live host / APP_URL)
+  const resolveSeoOrigin = (req: Request): string => {
+    const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
+    if (envUrl) return envUrl;
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    return `${proto}://${host}`;
+  };
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const base = resolveSeoOrigin(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = [
+      { loc: '/', changefreq: 'weekly', priority: '1.0' },
+      { loc: '/library', changefreq: 'daily', priority: '0.9' },
+      { loc: '/wafula', changefreq: 'weekly', priority: '0.9' },
+      { loc: '/results', changefreq: 'daily', priority: '0.9' },
+      { loc: '/results-portal', changefreq: 'daily', priority: '0.8' },
+      { loc: '/login', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/support', changefreq: 'monthly', priority: '0.7' },
+    ];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map(
+        (u) =>
+          `  <url>\n    <loc>${base}${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      )
+      .join('\n')}\n</urlset>\n`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(xml);
+  });
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const base = resolveSeoOrigin(req);
+    const txt = [
+      'User-agent: *',
+      'Allow: /',
+      'Allow: /library',
+      'Allow: /wafula',
+      'Allow: /results',
+      'Allow: /results-portal',
+      'Allow: /login',
+      'Allow: /support',
+      'Disallow: /teach/',
+      'Disallow: /learn/',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${base}/sitemap.xml`,
+      '',
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(txt);
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const disableHmr = process.env.DISABLE_HMR === 'true';

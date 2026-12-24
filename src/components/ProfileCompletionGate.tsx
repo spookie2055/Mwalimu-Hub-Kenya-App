@@ -114,6 +114,7 @@ export function ProfileCompletionGate({
   const [kemisCode, setKemisCode] = useState('');
   const [upiOrTsc, setUpiOrTsc] = useState('');
   const [resizingPhoto, setResizingPhoto] = useState(false);
+  const [draggingPhoto, setDraggingPhoto] = useState(false);
   const [photoMessage, setPhotoMessage] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -308,10 +309,7 @@ export function ProfileCompletionGate({
 
   const triggerPhotoPicker = () => {
     setPhotoMessage(null);
-    if (photoInputRef.current) {
-      photoInputRef.current.value = '';
-      photoInputRef.current.click();
-    }
+    photoInputRef.current?.click();
   };
 
   const handlePhotoUpload = async (file: File | null) => {
@@ -364,6 +362,9 @@ export function ProfileCompletionGate({
       showError(msg);
     } finally {
       setResizingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
     }
   };
 
@@ -572,21 +573,36 @@ export function ProfileCompletionGate({
             </div>
           </div>
 
-          {/* Always-visible Profile Photo Card (reliable button-triggered file picker + auto-save) */}
-          <div className="rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/55 p-3.5 flex flex-wrap items-center gap-3.5">
+          {/* Always-visible Profile Photo Card (native label-linked sr-only input + drag-and-drop + auto-save) */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDraggingPhoto(true);
+            }}
+            onDragLeave={() => setDraggingPhoto(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDraggingPhoto(false);
+              const dropped = e.dataTransfer.files?.[0] ?? null;
+              void handlePhotoUpload(dropped);
+            }}
+            className={`rounded-[16px] border p-3.5 flex flex-wrap items-center gap-3.5 transition-colors ${
+              draggingPhoto
+                ? 'border-[var(--mh-primary)] bg-[var(--mh-me-bg)]'
+                : 'border-[var(--mh-line)] bg-[var(--mh-bg)]/55'
+            }`}
+          >
             <input
+              id="pc-photo-input"
               ref={photoInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif,image/*"
+              accept="image/*"
               disabled={resizingPhoto}
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
-                e.target.value = '';
                 void handlePhotoUpload(file);
               }}
-              className="hidden"
-              aria-hidden="true"
-              tabIndex={-1}
+              className="sr-only"
             />
 
             {photo ? (
@@ -608,15 +624,15 @@ export function ProfileCompletionGate({
                 <span>{isStudent ? 'Profile photo (optional)' : 'Profile photo *'}</span>
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={resizingPhoto}
-                  onClick={triggerPhotoPicker}
-                  className="btn-tonal !min-h-[40px] !px-3.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+                <label
+                  htmlFor="pc-photo-input"
+                  className={`btn-tonal !min-h-[40px] !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+                    resizingPhoto ? 'opacity-60 pointer-events-none' : ''
+                  }`}
                 >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{resizingPhoto ? 'Uploading...' : photo ? 'Change photo' : 'Add photo'}</span>
-                </button>
+                </label>
                 {photo && (
                   <button
                     type="button"
@@ -629,7 +645,7 @@ export function ProfileCompletionGate({
                   </button>
                 )}
               </div>
-              {photoMessage && (
+              {photoMessage ? (
                 <p
                   role={photoMessage.tone === 'error' ? 'alert' : 'status'}
                   className={`text-[11px] font-bold ${
@@ -637,6 +653,10 @@ export function ProfileCompletionGate({
                   }`}
                 >
                   {photoMessage.text}
+                </p>
+              ) : (
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                  Tap Add photo or drop a JPG, PNG, or WebP image here.
                 </p>
               )}
             </div>

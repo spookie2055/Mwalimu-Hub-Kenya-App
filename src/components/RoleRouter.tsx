@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
+import { applyRouteSeo } from '../lib/seo';
 import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
 import { NotFoundScreen } from '../screens/NotFoundScreen';
 import { SessionExpiredScreen } from '../screens/SessionExpiredScreen';
@@ -325,6 +326,10 @@ export function RoleRouter() {
 
   const location = useLocation();
   const showSplash = loading || Boolean(session && !profile && !profileError);
+
+  useEffect(() => {
+    applyRouteSeo(location.pathname);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!session || !profile) return;

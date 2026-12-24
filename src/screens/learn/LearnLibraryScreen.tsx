@@ -48,6 +48,7 @@ import {
   loadLabProgress,
   normalizeLabKind,
 } from '../../lib/libraryHelpers';
+import { formatSubjectRoleLabel } from '../../lib/teacherRoleLabel';
 import { formatGradeLabel, gradesMatch } from '../../lib/teachHelpers';
 import type { DocRecord } from '../../types/app';
 
@@ -227,7 +228,7 @@ export function LearnLibraryScreen() {
         ),
         scannedPages,
         writtenNotes: String(sb.writtenNotes ?? ''),
-        teacherName: String(sb.gradedBy ?? ab.byName ?? 'Teacher'),
+        teacherName: formatSubjectRoleLabel(ab.subj, ab.byRoleLabel),
         qaSummary,
       });
     }
@@ -277,7 +278,7 @@ export function LearnLibraryScreen() {
         revisionNotes: String(rb.revisionNotes ?? ''),
         scannedPages: [],
         writtenNotes: '',
-        teacherName: String(rb.ownerName ?? 'Teacher'),
+        teacherName: formatSubjectRoleLabel(rb.subj, rb.byRoleLabel),
         qaSummary: [],
       });
     }
@@ -374,7 +375,7 @@ export function LearnLibraryScreen() {
         formatLabSubjectLabel(subj),
         kind,
         body.grade,
-        body.byName ?? body.author,
+        formatSubjectRoleLabel(subj, body.byRoleLabel),
         ...objectives,
       ]
         .filter(Boolean)
@@ -468,7 +469,7 @@ export function LearnLibraryScreen() {
   const contributors = useMemo<LibraryContributorItem[]>(() => {
     const counts = new Map<string, number>();
     for (const d of approvedDocs) {
-      const name = String(d.body?.byName ?? d.body?.author ?? '').trim();
+      const name = formatSubjectRoleLabel(d.body?.subj, d.body?.byRoleLabel).trim();
       if (!name) continue;
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
@@ -519,7 +520,7 @@ export function LearnLibraryScreen() {
   const authorFilteredDocs = useMemo(() => {
     if (filterAuthor === 'all') return filteredDocs;
     return filteredDocs.filter((d) => {
-      const name = String(d.body?.byName ?? d.body?.author ?? '').trim().toLowerCase();
+      const name = formatSubjectRoleLabel(d.body?.subj, d.body?.byRoleLabel).trim().toLowerCase();
       return name === filterAuthor.toLowerCase();
     });
   }, [filteredDocs, filterAuthor]);
@@ -547,7 +548,7 @@ export function LearnLibraryScreen() {
       const hasPdf = Boolean(extractPdfDataUrl(body.file));
       const totalPages = hasPdf ? extractTotalPages(body, extractPdfDataUrl(body.file)) : 0;
       const hasYouTube = Boolean(getYouTubeVideoId(body.url));
-      const byName = String(body.byName ?? body.author ?? 'Teacher').trim() || 'Teacher';
+      const byName = formatSubjectRoleLabel(subj, body.byRoleLabel);
 
       const progress =
         progressTick >= 0 ? loadLabProgress(activeSchoolId, userId, doc.path) : null;

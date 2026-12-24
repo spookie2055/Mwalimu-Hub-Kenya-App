@@ -1,3 +1,4 @@
+import { cleanEmailValue, getStaffContactField } from './addressBook';
 import type { DocRecord, UserProfile } from '../types/app';
 
 const COMPLETION_CACHE_PREFIX = 'mh_profile_completed_';
@@ -160,10 +161,14 @@ export function computeProfileCompletion(params: {
       ? rawProfile.email
       : '';
 
-  const staffPhone = getStaffContactPhone(staffContactsDocs, profile.id);
+  const staffPhone =
+    getStaffContactPhone(staffContactsDocs, profile.id) ||
+    getStaffContactField(staffContactsDocs, 'phones', profile.id, profile.username);
+  const staffEmail = getStaffContactField(staffContactsDocs, 'emails', profile.id, profile.username);
+  const staffCounty = getStaffContactField(staffContactsDocs, 'counties', profile.id, profile.username);
   const phone = String(b.phone || staffPhone || lb.phone || '').trim();
-  const email = String(b.email || rawRecoveryEmail || '').trim();
-  const county = String(b.county || sb.county || '').trim();
+  const email = cleanEmailValue(b.email || staffEmail || rawRecoveryEmail || lb.email);
+  const county = String(b.county || staffCounty || lb.county || sb.county || '').trim();
 
   if (isStudent) {
     const roleDetail = String(b.roleDetail || profile.cgrade || lb.grade || '').trim();
@@ -193,22 +198,24 @@ export function computeProfileCompletion(params: {
     };
   }
 
-  // Teachers & non-teaching staff: NO KEMIS details — only Contact details + Personal profile
+  // Teachers & non-teaching staff: NO KEMIS details — Contact details + Personal profile + Profile photo
   const fullName = String(b.fullName || profile.name || '').trim();
   const photo = String(b.photo || profile.photo || '').trim();
   const roleDetail = String(
     b.roleDetail ||
       profile.cgrade ||
-      (profile.role === 'admin' ? 'School Administration' : 'Teaching & Staff')
+      (profile.role === 'admin'
+        ? profile.school_id
+          ? 'Head Teacher'
+          : 'Platform Admin'
+        : 'Teaching & Staff')
   ).trim();
 
-  const contactDone = Boolean(phone);
-  const emailDone = Boolean(email);
+  const contactDone = Boolean(phone && email);
   const personalDone = Boolean(fullName && roleDetail);
   const photoDone = Boolean(photo);
 
   const checks = [
-    { id: 'email_added', label: 'Email added', done: emailDone },
     { id: 'contact', label: 'Contact details', done: contactDone },
     { id: 'personal', label: 'Personal profile', done: personalDone },
     { id: 'photo', label: 'Profile photo', done: photoDone },

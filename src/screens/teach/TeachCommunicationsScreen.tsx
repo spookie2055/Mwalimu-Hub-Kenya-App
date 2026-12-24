@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDownLeft,
+  BookUser,
   Check,
   CheckCheck,
   Eye,
+  Mail,
   Megaphone,
   MessageSquare,
   MessageSquareText,
+  Phone,
   Plus,
   Receipt,
   RefreshCw,
+  Search,
   Send,
   Smartphone,
   Trash2,
@@ -69,7 +73,7 @@ import {
 } from '../../lib/teachHelpers';
 import type { DocRecord, UserProfile } from '../../types/app';
 
-type MainTab = 'sms' | 'notices' | 'staffroom';
+type MainTab = 'sms' | 'notices' | 'staffroom' | 'addressbook';
 type CommAudience = 'teachers' | 'students' | 'grade' | 'one' | 'teacher';
 type FilterAudience = 'all' | CommAudience;
 
@@ -197,16 +201,25 @@ export function TeachCommunicationsScreen({
   const { docs: schoolDocs } = useDocs('school');
   const { docs: learnerDocs } = useDocs('learners');
   const { docs: staffContactDocs, refetch: refetchStaffContacts } = useDocs('staff_contacts');
-  const { docs: addressBookDocs } = useDocs('address_book');
+  const { docs: addressBookDocs, refetch: refetchAddressBook } = useDocs('address_book');
 
   const headTeacher = isHeadTeacher(profile) || isPlatformAdmin;
   const assignEntries = useMemo(() => getAssignEntries(profile), [profile]);
 
   const [mainTab, setMainTab] = useState<MainTab>(() => {
     const param = searchParams.get('tab');
-    if (param === 'notices' || param === 'staffroom' || param === 'sms') return param;
+    if (
+      param === 'notices' ||
+      param === 'staffroom' ||
+      param === 'sms' ||
+      param === 'addressbook'
+    ) {
+      return param;
+    }
     return defaultTab ?? 'sms';
   });
+  const [addressQuery, setAddressQuery] = useState('');
+  const [addressFilter, setAddressFilter] = useState<'all' | 'staff' | 'learner'>('all');
 
   useEffect(() => {
     if (defaultTab && !searchParams.get('tab')) {
@@ -361,6 +374,121 @@ export function TeachCommunicationsScreen({
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [learnerDocs]);
+
+  const addressBookEntries = useMemo(() => {
+    type DirectoryContact = {
+      id: string;
+      name: string;
+      kind: 'staff' | 'learner';
+      roleLabel: string;
+      phone: string;
+      email: string;
+      tsc: string;
+      upi: string;
+      county: string;
+      photo: string;
+      guardianName: string;
+    };
+    const map = new Map<string, DirectoryContact>();
+    const upsert = (id: string, patch: Partial<DirectoryContact> & { name?: string; kind?: 'staff' | 'learner' }) => {
+      if (!id) return;
+      const existing = map.get(id);
+      const next: DirectoryContact = existing ?? {
+        id,
+        name: patch.name?.trim() || 'Contact',
+        kind: patch.kind ?? 'staff',
+        roleLabel: '',
+        phone: '',
+        email: '',
+        tsc: '',
+        upi: '',
+        county: '',
+        photo: '',
+        guardianName: '',
+      };
+      if (patch.name?.trim()) next.name = patch.name.trim();
+      if (patch.kind) next.kind = patch.kind;
+      if (patch.roleLabel?.trim()) next.roleLabel = patch.roleLabel.trim();
+      if (patch.phone?.trim()) next.phone = patch.phone.trim();
+      if (patch.email?.trim()) next.email = patch.email.trim();
+      if (patch.tsc?.trim()) next.tsc = patch.tsc.trim();
+      if (patch.upi?.trim()) next.upi = patch.upi.trim();
+      if (patch.county?.trim()) next.county = patch.county.trim();
+      if (patch.photo?.trim()) next.photo = patch.photo.trim();
+      if (patch.guardianName?.trim()) next.guardianName = patch.guardianName.trim();
+      map.set(id, next);
+    };
+
+    const staffDoc =
+      staffContactDocs.find((d) => d.path === 'staff_contacts/main') ?? staffContactDocs[0];
+    const phonesMap = (staffDoc?.body?.phones ?? {}) as Record<string, unknown>;
+    const emailsMap = (staffDoc?.body?.emails ?? {}) as Record<string, unknown>;
+    const tscsMap = (staffDoc?.body?.tscs ?? {}) as Record<string, unknown>;
+    const countiesMap = (staffDoc?.body?.counties ?? {}) as Record<string, unknown>;
+
+    for (const t of teachers) {
+      upsert(t.id, {
+        name: t.name || t.username,
+        kind: 'staff',
+        roleLabel: t.role === 'admin' ? 'Head Teacher' : t.cgrade ? `${formatGradeLabel(t.cgrade)} Teacher` : 'Staff',
+        phone: String(phonesMap[t.id] ?? phonesMap[t.username] ?? ''),
+        email: String(emailsMap[t.id] ?? emailsMap[t.username] ?? ''),
+        tsc: String(tscsMap[t.id] ?? tscsMap[t.username] ?? t.tsc ?? ''),
+        county: String(countiesMap[t.id] ?? countiesMap[t.username] ?? ''),
+        photo: String(t.photo ?? ''),
+      });
+    }
+
+    for (const d of learnerDocs) {
+      if (isLearnerArchived(d.body)) continue;
+      const lid = getLearnerIdFromPath(d.path, d.body);
+      upsert(`learner_${lid}`, {
+        name: String(d.body?.name ?? 'Learner'),
+        kind: 'learner',
+        roleLabel: formatGradeLabel(d.body?.grade ?? ''),
+        phone: String(d.body?.phone ?? d.body?.parentPhone ?? d.body?.parent_phone ?? ''),
+        email: String(d.body?.email ?? ''),
+        upi: String(d.body?.upi ?? ''),
+        county: String(d.body?.county ?? ''),
+        photo: String(d.body?.photo ?? ''),
+        guardianName: String(d.body?.guardian ?? ''),
+      });
+    }
+
+    const bookDoc =
+      addressBookDocs.find((d) => d.path === 'address_book/main') ?? addressBookDocs[0];
+    const bookEntries = bookDoc?.body?.entries;
+    if (bookEntries && typeof bookEntries === 'object' && !Array.isArray(bookEntries)) {
+      for (const [id, raw] of Object.entries(bookEntries as Record<string, unknown>)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const r = raw as Record<string, unknown>;
+        upsert(id, {
+          name: String(r.name ?? r.username ?? 'Contact'),
+          kind: r.kind === 'learner' ? 'learner' : 'staff',
+          roleLabel: String(r.roleDetail ?? r.role ?? ''),
+          phone: String(r.phone ?? r.guardianPhone ?? ''),
+          email: String(r.email ?? ''),
+          tsc: String(r.tsc ?? ''),
+          upi: String(r.upi ?? ''),
+          county: String(r.county ?? ''),
+          photo: String(r.photo ?? ''),
+          guardianName: String(r.guardianName ?? r.emergencyContact ?? ''),
+        });
+      }
+    }
+
+    const q = addressQuery.trim().toLowerCase();
+    return Array.from(map.values())
+      .filter((item) => {
+        if (addressFilter !== 'all' && item.kind !== addressFilter) return false;
+        if (!q) return true;
+        return [item.name, item.roleLabel, item.phone, item.email, item.tsc, item.upi, item.county, item.guardianName]
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [addressBookDocs, staffContactDocs, teachers, learnerDocs, addressQuery, addressFilter]);
 
   const gradeOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -888,9 +1016,9 @@ export function TeachCommunicationsScreen({
       }
     >
       <div className="space-y-4 pb-24">
-        {/* [5] Unified 3-Tab Segmented Switcher: Bulk SMS | Notices | Staffroom */}
+        {/* [5] Unified 4-Tab Segmented Switcher: Bulk SMS | Notices | Staffroom | Address Book */}
         <div
-          className="glass p-1.5 rounded-[20px] grid grid-cols-3 gap-1.5"
+          className="glass p-1.5 rounded-[20px] grid grid-cols-2 sm:grid-cols-4 gap-1.5"
           role="tablist"
           aria-label="Communication channels"
         >
@@ -956,6 +1084,21 @@ export function TeachCommunicationsScreen({
             >
               {staffMessages.length}
             </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === 'addressbook'}
+            onClick={() => setMainTab('addressbook')}
+            className={`min-h-[46px] px-2.5 rounded-[15px] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition ${
+              mainTab === 'addressbook'
+                ? 'bg-[var(--mh-primary)] text-white shadow-sm'
+                : 'text-[var(--mh-muted)] hover:text-[var(--mh-text)]'
+            }`}
+            style={{ fontFamily: 'var(--font-head)' }}
+          >
+            <BookUser className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Address Book</span>
           </button>
         </div>
 
@@ -1307,7 +1450,7 @@ export function TeachCommunicationsScreen({
 
             <Fab icon={Send} label="New notice" onClick={() => openCompose('teachers')} />
           </>
-        ) : (
+        ) : mainTab === 'staffroom' ? (
           /* [5] STAFFROOM CHAT TAB — Google Messages style, day-grouped, role-label only (never real names) */
           <GlassCard as="section" padding="none" className="flex flex-col overflow-hidden">
             <div className="p-4 h-[58dvh] min-h-[340px] overflow-y-auto space-y-4">
@@ -1430,6 +1573,150 @@ export function TeachCommunicationsScreen({
               />
             </form>
           </GlassCard>
+        ) : (
+          /* SCHOOL ADDRESS BOOK TAB */
+          <div className="space-y-4">
+            <GlassCard padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookUser className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                  <h3 className="font-[var(--font-head)] text-sm sm:text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                    School Address Book
+                  </h3>
+                  <Pill tone="me" className="num">
+                    {addressBookEntries.length}
+                  </Pill>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void refetchAddressBook();
+                    void refetchStaffContacts();
+                    void loadTeachers();
+                  }}
+                  className="btn-tonal !min-h-[38px] !px-3 text-xs inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Refresh</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search
+                    className="h-4 w-4 text-[var(--mh-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={addressQuery}
+                    onChange={(e) => setAddressQuery(e.target.value)}
+                    placeholder="Search name, phone, email, TSC, UPI, or county..."
+                    aria-label="Search address book"
+                    className="w-full !pl-9 !text-sm"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {(['all', 'staff', 'learner'] as const).map((kind) => (
+                    <Chip
+                      key={kind}
+                      selected={addressFilter === kind}
+                      onClick={() => setAddressFilter(kind)}
+                    >
+                      {kind === 'all' ? 'All' : kind === 'staff' ? 'Staff' : 'Learners'}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            </GlassCard>
+
+            {addressBookEntries.length === 0 ? (
+              <EmptyState
+                icon={BookUser}
+                title="No matching contacts"
+                description="Saved staff and learner profiles automatically appear here."
+              />
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {addressBookEntries.map((contact) => {
+                  const initials = contact.name
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() ?? '')
+                    .join('') || 'MH';
+                  return (
+                    <GlassCard key={contact.id} padding="md" className="space-y-2.5">
+                      <div className="flex items-start gap-3">
+                        {contact.photo ? (
+                          <img
+                            src={contact.photo}
+                            alt={contact.name}
+                            referrerPolicy="no-referrer"
+                            className="h-11 w-11 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
+                          />
+                        ) : (
+                          <div className="h-11 w-11 rounded-full bg-[var(--mh-primary)] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                            {initials}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                              {contact.name}
+                            </p>
+                            <Pill tone={contact.kind === 'staff' ? 'ee' : 'me'}>
+                              {contact.kind === 'staff' ? 'Staff' : 'Learner'}
+                            </Pill>
+                          </div>
+                          {contact.roleLabel && (
+                            <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
+                              {contact.roleLabel}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-semibold">
+                        {contact.phone && (
+                          <a
+                            href={`tel:${contact.phone.replace(/\s+/g, '')}`}
+                            className="inline-flex items-center gap-1 text-[var(--mh-primary)] hover:underline num"
+                          >
+                            <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>{contact.phone}</span>
+                          </a>
+                        )}
+                        {contact.email && (
+                          <a
+                            href={`mailto:${contact.email}`}
+                            className="inline-flex items-center gap-1 text-[var(--mh-primary)] hover:underline truncate max-w-full"
+                          >
+                            <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{contact.email}</span>
+                          </a>
+                        )}
+                        {contact.tsc && (
+                          <span className="text-[var(--mh-muted)] num">TSC: {contact.tsc}</span>
+                        )}
+                        {contact.upi && (
+                          <span className="text-[var(--mh-muted)] num">UPI: {contact.upi}</span>
+                        )}
+                        {contact.county && (
+                          <span className="text-[var(--mh-muted)]">{contact.county}</span>
+                        )}
+                        {contact.guardianName && (
+                          <span className="text-[var(--mh-muted)]">
+                            {contact.kind === 'staff' ? 'Next of kin' : 'Guardian'}: {contact.guardianName}
+                          </span>
+                        )}
+                      </div>
+                    </GlassCard>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Head Teacher Only Collapsed M-Pesa Top-Up Popup */}

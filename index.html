@@ -1,17 +1,49 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-KE">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover"
     />
-    <title>Mwalimu Hub</title>
-    <meta name="description" content="Mobile-first Competency-Based Curriculum (CBC) workspace for Kenyan schools." />
-    <meta property="og:title" content="Mwalimu Hub" />
-    <meta property="og:description" content="Mobile-first Competency-Based Curriculum (CBC) workspace for Kenyan schools." />
+    <title>Mwalimu Hub Kenya – CBC School Management &amp; AI Platform</title>
+    <meta
+      name="description"
+      content="Kenya's all-in-one CBC school management platform with exam results, learner analytics, digital library, bulk SMS, and Wafula AI assistant for schools."
+    />
+    <meta
+      name="keywords"
+      content="Mwalimu Hub, Mwalimu Hub Kenya, CBC Kenya, school management system Kenya, KJSEA results portal, KPSEA, CBC report cards, schemes of work Kenya, Wafula AI, digital school library Kenya, bulk SMS schools Kenya"
+    />
+    <meta name="author" content="Hart Technologies" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:site_name" content="Mwalimu Hub Kenya" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_KE" />
+    <meta property="og:title" content="Mwalimu Hub Kenya – CBC School Management &amp; AI Platform" />
+    <meta
+      property="og:description"
+      content="Kenya's all-in-one CBC school management platform with exam results, learner analytics, digital library, bulk SMS, and Wafula AI assistant for schools."
+    />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta property="og:image:alt" content="Mwalimu Hub Kenya – CBC School Management Platform" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mwalimu Hub Kenya – CBC School Management &amp; AI Platform" />
+    <meta
+      name="twitter:description"
+      content="Kenya's all-in-one CBC school management platform with exam results, learner analytics, digital library, bulk SMS, and Wafula AI assistant for schools."
+    />
+    <meta name="twitter:image" content="/icon-512.png" />
+
+    <!-- PWA & Mobile -->
     <meta name="theme-color" content="#0029b7" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -21,6 +53,81 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "#organization",
+            "name": "Mwalimu Hub Kenya",
+            "alternateName": "Mwalimu Hub",
+            "description": "Kenyan Competency-Based Curriculum (CBC) digital workspace built by Hart Technologies.",
+            "logo": "/icon-512.png",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Kenya"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "#website",
+            "name": "Mwalimu Hub Kenya",
+            "inLanguage": "en-KE",
+            "publisher": { "@id": "#organization" },
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "/library?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Mwalimu Hub Kenya",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "All",
+            "description": "Manage CBC assessments, KPSEA & KJSEA-ready report cards, schemes of work, parent results portal, digital library, bulk SMS, and Wafula AI assistant.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "KES"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do parents check exam results on Mwalimu Hub Kenya?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Parents visit the secure Results Portal, enter the learner's admission number and first name, accept the Data Protection Act 2019 notice, and view official CBC performance levels and PDF report slips."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can learners and teachers use Wafula AI and the Public Library without logging in?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Both the Public Learning Library and Wafula AI research assistant are accessible without logging in, and signed-in school members automatically unlock their in-app library workspace."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How are teacher and staff passwords reset securely?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Head Teachers, DOS, Platform Admins, Managers, and Directors can reset passwords via Email OTP. Learners, regular teachers, and non-leadership staff submit a reset request directly to their Head Teacher account."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
     <script>
       (function () {
         try {

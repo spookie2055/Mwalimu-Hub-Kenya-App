@@ -28,6 +28,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { triggerFileDownload } from '../../lib/download';
 import { formatShortDate, getSafeExternalUrl } from '../../lib/learnHelpers';
+import { formatSubjectRoleLabel } from '../../lib/teacherRoleLabel';
 import {
   downloadLabResource,
   extractBooksList,
@@ -109,7 +110,11 @@ export function LabReaderModal({
   );
   const revisionQuiz = useMemo(() => extractRevisionQuiz(body.revisionQuiz), [body.revisionQuiz]);
 
-  const byName = body.byName ? String(body.byName) : '';
+  const rawByName = body.byName ? String(body.byName) : '';
+  const byName =
+    profile?.role === 'student'
+      ? formatSubjectRoleLabel(subj, body.byRoleLabel)
+      : rawByName;
   const dateStr = body.ts ? formatShortDate(body.ts) : '';
   const isApproved = body.approved === true;
   const isSharedLearners = body.learners === true;

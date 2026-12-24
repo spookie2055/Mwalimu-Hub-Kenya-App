@@ -41,6 +41,7 @@ import { getSubjectCoverTheme } from '../../lib/libraryHelpers';
 import { isLiveClassForLearner, parseLiveClassDoc } from '../../lib/liveClassHelpers';
 import { computeProfileCompletion } from '../../lib/profileCompletion';
 import { isItemRead, useReadReceiptsVersion } from '../../lib/readStateStore';
+import { formatSubjectRoleLabel } from '../../lib/teacherRoleLabel';
 import { gradesMatch } from '../../lib/teachHelpers';
 
 export function LearnOverviewScreen() {
@@ -245,7 +246,7 @@ export function LearnOverviewScreen() {
                   </p>
                   <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
                     {todayLessons.length > 0
-                      ? [todayLessons[0].time, todayLessons[0].teacher].filter(Boolean).join(' · ')
+                      ? [todayLessons[0].time, formatSubjectRoleLabel(todayLessons[0].subject)].filter(Boolean).join(' · ')
                       : `${dueSoonAssignments.length} upcoming ${
                           dueSoonAssignments.length === 1 ? 'task' : 'tasks'
                         }`}
@@ -381,7 +382,7 @@ export function LearnOverviewScreen() {
                       }
                       title={lesson.subject}
                       subtitle={
-                        [lesson.teacher, lesson.room].filter(Boolean).join(' · ') ||
+                        [formatSubjectRoleLabel(lesson.subject), lesson.room].filter(Boolean).join(' · ') ||
                         'Class lesson'
                       }
                       trailing={

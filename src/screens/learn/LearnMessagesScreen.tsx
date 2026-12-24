@@ -19,6 +19,7 @@ import { useDocs } from '../../hooks/useDocs';
 import { formatShortDate, isNoticeRead, parseDateMs } from '../../lib/learnHelpers';
 import { markNoticesAsRead, useReadReceiptsVersion } from '../../lib/readStateStore';
 import { fetchAllRows, supabase } from '../../lib/supabase';
+import { getStaffRolesMap } from '../../lib/staffRoles';
 import { getRoleInitials, resolveTeacherRoleLabel } from '../../lib/teacherRoleLabel';
 import type { DocRecord, UserProfile } from '../../types/app';
 
@@ -43,6 +44,7 @@ export function LearnMessagesScreen() {
   const { showError } = useToast();
   const { docs: noticeDocs, loading, refetch } = useDocs('notices');
   const { docs: schoolDocs } = useDocs('school');
+  const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const readVersion = useReadReceiptsVersion();
 
   const [staffProfiles, setStaffProfiles] = useState<Map<string, UserProfile>>(() => new Map());
@@ -87,6 +89,11 @@ export function LearnMessagesScreen() {
     return s;
   }, [schoolDocs]);
 
+  const staffRolesMap = useMemo(
+    () => getStaffRolesMap(staffContactsDocs),
+    [staffContactsDocs]
+  );
+
   const sortedNotices = useMemo(() => {
     return [...noticeDocs].sort((a, b) => {
       const ta = parseDateMs(a.body?.created_at ?? a.body?.date ?? a.body?.ts) ?? 0;
@@ -116,9 +123,9 @@ export function LearnMessagesScreen() {
     const byId = String(body.by ?? body.senderId ?? '');
     const senderProf = staffProfiles.get(byId);
     if (body.byRoleLabel && typeof body.byRoleLabel === 'string') {
-      return body.byRoleLabel;
+      return body.byRoleLabel.replace(/\bfacilitator\b/gi, 'Teacher');
     }
-    return resolveTeacherRoleLabel(senderProf, dosIdSet, body.role);
+    return resolveTeacherRoleLabel(senderProf, dosIdSet, body.role, staffRolesMap);
   };
 
   const handleOpenNotice = async (doc: DocRecord<Record<string, unknown>>) => {
@@ -175,8 +182,8 @@ export function LearnMessagesScreen() {
           <EmptyState
             icon={MailOpen}
             title="No messages yet"
-            description="Notices from your school and replies from facilitators will appear here."
-            actionLabel="Message facilitator"
+            description="Notices from your school and replies from teachers will appear here."
+            actionLabel="Message teacher"
             onAction={() => setComposeOpen(true)}
           />
         ) : (
@@ -278,7 +285,7 @@ export function LearnMessagesScreen() {
 
         <Fab
           icon={PenSquare}
-          label="Message facilitator"
+          label="Message teacher"
           onClick={() => setComposeOpen(true)}
         />
 

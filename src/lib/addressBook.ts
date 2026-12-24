@@ -191,6 +191,16 @@ export async function saveCompleteProfile(
     // Fallback handled below
   }
 
+  const isStudent = payload.role === 'student';
+  const updated = {
+    profile: false,
+    completion: false,
+    staffContacts: false,
+    addressBook: false,
+    learner: false,
+  };
+  const warnings: string[] = [];
+
   // Primary path: authoritative server endpoint that updates profiles, auth metadata,
   // profile_completion, staff_contacts/main, address_book/main, and learner record.
   if (headers.Authorization) {
@@ -202,7 +212,21 @@ export async function saveCompleteProfile(
       });
       if (res.ok) {
         const json = (await res.json()) as SaveCompleteProfileResult;
-        if (json.ok) {
+        if (json.updated) {
+          updated.profile = Boolean(json.updated.profile);
+          updated.completion = Boolean(json.updated.completion);
+          updated.staffContacts = Boolean(json.updated.staffContacts);
+          updated.addressBook = Boolean(json.updated.addressBook);
+          updated.learner = Boolean(json.updated.learner);
+        }
+        const needsSchoolDocs = Boolean(payload.schoolId);
+        const allExpectedUpdated =
+          updated.profile &&
+          (!needsSchoolDocs ||
+            (updated.completion &&
+              updated.addressBook &&
+              (isStudent ? !payload.learnerId || updated.learner : updated.staffContacts)));
+        if (json.ok && allExpectedUpdated) {
           return json;
         }
       } else if (res.status === 400) {
@@ -213,20 +237,11 @@ export async function saveCompleteProfile(
       if (err instanceof Error && /unsupported|oversized|valid email|check the details/i.test(err.message)) {
         throw err;
       }
-      // Fall through to client-side Supabase fallback
+      // Fall through to client-side Supabase fallback for any unfinished targets
     }
   }
 
-  const isStudent = payload.role === 'student';
   const cleanEmail = cleanEmailValue(payload.email);
-  const warnings: string[] = [];
-  const updated = {
-    profile: false,
-    completion: false,
-    staffContacts: false,
-    addressBook: false,
-    learner: false,
-  };
 
   const entry = buildAddressBookEntry({
     id: payload.userId,
@@ -246,78 +261,81 @@ export async function saveCompleteProfile(
     photo: payload.photo,
   });
 
-  // Update main profile via Supabase Edge Function (works even when schoolId is null for Platform Admin)
-  if (!isStudent) {
-    try {
-      await callEdgeFunction('api', {
-        action: 'update_me',
-        name: payload.fullName.trim(),
-        username: payload.username || undefined,
-        photo: payload.photo.trim() || null,
-        tsc: payload.tsc.trim() || null,
-      });
-      updated.profile = true;
-    } catch {
-      // Fallback: direct profile patch
+  // Update main profile via Supabase Edge Function or direct patch (works even when schoolId is null)
+  if (!updated.profile) {
+    if (!isStudent) {
       try {
-        const patch: Record<string, unknown> = {};
-        if (payload.fullName.trim()) patch.name = payload.fullName.trim();
-        patch.photo = payload.photo.trim() || null;
-        if (payload.tsc.trim()) patch.tsc = payload.tsc.trim();
-        if (cleanEmail) patch.recovery_email = cleanEmail;
-        const { error } = await supabase
-          .from('profiles')
-          .update(patch)
-          .eq('id', payload.userId);
-        if (!error) {
-          updated.profile = true;
-        } else {
+        await callEdgeFunction('api', {
+          action: 'update_me',
+          name: payload.fullName.trim(),
+          username: payload.username || undefined,
+          photo: payload.photo.trim() || null,
+          tsc: payload.tsc.trim() || null,
+        });
+        updated.profile = true;
+      } catch {
+        try {
+          const patch: Record<string, unknown> = {};
+          if (payload.fullName.trim()) patch.name = payload.fullName.trim();
+          patch.photo = payload.photo.trim() || null;
+          if (payload.tsc.trim()) patch.tsc = payload.tsc.trim();
+          if (cleanEmail) patch.recovery_email = cleanEmail;
+          const { error } = await supabase
+            .from('profiles')
+            .update(patch)
+            .eq('id', payload.userId);
+          if (!error) {
+            updated.profile = true;
+          } else {
+            warnings.push('Could not update profile record.');
+          }
+        } catch {
           warnings.push('Could not update profile record.');
         }
-      } catch {
-        warnings.push('Could not update profile record.');
       }
-    }
-  } else if (payload.photo.trim() || cleanEmail) {
-    try {
-      const patch: Record<string, unknown> = {};
-      if (payload.photo.trim()) patch.photo = payload.photo.trim();
-      if (cleanEmail) patch.recovery_email = cleanEmail;
-      const { error } = await supabase.from('profiles').update(patch).eq('id', payload.userId);
-      if (!error) updated.profile = true;
-    } catch {
-      // Non-fatal for learner profile patch
+    } else if (payload.photo.trim() || cleanEmail || payload.fullName.trim()) {
+      try {
+        const patch: Record<string, unknown> = {};
+        if (payload.photo.trim()) patch.photo = payload.photo.trim();
+        if (cleanEmail) patch.recovery_email = cleanEmail;
+        const { error } = await supabase.from('profiles').update(patch).eq('id', payload.userId);
+        if (!error) updated.profile = true;
+      } catch {
+        // Non-fatal for learner profile patch
+      }
     }
   }
 
-  // School-scoped documents
+  // School-scoped documents: only run fallback for targets that were NOT already updated server-side
   if (payload.schoolId) {
-    try {
-      await saveDoc(`profile_completion/user_${payload.userId}`, {
-        fullName: payload.fullName.trim(),
-        phone: payload.phone.trim(),
-        email: cleanEmail,
-        county: payload.county.trim(),
-        roleDetail: payload.roleDetail.trim(),
-        guardianName: payload.guardianName.trim(),
-        guardianPhone: payload.guardianPhone.trim(),
-        tsc: payload.tsc.trim(),
-        photo: payload.photo.trim(),
-        bio: payload.bio.trim(),
-        kemisCode: isStudent ? (payload.kemisCode ?? '').trim() : '',
-        upiOrTsc: isStudent ? (payload.upiOrTsc ?? '').trim() : '',
-        completed: payload.completed,
-        deferred: payload.deferred,
-        pct: payload.pct,
-        completedAt: payload.completed ? Date.now() : null,
-        updatedAt: Date.now(),
-      });
-      updated.completion = true;
-    } catch {
-      warnings.push('Could not save profile completion progress.');
+    if (!updated.completion) {
+      try {
+        await saveDoc(`profile_completion/user_${payload.userId}`, {
+          fullName: payload.fullName.trim(),
+          phone: payload.phone.trim(),
+          email: cleanEmail,
+          county: payload.county.trim(),
+          roleDetail: payload.roleDetail.trim(),
+          guardianName: payload.guardianName.trim(),
+          guardianPhone: payload.guardianPhone.trim(),
+          tsc: payload.tsc.trim(),
+          photo: payload.photo.trim(),
+          bio: payload.bio.trim(),
+          kemisCode: isStudent ? (payload.kemisCode ?? '').trim() : '',
+          upiOrTsc: isStudent ? (payload.upiOrTsc ?? '').trim() : '',
+          completed: payload.completed,
+          deferred: payload.deferred,
+          pct: payload.pct,
+          completedAt: payload.completed ? Date.now() : null,
+          updatedAt: Date.now(),
+        });
+        updated.completion = true;
+      } catch {
+        warnings.push('Could not save profile completion progress.');
+      }
     }
 
-    if (!isStudent) {
+    if (!isStudent && !updated.staffContacts) {
       try {
         await syncStaffContactMaps({
           id: payload.userId,
@@ -334,14 +352,16 @@ export async function saveCompleteProfile(
       }
     }
 
-    try {
-      await syncContactToAddressBook(entry);
-      updated.addressBook = true;
-    } catch {
-      warnings.push('Could not add contact to school address book.');
+    if (!updated.addressBook) {
+      try {
+        await syncContactToAddressBook(entry);
+        updated.addressBook = true;
+      } catch {
+        warnings.push('Could not add contact to school address book.');
+      }
     }
 
-    if (isStudent && payload.learnerId) {
+    if (isStudent && payload.learnerId && !updated.learner) {
       try {
         await saveDoc(`learners/${payload.learnerId}`, {
           ...(payload.guardianPhone.trim() || payload.phone.trim()
