@@ -1,6 +1,39 @@
 {
   "releases": [
     {
+      "id": "rel_2026_12_24_exams_tab_popup_grade_fix",
+      "version": "2.6.0",
+      "title": "Unified Exams Tab, Quiet Update Alerts & 2026 Term 3 Grade Fix",
+      "shortDescription": "Stops the What’s New popup from re-opening on page refreshes once minimized, renames Marks to Exams with Published / Pending release / Coming soon statuses and in-tab marks entry, and fixes 2026 Term 3 End of Term historical sat-at grades.",
+      "detailedDescription": "This update keeps the What’s New popup quiet after you dismiss or minimize it (only re-opening when a genuinely new release lands), merges viewing exams, entering marks, RATs, and DOS management into one Exams tab with clear status badges for teachers and learners, and ensures 2026 Term 3 End of Term reports always show the grade each learner actually sat the exam in (e.g. Grade 8 instead of promoted Grade 9).",
+      "newFeatures": [
+        "Unified Exams tab in the main navigation with Published, Pending release, and Open for marks status badges for teachers, plus Coming soon badges for learners.",
+        "In-tab marks entry for open exams and a Manage tab for DOS, Head Teachers, and Platform Admin — zero existing records moved or altered.",
+        "Minimize button on the What’s New popup that keeps it hidden across page refreshes until the next update arrives."
+      ],
+      "improvements": [
+        "Automatic grade snapshots saved on newly entered exam marks so future class promotions never relabel previous exam records.",
+        "What’s New popup waits until you are signed in and checks per-user persistent acknowledgement before opening.",
+        "All 12-hour timetable times (e.g. 8:00 am – 8:40 am) and whole-column school routine breaks (LUNCH BREAK, MORNING BREAK, ASSEMBLY, GAMES) preserved across all views."
+      ],
+      "bugFixes": [
+        "Stopped the What’s New popup from re-appearing on every browser refresh or after an automatic reload.",
+        "Fixed 2026 Term 3 End of Term exam reports showing promoted Grade 9 instead of the historical Grade 8 sat at the time of the exam (including after re-publishing)."
+      ],
+      "targetAudience": "all",
+      "targetRoles": [
+        "all"
+      ],
+      "isActive": true,
+      "isPublished": true,
+      "isMandatory": false,
+      "mandatoryReason": "",
+      "publishedAt": "2026-12-24T16:50:00.000Z",
+      "expiresAt": null,
+      "createdAt": "2026-12-24T16:50:00.000Z",
+      "updatedAt": "2026-12-24T16:50:00.000Z"
+    },
+    {
       "id": "rel_2026_12_24_timetable_12h_popup_fix",
       "version": "2.5.0",
       "title": "Unified 12-Hour Timetables, Whole-Column Breaks & Instant Update Alerts",

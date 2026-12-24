@@ -29,6 +29,7 @@ import {
   EmptyState,
   GlassCard,
   ListStack,
+  Pill,
   SectionHeader,
   Skeleton,
   StatGrid,
@@ -46,6 +47,7 @@ import {
   parseGradeNumber,
 } from '../../lib/cbc';
 import { formatShortDate, getDocIdFromPath, parseDateMs } from '../../lib/learnHelpers';
+import { resolveLearnerExamGrade } from '../../lib/portalSync';
 import {
   exportLearnerReportPdf,
   exportMeritListCsv,
@@ -142,6 +144,14 @@ export function LearnResultsScreen() {
     }
   }, [schoolDocs.length, brand.examOpts.levelsOnly]);
 
+  const settingsBody = useMemo(
+    () =>
+      (schoolDocs.find((d) => d.path === 'school/settings')?.body ??
+        schoolDocs[0]?.body ??
+        {}) as Record<string, unknown>,
+    [schoolDocs]
+  );
+
   // Learners see their own results whenever closed === true; merit list requires vis === 'all'
   const visibleExams = useMemo(() => {
     return examDocs
@@ -152,6 +162,23 @@ export function LearnResultsScreen() {
         return a.path.localeCompare(b.path);
       });
   }, [examDocs]);
+
+  // Unpublished / open / pending-release exams appear as "Coming soon" for learners (no marks exposed)
+  const comingSoonExams = useMemo(() => {
+    const myGrade = profile?.cgrade ? String(profile.cgrade) : '';
+    return examDocs
+      .filter((doc) => {
+        if (isOwnResultsAllowedForLearner(doc.body) || isExamVisibleToLearner(doc.body)) {
+          return false;
+        }
+        const examGrades = Array.isArray(doc.body?.grades)
+          ? (doc.body.grades as unknown[]).map(String).filter(Boolean)
+          : [];
+        if (!myGrade || examGrades.length === 0) return true;
+        return examGrades.some((eg) => gradesMatch(eg, myGrade));
+      })
+      .sort((a, b) => getExamTimestamp(b) - getExamTimestamp(a));
+  }, [examDocs, profile?.cgrade]);
 
   useEffect(() => {
     if (visibleExams.length === 0) {
@@ -540,11 +567,41 @@ export function LearnResultsScreen() {
   if (visibleExams.length === 0) {
     return (
       <M3PullToRefresh onRefresh={refreshAll}>
-        <EmptyState
-          icon={Award}
-          title="No published results yet"
-          description="Exam merit lists and report cards appear once an exam is published and released by the head teacher."
-        />
+        <div className="space-y-4">
+          <EmptyState
+            icon={Award}
+            title="No published results yet"
+            description="Exam merit lists and report cards appear once an exam is published and released by the head teacher."
+          />
+          {comingSoonExams.length > 0 && (
+            <div className="space-y-2.5">
+              <SectionHeader title="Upcoming & pending exams" />
+              <div className="space-y-2">
+                {comingSoonExams.map((exam) => {
+                  const id = String(exam.body?.id ?? getDocIdFromPath(exam.path));
+                  const title = String(exam.body?.title ?? exam.body?.name ?? id);
+                  return (
+                    <GlassCard
+                      key={exam.path}
+                      padding="sm"
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                          {title}
+                        </p>
+                        <p className="text-xs font-semibold text-[var(--mh-muted)]">
+                          Results will appear here once released.
+                        </p>
+                      </div>
+                      <Pill tone="ae">Coming soon</Pill>
+                    </GlassCard>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </M3PullToRefresh>
     );
   }
@@ -559,6 +616,20 @@ export function LearnResultsScreen() {
       ? `${meritData.rows[0].totalPoints}/${maxPossiblePoints}`
       : `${meritData.rows[0].totalPoints}`
     : '—';
+
+  const ownLearnerDoc = learnerDocs.find((l) => {
+    const lid = String(l.body?.id ?? getDocIdFromPath(l.path));
+    if (learnerId && lid === learnerId) return true;
+    const uname = (profile?.username || '').trim().toLowerCase();
+    return Boolean(uname && String(l.body?.adm ?? '').trim().toLowerCase() === uname);
+  });
+  const selectedExamMarksMap = selectedExam
+    ? getExamMarksMap(markDocs, currentExamId, currentExamPathId)
+    : undefined;
+  const satGradeForSelectedExam =
+    selectedExam && ownLearnerDoc
+      ? resolveLearnerExamGrade(ownLearnerDoc, selectedExam, settingsBody, selectedExamMarksMap)
+      : profile?.cgrade || selectedGrade;
 
   const handleDownloadPdf = () => {
     if (activeTab === 'merit') {
@@ -577,7 +648,7 @@ export function LearnResultsScreen() {
         brand,
         learnerName: profile?.name || profile?.username || 'Learner',
         adm: profile?.username,
-        gradeLabel: profile?.cgrade || selectedGrade,
+        gradeLabel: satGradeForSelectedExam,
         examTitle: activeReport.title,
         term: activeReport.term,
         dateLabel: activeReport.dateLabel,
@@ -653,11 +724,25 @@ export function LearnResultsScreen() {
                     selected={id === currentExamId}
                     onClick={() => setSelectedExamId(id)}
                   >
-                    {title}
+                    {title} · Published
                   </Chip>
                 );
               })}
             </div>
+
+            {comingSoonExams.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {comingSoonExams.slice(0, 4).map((exam) => {
+                  const id = String(exam.body?.id ?? getDocIdFromPath(exam.path));
+                  const title = String(exam.body?.title ?? exam.body?.name ?? id);
+                  return (
+                    <Pill key={exam.path} tone="ae">
+                      {title} · Coming soon
+                    </Pill>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Grade filter removed: merit list strictly follows learner's own class & education level */}
 

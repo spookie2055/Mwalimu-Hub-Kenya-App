@@ -1,7 +1,7 @@
 {
-  "version": "2.5.0",
+  "version": "2.6.0",
   "minSupported": "1.0.0",
   "apkUrl": "/mwalimu-hub.apk",
-  "notes": "Fixed frozen What's New update popup so it opens right away and closes instantly · All timetables now show 12-hour times (e.g. 8:00 am - 8:40 am) instead of Period 1, 2 · Unified matrix layout across Master, Class, Teacher, and Student timetables · Full-height whole-column school routine breaks (Assembly, Break, Lunch Break, Games) · Direct Add/Edit buttons for lessons and breaks · Platform Admin full support override.",
-  "releasedAt": "2026-12-24T16:35:00Z"
+  "notes": "Updates popup now shows only once per new release for signed-in users and never re-opens on refresh once minimized or dismissed · Renamed Marks to Exams in the main navigation with Published, Pending release, and learner Coming soon statuses · Consolidated exam viewing, marks entry, RATs, and DOS management into the single Exams tab without affecting records · Fixed 2026 Term 3 End of Term historical grade display (e.g. Grade 8 instead of promoted Grade 9).",
+  "releasedAt": "2026-12-24T16:50:00Z"
 }

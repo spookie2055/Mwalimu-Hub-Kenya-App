@@ -1,28 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, History, Sparkles, Wrench, X } from 'lucide-react';
-import { useAppUpdate, WHATS_NEW_ACK_RELEASE_KEY } from '../context/AppUpdateContext';
+import { AlertTriangle, CheckCircle2, History, Minimize2, Sparkles, Wrench, X } from 'lucide-react';
+import {
+  isReleaseAcknowledged,
+  recordReleaseAcknowledged,
+  useAppUpdate,
+} from '../context/AppUpdateContext';
 import { useAuth } from '../context/AuthContext';
 import { compareSemver } from '../lib/appVersion';
 import { CURRENT_RELEASE, RELEASE_ARCHIVE } from '../lib/currentRelease';
 import { wafulaApi, type AppReleaseRecord } from '../lib/wafulaApi';
-
-function readLocalAckId(): string {
-  try {
-    return window.localStorage.getItem(WHATS_NEW_ACK_RELEASE_KEY)?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function writeLocalAckId(releaseId: string): void {
-  if (!releaseId) return;
-  try {
-    window.localStorage.setItem(WHATS_NEW_ACK_RELEASE_KEY, releaseId);
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function buildManifestFallbackRelease(version: string, notes: string, releasedAt?: string): AppReleaseRecord {
   const lines = notes
@@ -105,24 +92,28 @@ export function WhatsNewModal() {
   useEffect(() => {
     if (!user) return;
     let active = true;
+    const uid = user.id;
     wafulaApi
       .getPendingReleases()
       .then((res) => {
         if (!active || !res.ok) return;
         const m = Array.isArray(res.mandatory) ? res.mandatory : [];
         const p = Array.isArray(res.pending) ? res.pending : [];
-        const localAck = readLocalAckId();
         const currentPubMs = Date.parse(CURRENT_RELEASE.publishedAt || '');
 
-        // Only keep server optional releases that are CURRENT_RELEASE or strictly newer
+        const isAcked = (r: AppReleaseRecord) =>
+          isReleaseAcknowledged(r.id, uid) ||
+          (r.version ? isReleaseAcknowledged(`ver:${r.version}`, uid) : false);
+
+        // Only keep server optional releases that are unacknowledged AND CURRENT_RELEASE or strictly newer
         const freshOptional = p.filter((r) => {
-          if (r.id === localAck) return false;
+          if (isAcked(r)) return false;
           if (r.id === CURRENT_RELEASE.id) return true;
           const rPubMs = Date.parse(r.publishedAt || r.createdAt || '');
           return Number.isFinite(rPubMs) && Number.isFinite(currentPubMs) && rPubMs > currentPubMs;
         });
 
-        const freshMandatory = m.filter((r) => r.id !== localAck);
+        const freshMandatory = m.filter((r) => !isAcked(r));
         setMandatory(freshMandatory);
         setPending(freshOptional);
         setIsFirstTimeUser(Boolean(res.isFirstTimeUser));
@@ -157,15 +148,20 @@ export function WhatsNewModal() {
     return combined;
   }, [mandatory, liveRemoteRelease, pending]);
 
-  // Dismiss IMMEDIATELY and optimistically — never block UI waiting on backend
+  // Dismiss / Minimize IMMEDIATELY and persistently — never block UI waiting on backend
   const dismissCurrent = useCallback(() => {
+    const uid = user?.id;
     const ackIds = activeNotes
       .map((r) => r.id)
       .filter((id) => !id.startsWith('manifest_v'));
-    const newestId = activeNotes[0]?.id ?? CURRENT_RELEASE.id;
+    const versionTokens = activeNotes
+      .map((r) => (r.version ? `ver:${r.version}` : ''))
+      .filter(Boolean);
 
-    writeLocalAckId(newestId);
-    writeLocalAckId(CURRENT_RELEASE.id);
+    recordReleaseAcknowledged(
+      [CURRENT_RELEASE.id, `ver:${CURRENT_RELEASE.version}`, ...ackIds, ...versionTokens],
+      uid
+    );
     setServerOpen(false);
     setShowHistory(false);
     setMandatory([]);
@@ -173,13 +169,13 @@ export function WhatsNewModal() {
     dismissWhatsNew();
 
     // Sync acknowledgement to server asynchronously in the background (with 4s timeout)
-    if (ackIds.length > 0) {
+    if (ackIds.length > 0 || CURRENT_RELEASE.id) {
       const uniqueIds = Array.from(new Set([...ackIds, CURRENT_RELEASE.id]));
       void wafulaApi.ackReleases(uniqueIds, true).catch(() => {
-        // Local acknowledgement already guarantees the modal stays dismissed
+        // Local acknowledgement already guarantees the modal stays minimized until the next update
       });
     }
-  }, [activeNotes, dismissWhatsNew]);
+  }, [activeNotes, dismissWhatsNew, user?.id]);
 
   const openHistory = useCallback(async () => {
     setShowHistory(true);
@@ -275,14 +271,26 @@ export function WhatsNewModal() {
             </p>
           </div>
           {!hasMandatory && (
-            <button
-              type="button"
-              onClick={dismissCurrent}
-              aria-label="Close"
-              className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-full text-[var(--mh-muted)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-1 -mr-2 -mt-1 shrink-0">
+              <button
+                type="button"
+                onClick={dismissCurrent}
+                aria-label="Minimize until next update"
+                title="Minimize until next update"
+                className="min-h-[44px] px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-bold text-[var(--mh-muted)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+              >
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Minimize</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissCurrent}
+                aria-label="Close"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full text-[var(--mh-muted)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           )}
         </div>
 
@@ -385,13 +393,25 @@ export function WhatsNewModal() {
             <History className="h-3.5 w-3.5" aria-hidden="true" />
             {showHistory ? 'Back to current update' : 'View release history'}
           </button>
-          <button
-            type="button"
-            onClick={dismissCurrent}
-            className="btn-primary !min-h-[46px] !px-6 whitespace-nowrap shrink-0"
-          >
-            {hasMandatory ? 'Acknowledge & Continue' : 'Got it'}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!hasMandatory && (
+              <button
+                type="button"
+                onClick={dismissCurrent}
+                className="btn-tonal !min-h-[46px] !px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
+              >
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                <span>Minimize</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissCurrent}
+              className="btn-primary !min-h-[46px] !px-6 whitespace-nowrap shrink-0"
+            >
+              {hasMandatory ? 'Acknowledge & Continue' : 'Got it'}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

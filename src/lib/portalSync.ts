@@ -192,6 +192,107 @@ function parseEpochMs(raw: unknown): number | null {
   return null;
 }
 
+function parseYearFromText(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 2000 && raw <= 2100) {
+    return Math.trunc(raw);
+  }
+  if (typeof raw !== 'string') return null;
+  const match = raw.match(/\b(20\d{2})\b/);
+  if (!match) return null;
+  const yr = Number.parseInt(match[1], 10);
+  return Number.isFinite(yr) && yr >= 2000 && yr <= 2100 ? yr : null;
+}
+
+export function inferExamAcademicYear(
+  examDoc: DocRecord<Record<string, unknown>>
+): number | null {
+  const body = examDoc.body ?? {};
+  const explicit =
+    parseYearFromText(body.academicYear) ??
+    parseYearFromText(body.academic_year) ??
+    parseYearFromText(body.year);
+  if (explicit) return explicit;
+
+  const fromText =
+    parseYearFromText(body.title) ??
+    parseYearFromText(body.name) ??
+    parseYearFromText(body.term) ??
+    parseYearFromText(body.id) ??
+    parseYearFromText(getDocIdFromPath(examDoc.path));
+  if (fromText) return fromText;
+
+  const ts =
+    parseEpochMs(body.date) ??
+    parseEpochMs(body.created) ??
+    parseEpochMs(body.created_at) ??
+    parseEpochMs(body.closed_at) ??
+    parseEpochMs(body.publishedAt);
+  if (ts !== null) return new Date(ts).getUTCFullYear();
+  return null;
+}
+
+export function isYearEndOrTerm3Exam(
+  examDoc: DocRecord<Record<string, unknown>>
+): boolean {
+  const body = examDoc.body ?? {};
+  const combined = [body.title, body.name, body.term, body.id, getDocIdFromPath(examDoc.path)]
+    .map((v) => (typeof v === 'string' ? v : ''))
+    .join(' ')
+    .toLowerCase();
+  if (/end[\s_-]*(of[\s_-]*)?(year|term[\s_-]*3)|term[\s_-]*3|t3\b|eoy\b|final[\s_-]*exam/.test(combined)) {
+    return true;
+  }
+  const examTs =
+    parseEpochMs(body.date) ??
+    parseEpochMs(body.created) ??
+    parseEpochMs(body.created_at);
+  if (examTs !== null) {
+    const month = new Date(examTs).getUTCMonth(); // 0-indexed: Sep=8, Oct=9, Nov=10, Dec=11
+    if (month >= 8) return true;
+  }
+  return false;
+}
+
+function doesPromotionCoverExam(params: {
+  promoTs: number | null;
+  examTs: number | null;
+  examYear: number | null;
+  isYearEnd: boolean;
+  matchesExamId: boolean;
+  currentGrade: string;
+  nextGrade?: string;
+  prevGrade?: string;
+}): boolean {
+  if (params.matchesExamId) return true;
+  if (
+    params.examTs !== null &&
+    params.promoTs !== null &&
+    params.promoTs >= params.examTs - 60_000
+  ) {
+    return true;
+  }
+  // If an exam was from an earlier academic year (e.g. 2026 Term 3 End of Term) and was
+  // re-published or re-synced after year-end promotion, the promotion still happened after that exam.
+  if (params.examYear !== null && params.promoTs !== null) {
+    const promoYear = new Date(params.promoTs).getUTCFullYear();
+    if (params.examYear < promoYear) return true;
+    if (params.isYearEnd && params.examYear === promoYear) {
+      const matchesPromotedTarget =
+        Boolean(params.nextGrade) &&
+        normalizeGradeKey(params.currentGrade) === normalizeGradeKey(String(params.nextGrade));
+      if (matchesPromotedTarget || !params.nextGrade) return true;
+    }
+  }
+  if (
+    params.examTs === null &&
+    Boolean(params.nextGrade) &&
+    normalizeGradeKey(params.currentGrade) === normalizeGradeKey(String(params.nextGrade))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Resolves the grade a learner actually sat an exam in, so promoting learners
  * for the next academic year never relabels previous exam results with the new grade.
@@ -219,6 +320,8 @@ export function resolveLearnerExamGrade(
     parseEpochMs(examDoc.body?.closed_at) ??
     parseEpochMs(examDoc.body?.created) ??
     parseEpochMs(examDoc.updated_at);
+  const examYear = inferExamAcademicYear(examDoc);
+  const isYearEnd = isYearEndOrTerm3Exam(examDoc);
 
   // 2. Promotion records (lastPromotion + optional promotionHistory) in school/settings
   const promoRecords: PromotionRecordLike[] = [];
@@ -247,18 +350,18 @@ export function resolveLearnerExamGrade(
 
     const promoTs = parseEpochMs(promo.at);
     const matchesExamId = Boolean(promo.examId && examId && String(promo.examId) === examId);
-    const occurredAfterExam =
-      examTs !== null && promoTs !== null ? promoTs >= examTs - 60_000 : false;
-    // If promotion has no timestamp or exam has no timestamp, trust it when it matches examId
-    // or when the learner's current grade matches nextGrade (indicating the promotion applies).
-    const looksLikeActivePromotion =
-      matchesExamId ||
-      occurredAfterExam ||
-      (examTs === null &&
-        Boolean(hit.nextGrade) &&
-        normalizeGradeKey(currentGrade) === normalizeGradeKey(String(hit.nextGrade)));
-
-    if (looksLikeActivePromotion) {
+    if (
+      doesPromotionCoverExam({
+        promoTs,
+        examTs,
+        examYear,
+        isYearEnd,
+        matchesExamId,
+        currentGrade,
+        nextGrade: hit.nextGrade ? String(hit.nextGrade) : undefined,
+        prevGrade: String(hit.prevGrade),
+      })
+    ) {
       return formatGradeLabel(String(hit.prevGrade));
     }
   }
@@ -271,11 +374,20 @@ export function resolveLearnerExamGrade(
     for (const entry of entries) {
       const fromGrade = typeof entry?.from === 'string' ? entry.from.trim() : '';
       if (!fromGrade) continue;
+      const toGrade = typeof entry?.to === 'string' ? entry.to.trim() : undefined;
       const entryExamId = typeof entry?.examId === 'string' ? entry.examId.trim() : '';
       const entryTs = parseEpochMs(entry?.at);
       if (
-        (entryExamId && examId && entryExamId === examId) ||
-        (examTs !== null && entryTs !== null && entryTs >= examTs - 60_000)
+        doesPromotionCoverExam({
+          promoTs: entryTs,
+          examTs,
+          examYear,
+          isYearEnd,
+          matchesExamId: Boolean(entryExamId && examId && entryExamId === examId),
+          currentGrade,
+          nextGrade: toGrade,
+          prevGrade: fromGrade,
+        })
       ) {
         return formatGradeLabel(fromGrade);
       }
@@ -292,7 +404,16 @@ export function resolveLearnerExamGrade(
       b.graduated === true;
     if (
       isSeniorGrad ||
-      (examTs !== null && promotedAtTs !== null && promotedAtTs >= examTs - 60_000)
+      doesPromotionCoverExam({
+        promoTs: promotedAtTs,
+        examTs,
+        examYear,
+        isYearEnd,
+        matchesExamId: false,
+        currentGrade,
+        prevGrade: promotedFrom,
+      }) ||
+      (isYearEnd && examYear !== null && promotedFrom.trim() !== '' && promotedAtTs === null)
     ) {
       return formatGradeLabel(promotedFrom);
     }

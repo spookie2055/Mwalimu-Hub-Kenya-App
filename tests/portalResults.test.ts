@@ -108,3 +108,50 @@ test('ParentResultsPortalScreen removes Back to app and top Download PDF, requir
   assert.ok(src.includes('Released: {headerReleaseDate}'));
   assert.ok(src.includes('Grade sat: ${headerGradeLabel}'));
 });
+
+test('resolveLearnerExamGrade returns Grade 8 for adm 0111 on 2026 Term 3 End of Term exam even if re-published after promotion', () => {
+  const term3Exam: DocRecord<Record<string, unknown>> = {
+    school: 'sch-1',
+    path: 'exams/term3-2026-eot',
+    coll: 'exams',
+    body: {
+      id: 'term3-2026-eot',
+      title: 'Term 3 End of Term Exam 2026',
+      term: 'Term 3 2026',
+      // Re-published AFTER the learner was promoted in early Dec 2026
+      publishedAt: Date.parse('2026-12-20T10:00:00Z'),
+    },
+  };
+
+  const learner0111: DocRecord<Record<string, unknown>> = {
+    school: 'sch-1',
+    path: 'learners/l-0111',
+    coll: 'learners',
+    body: {
+      id: 'l-0111',
+      name: 'Sample Learner',
+      adm: '0111',
+      grade: 'Grade 9',
+      promotedFrom: 'Grade 8',
+      promotedAt: '2026-12-05T08:00:00Z',
+    },
+  };
+
+  assert.equal(resolveLearnerExamGrade(learner0111, term3Exam, {}), 'Grade 8');
+
+  const settingsWithPromo = {
+    lastPromotion: {
+      at: '2026-12-05T08:00:00Z',
+      changes: [
+        {
+          id: 'l-0111',
+          path: 'learners/l-0111',
+          name: 'Sample Learner',
+          prevGrade: 'Grade 8',
+          nextGrade: 'Grade 9',
+        },
+      ],
+    },
+  };
+  assert.equal(resolveLearnerExamGrade(learner0111, term3Exam, settingsWithPromo), 'Grade 8');
+});

@@ -19,7 +19,7 @@ import { AppBar, BottomNav, GlassCard, NavRail, Sheet, type NavItemConfig } from
 const TEACH_PRIMARY_NAV: NavItemConfig[] = [
   { to: '/teach', label: 'Home', icon: 'home', end: true },
   { to: '/teach/learners', label: 'Learners', icon: 'groups' },
-  { to: '/teach/marks', label: 'Marks', icon: 'edit_note' },
+  { to: '/teach/exams', label: 'Exams', icon: 'edit_note' },
   { to: '/teach/results', label: 'Results', icon: 'emoji_events' },
   { to: '/teach/more', label: 'More', icon: 'apps' },
 ];
@@ -35,7 +35,7 @@ const LEARN_PRIMARY_NAV: NavItemConfig[] = [
 const ROUTE_TITLES: Record<string, string> = {
   '/teach': 'Home',
   '/teach/learners': 'Learners',
-  '/teach/marks': 'Marks',
+  '/teach/marks': 'Exams',
   '/teach/results': 'Results',
   '/teach/more': 'More',
   '/teach/register': 'Class register',

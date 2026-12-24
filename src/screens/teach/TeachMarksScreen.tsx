@@ -13,12 +13,14 @@ import {
   Download,
   Lock,
   RefreshCw,
+  Settings2,
   TrendingUp,
   Users,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
+import { ExamsManagerSection } from '../../components/teach/ExamsManagerSection';
 import { RatManagerPanel } from '../../components/teach/RatManagerPanel';
 import {
   SchoolPrintFooter,
@@ -48,8 +50,9 @@ import {
 import { saveDoc } from '../../lib/docs';
 import { formatServerError } from '../../lib/errors';
 import { exportMarksheetPdf } from '../../lib/reportExports';
-import { getExamTimestamp } from '../../lib/resultsHelpers';
+import { getExamTimestamp, getExamVisibility } from '../../lib/resultsHelpers';
 import {
+  canControlAcademic,
   formatGradeLabel,
   getAssignEntries,
   getDocIdFromPath,
@@ -61,7 +64,7 @@ import {
 } from '../../lib/teachHelpers';
 import type { DocRecord } from '../../types/app';
 
-type MarksSectionMode = 'exams' | 'rats';
+type MarksSectionMode = 'exams' | 'rats' | 'manage';
 type RowSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'retrying' | 'error' | 'invalid';
 type MarksPdfMode = 'marks' | 'levels';
 
@@ -153,6 +156,15 @@ export function TeachMarksScreen() {
   } = useDocs('marks');
   const { docs: schoolDocs } = useDocs('school');
 
+  const settingsDoc = useMemo(
+    () => schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0] ?? null,
+    [schoolDocs]
+  );
+  const academicControl = useMemo(
+    () => canControlAcademic(profile, settingsDoc?.body),
+    [profile, settingsDoc?.body]
+  );
+
   const brand = useSchoolBrandSettings(schoolDocs);
   const assignEntries = useMemo(() => getAssignEntries(profile), [profile]);
 
@@ -160,9 +172,27 @@ export function TeachMarksScreen() {
     await Promise.all([refetchExams(), refetchLearners(), refetchMarks()]);
   }, [refetchExams, refetchLearners, refetchMarks]);
 
-  const [sectionMode, setSectionMode] = useState<MarksSectionMode>(() =>
-    searchParams.get('tab') === 'rats' ? 'rats' : 'exams'
-  );
+  const [sectionMode, setSectionMode] = useState<MarksSectionMode>(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'rats') return 'rats';
+    if (tab === 'manage') return 'manage';
+    return 'exams';
+  });
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'rats') {
+      setSectionMode('rats');
+    } else if (tab === 'manage' && academicControl) {
+      setSectionMode('manage');
+    }
+  }, [searchParams, academicControl]);
+
+  useEffect(() => {
+    if (sectionMode === 'manage' && !academicControl) {
+      setSectionMode('exams');
+    }
+  }, [sectionMode, academicControl]);
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [selectedGrade, setSelectedGrade] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
@@ -349,6 +379,7 @@ export function TeachMarksScreen() {
         const res = await saveDoc(`marks/${examId}__${learnerId}`, {
           e: examId,
           l: learnerId,
+          ...(selectedGrade ? { examGrade: formatGradeLabel(selectedGrade) } : {}),
           v: { [subject]: storedValue },
         });
         if (res === null) {
@@ -363,7 +394,7 @@ export function TeachMarksScreen() {
         }));
       }
     },
-    []
+    [selectedGrade]
   );
 
   const handleInputChange = (learnerId: string, nextRaw: string) => {
@@ -505,25 +536,27 @@ export function TeachMarksScreen() {
   return (
     <M3PullToRefresh onRefresh={handleRefreshAll}>
       <div className="space-y-5">
-        {/* Top Section Switcher: Exam marks vs Random Assessment Tests (RATs) */}
+        {/* Top Section Switcher: Exams & marks, RATs, and Manage & publish (DOS/Head/Admin) */}
         <div
           role="tablist"
-          aria-label="Assessment sections"
-          className="no-print rounded-[18px] bg-white dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] p-1 grid grid-cols-2 gap-1"
+          aria-label="Exam sections"
+          className={`no-print rounded-[18px] bg-white dark:bg-[#141c2f] border border-[var(--mh-line)] shadow-[var(--mh-shadow-sm)] p-1 grid gap-1 ${
+            academicControl ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
         >
           <button
             type="button"
             role="tab"
             aria-selected={sectionMode === 'exams'}
             onClick={() => setSectionMode('exams')}
-            className={`min-h-[44px] px-3 rounded-[14px] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-all ${
+            className={`min-h-[44px] px-2.5 sm:px-3 rounded-[14px] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all ${
               sectionMode === 'exams'
                 ? 'bg-gradient-to-b from-[#1b5cff] to-[#0038c7] text-white shadow-[0_6px_14px_-6px_rgba(0,56,199,0.55)]'
                 : 'text-[var(--mh-text)]/80 hover:text-[var(--mh-navy)]'
             }`}
           >
             <ClipboardEdit className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Exam marks</span>
+            <span className="truncate">Exams</span>
           </button>
 
           <button
@@ -534,28 +567,55 @@ export function TeachMarksScreen() {
               setSectionMode('rats');
               setActiveExamId(null);
             }}
-            className={`min-h-[44px] px-3 rounded-[14px] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-all ${
+            className={`min-h-[44px] px-2.5 sm:px-3 rounded-[14px] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all ${
               sectionMode === 'rats'
                 ? 'bg-gradient-to-b from-[#1b5cff] to-[#0038c7] text-white shadow-[0_6px_14px_-6px_rgba(0,56,199,0.55)]'
                 : 'text-[var(--mh-text)]/80 hover:text-[var(--mh-navy)]'
             }`}
           >
             <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Random Assessment Tests</span>
+            <span className="truncate">RATs</span>
           </button>
+
+          {academicControl && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sectionMode === 'manage'}
+              onClick={() => {
+                setSectionMode('manage');
+                setActiveExamId(null);
+              }}
+              className={`min-h-[44px] px-2.5 sm:px-3 rounded-[14px] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all ${
+                sectionMode === 'manage'
+                  ? 'bg-gradient-to-b from-[#1b5cff] to-[#0038c7] text-white shadow-[0_6px_14px_-6px_rgba(0,56,199,0.55)]'
+                  : 'text-[var(--mh-text)]/80 hover:text-[var(--mh-navy)]'
+              }`}
+            >
+              <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Manage</span>
+            </button>
+          )}
         </div>
 
         {/* SECTION 1: RANDOM ASSESSMENT TESTS (RATs) */}
         {sectionMode === 'rats' && <RatManagerPanel />}
 
-        {/* SECTION 2: FORMAL EXAMS TILES LIST OR MARKS ENTRY GRID */}
+        {/* SECTION 2: MANAGE & PUBLISH EXAMS (DOS / Head Teacher / Platform Admin) */}
+        {sectionMode === 'manage' && academicControl && <ExamsManagerSection />}
+
+        {/* SECTION 3: FORMAL EXAMS TILES LIST OR MARKS ENTRY GRID */}
         {sectionMode === 'exams' && (
           <>
             {sortedExams.length === 0 ? (
               <EmptyState
                 icon={ClipboardEdit}
                 title="No exams created yet"
-                description="Create an exam in Exams & Publish before subject marks can be entered."
+                description={
+                  academicControl
+                    ? 'Open the Manage tab above to create your first exam and start entering marks.'
+                    : 'Your Director of Studies (DOS) has not created an exam yet.'
+                }
               />
             ) : !activeExam || activeExam.body?.closed === true || activeEligibleEntries.length === 0 ? (
               /* EXAM TILES LANDING VIEW */
@@ -578,7 +638,10 @@ export function TeachMarksScreen() {
                     const body = examDoc.body ?? {};
                     const examId = String(body.id ?? getDocIdFromPath(examDoc.path));
                     const title = String(body.title ?? body.name ?? examId);
-                    const isPublished = body.closed === true;
+                    const isClosed = body.closed === true;
+                    const vis = getExamVisibility(body);
+                    const isPublishedToAll = isClosed && vis === 'all';
+                    const isPendingRelease = !isPublishedToAll;
                     const examGrades = Array.isArray(body.grades)
                       ? (body.grades as unknown[]).map(String).filter(Boolean)
                       : [];
@@ -587,7 +650,7 @@ export function TeachMarksScreen() {
                       Array.isArray(body.subjects) &&
                       body.subjects.length > 0;
                     const eligible = getExamParticipatingAssignments(examDoc, assignEntries);
-                    const canEnterMarks = !isPublished && eligible.length > 0;
+                    const canEnterMarks = !isClosed && eligible.length > 0;
                     const firstGrade = eligible[0]?.grade ?? examGrades[0] ?? '';
 
                     return (
@@ -598,10 +661,17 @@ export function TeachMarksScreen() {
                       >
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <Pill tone={isPublished ? 'ee' : 'ae'}>
-                              {isPublished ? 'Published' : 'Open for marks'}
-                            </Pill>
-                            <Pill tone={isSelectedSubjects ? 'me' : 'primary'}>
+                            {isPublishedToAll ? (
+                              <Pill tone="ee">Published</Pill>
+                            ) : isClosed ? (
+                              <Pill tone="ae">Pending release</Pill>
+                            ) : (
+                              <>
+                                <Pill tone="primary">Open for marks</Pill>
+                                <Pill tone="ae">Pending release</Pill>
+                              </>
+                            )}
+                            <Pill tone={isSelectedSubjects ? 'me' : 'neutral'}>
                               {isSelectedSubjects
                                 ? `${(body.subjects as unknown[]).length} selected subjects`
                                 : 'Full exam · All subjects'}
@@ -618,7 +688,7 @@ export function TeachMarksScreen() {
                               : 'All active school classes'}
                           </p>
 
-                          {!isPublished && !canEnterMarks && (
+                          {!isClosed && !canEnterMarks && (
                             <p className="text-[11px] font-bold text-[var(--mh-ae)] flex items-center gap-1.5 pt-0.5">
                               <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               <span>
@@ -626,10 +696,15 @@ export function TeachMarksScreen() {
                               </span>
                             </p>
                           )}
+                          {isClosed && isPendingRelease && (
+                            <p className="text-[11px] font-bold text-[var(--mh-ae)]">
+                              Marked complete — awaiting DOS release to learners.
+                            </p>
+                          )}
                         </div>
 
-                        <div className="flex items-center justify-end shrink-0">
-                          {isPublished ? (
+                        <div className="flex items-center justify-end gap-2 shrink-0">
+                          {isClosed ? (
                             <button
                               type="button"
                               onClick={() => {

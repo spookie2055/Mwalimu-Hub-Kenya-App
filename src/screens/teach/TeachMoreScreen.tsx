@@ -259,9 +259,9 @@ export function TeachMoreScreen() {
     ...(academicControl
       ? [
           {
-            to: '/teach/exams',
-            label: 'Exams',
-            subtitle: 'DOS academic control',
+            to: '/teach/exams?tab=manage',
+            label: 'Manage exams',
+            subtitle: 'Create, publish & control',
             icon: Award,
             tone: 'bg-[#d9a21b]/18 text-[#9a6e04] dark:bg-[#d9a21b]/25 dark:text-[#f6c445]',
           },

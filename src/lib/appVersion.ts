@@ -104,13 +104,15 @@ export function shouldAutoOpenWhatsNew(params: {
   releaseIdChanged?: boolean;
 }): boolean {
   const cur = params.currentMarker.trim();
-  const prev = params.previousMarker.trim();
   const ack = params.ackKey.trim();
   if (!cur) return false;
-  if (ack && ack === cur) return false;
-  if (params.hasUpdParam || params.releaseIdChanged) return true;
-  // Open immediately when an older installed version/build transitions to a new one
-  return Boolean(prev && prev !== cur);
+  if (ack && ack === cur && !params.releaseIdChanged) return false;
+  if (params.releaseIdChanged) return true;
+  // Compare base semver (before '::') so build/commit SHA churn on refresh never re-opens the popup
+  const curVer = cur.split('::')[0] || '';
+  const ackVer = ack ? ack.split('::')[0] || '' : '';
+  if (curVer && ackVer && compareSemver(curVer, ackVer) > 0) return true;
+  return false;
 }
 
 export interface AppReleaseGovernanceDoc {

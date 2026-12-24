@@ -42,6 +42,7 @@ const COMMIT_SHA_STORAGE_KEY = 'mh_acknowledged_commit_sha';
 const PREV_UPDATE_MARKER_KEY = 'mh_prev_update_marker';
 const WHATS_NEW_ACK_STORAGE_KEY = 'mh_whats_new_ack_key';
 export const WHATS_NEW_ACK_RELEASE_KEY = 'mh_whats_new_ack_release_id';
+export const WHATS_NEW_ACK_IDS_KEY = 'mh_whats_new_ack_ids';
 const AUTO_APPLIED_SESSION_KEY = 'mh_auto_applied_marker';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -102,6 +103,58 @@ function writeStoredBuildId(buildId: string): void {
 
 function writeAckWhatsNewKey(key: string): void {
   writeStoredValue(WHATS_NEW_ACK_STORAGE_KEY, key);
+}
+
+function getScopedAckIdsKey(userId?: string | null): string {
+  const clean = (userId || '').trim();
+  return clean ? `${WHATS_NEW_ACK_IDS_KEY}::${clean}` : WHATS_NEW_ACK_IDS_KEY;
+}
+
+export function readAcknowledgedReleaseIds(userId?: string | null): string[] {
+  if (typeof window === 'undefined') return [];
+  const ids = new Set<string>();
+  const singleGlobal = readStoredValue(WHATS_NEW_ACK_RELEASE_KEY);
+  if (singleGlobal) ids.add(singleGlobal);
+  for (const key of [WHATS_NEW_ACK_IDS_KEY, getScopedAckIdsKey(userId)]) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === 'string' && item.trim()) ids.add(item.trim());
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+  return Array.from(ids);
+}
+
+export function isReleaseAcknowledged(releaseId: string, userId?: string | null): boolean {
+  const clean = releaseId.trim();
+  if (!clean) return false;
+  return readAcknowledgedReleaseIds(userId).includes(clean);
+}
+
+export function recordReleaseAcknowledged(
+  releaseIds: ReadonlyArray<string>,
+  userId?: string | null
+): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = releaseIds.map((id) => id.trim()).filter(Boolean);
+  if (cleaned.length === 0) return;
+  writeStoredValue(WHATS_NEW_ACK_RELEASE_KEY, cleaned[0]);
+  for (const key of [WHATS_NEW_ACK_IDS_KEY, getScopedAckIdsKey(userId)]) {
+    try {
+      const existing = readAcknowledgedReleaseIds(key === WHATS_NEW_ACK_IDS_KEY ? null : userId);
+      const merged = Array.from(new Set([...cleaned, ...existing])).slice(0, 60);
+      window.localStorage.setItem(key, JSON.stringify(merged));
+    } catch {
+      // ignore storage quota / privacy mode errors
+    }
+  }
 }
 
 export interface WhatsNewFeatureItem {
@@ -1136,41 +1189,59 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     applyApprovedUpdate,
   ]);
 
-  // Automatic "What's New" popup gating: opens immediately whenever a genuinely new
-  // version/build/release lands — including mid-session — and never re-opens after dismiss.
+  // Automatic "What's New" popup gating:
+  // - Only opens for signed-in users when a genuinely new release ID or higher version
+  //   has NOT been dismissed/minimized yet (e.g. they logged in before the update landed).
+  // - Once minimized or dismissed, refreshing the page NEVER re-opens it unless a new update arrives.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const userId = profile?.id;
+    if (!userId) return;
+
+    const currentVer = normalizeVersionString(CURRENT_RELEASE.version);
+    const ackReleaseVersionKey = `ver:${currentVer}`;
+    const alreadyAckedThisRelease =
+      isReleaseAcknowledged(CURRENT_RELEASE.id, userId) ||
+      isReleaseAcknowledged(ackReleaseVersionKey, userId);
+
+    // Check if remote version.json or GitHub advertises a strictly newer semver version
+    const remoteVer = normalizeVersionString(
+      latestRelease?.version || versionManifest?.version || ''
+    );
+    const hasUnackedNewerRemote =
+      Boolean(remoteVer && compareSemver(remoteVer, currentVer) > 0) &&
+      !isReleaseAcknowledged(`ver:${remoteVer}`, userId);
+
+    if (alreadyAckedThisRelease && !hasUnackedNewerRemote) {
+      return;
+    }
+
+    const promptToken = `${userId}::${CURRENT_RELEASE.id}::${hasUnackedNewerRemote ? remoteVer : currentVer}`;
+    if (lastAutoPromptedMarkerRef.current === promptToken) {
+      return;
+    }
+
     const prevMarker = readStoredValue(PREV_UPDATE_MARKER_KEY);
     const ackKey = readStoredValue(WHATS_NEW_ACK_STORAGE_KEY);
-    const ackReleaseId = readStoredValue(WHATS_NEW_ACK_RELEASE_KEY);
-    const releaseIdChanged = ackReleaseId !== CURRENT_RELEASE.id;
+    const releaseIdChanged = !alreadyAckedThisRelease || hasUnackedNewerRemote;
 
-    if (ackKey === currentUpdateMarker && !releaseIdChanged && !hasUpdParamFlag) {
-      return;
-    }
-    if (lastAutoPromptedMarkerRef.current === `${currentUpdateMarker}::${CURRENT_RELEASE.id}`) {
-      return;
-    }
-
-    const shouldOpen =
-      releaseIdChanged ||
-      shouldAutoOpenWhatsNew({
-        currentMarker: currentUpdateMarker,
-        previousMarker: prevMarker,
-        ackKey,
-        hasUpdParam: hasUpdParamFlag,
-        releaseIdChanged,
-      });
+    const shouldOpen = shouldAutoOpenWhatsNew({
+      currentMarker: hasUnackedNewerRemote ? remoteVer : currentVer,
+      previousMarker: prevMarker,
+      ackKey,
+      hasUpdParam: false,
+      releaseIdChanged,
+    });
 
     if (shouldOpen) {
-      lastAutoPromptedMarkerRef.current = `${currentUpdateMarker}::${CURRENT_RELEASE.id}`;
-      writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
+      lastAutoPromptedMarkerRef.current = promptToken;
+      writeStoredValue(PREV_UPDATE_MARKER_KEY, hasUnackedNewerRemote ? remoteVer : currentVer);
       const timer = window.setTimeout(() => {
         setWhatsNewOpen(true);
-      }, 280);
+      }, 320);
       return () => window.clearTimeout(timer);
     }
-  }, [hasUpdParamFlag, releaseInfo, versionManifest, currentUpdateMarker]);
+  }, [profile?.id, hasUpdParamFlag, latestRelease?.version, versionManifest?.version, currentUpdateMarker]);
 
   const whatsNewFeatures = useMemo<WhatsNewFeatureItem[]>(() => {
     const rawNotes = (
@@ -1198,12 +1269,22 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dismissWhatsNew = useCallback(() => {
+    const userId = profile?.id;
+    const currentVer = normalizeVersionString(CURRENT_RELEASE.version);
+    const remoteVer = normalizeVersionString(
+      latestRelease?.version || versionManifest?.version || ''
+    );
+    const idsToAck = [
+      CURRENT_RELEASE.id,
+      `ver:${currentVer}`,
+      ...(remoteVer ? [`ver:${remoteVer}`] : []),
+    ];
     writeAckWhatsNewKey(currentUpdateMarker);
     writeStoredValue(PREV_UPDATE_MARKER_KEY, currentUpdateMarker);
-    writeStoredValue(WHATS_NEW_ACK_RELEASE_KEY, CURRENT_RELEASE.id);
-    lastAutoPromptedMarkerRef.current = `${currentUpdateMarker}::${CURRENT_RELEASE.id}`;
+    recordReleaseAcknowledged(idsToAck, userId);
+    lastAutoPromptedMarkerRef.current = `${userId || ''}::${CURRENT_RELEASE.id}::${remoteVer || currentVer}`;
     setWhatsNewOpen(false);
-  }, [currentUpdateMarker]);
+  }, [profile?.id, currentUpdateMarker, latestRelease?.version, versionManifest?.version]);
 
   const autoUpdating = Boolean(
     updating || checking || apkDownloading || updateStage === 'syncing' || updateStage === 'applying'

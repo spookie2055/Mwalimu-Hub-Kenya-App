@@ -807,8 +807,8 @@ export function TeachOverviewScreen() {
 
   const marksTarget =
     activeClassFilter !== 'all'
-      ? `/teach/marks?grade=${encodeURIComponent(activeClassFilter)}`
-      : '/teach/marks';
+      ? `/teach/exams?grade=${encodeURIComponent(activeClassFilter)}`
+      : '/teach/exams';
 
   const quickActions: QuickActionTile[] = [
     {
@@ -1111,7 +1111,7 @@ export function TeachOverviewScreen() {
               value={loadingExams ? '—' : openExamsCount}
               sublabel={`${publishedChronological.length} published`}
               gradientClass="bg-gradient-to-b from-[#0b6e47] to-[#085235]"
-              to={academicControl ? '/teach/exams' : '/teach/marks'}
+              to="/teach/exams"
             />
 
             <StatTile
@@ -1289,8 +1289,8 @@ export function TeachOverviewScreen() {
             <section className="space-y-3 rise" style={{ animationDelay: '100ms' }}>
               <SectionHeader
                 title="My classes & subjects"
-                actionLabel="Enter marks"
-                actionTo="/teach/marks"
+                actionLabel="Open exams"
+                actionTo="/teach/exams"
               />
 
               {loadingLearners ? (
@@ -1333,7 +1333,7 @@ export function TeachOverviewScreen() {
                           <span>Learners</span>
                         </Link>
                         <Link
-                          to={`/teach/marks?grade=${encodeURIComponent(item.grade)}`}
+                          to={`/teach/exams?grade=${encodeURIComponent(item.grade)}`}
                           className="btn-primary flex-1 !min-h-[46px] !px-3 text-xs"
                         >
                           <ClipboardEdit className="h-4 w-4" aria-hidden="true" />
@@ -1444,10 +1444,10 @@ export function TeachOverviewScreen() {
                         No published exam marks available yet.
                       </p>
                       <Link
-                        to={academicControl ? '/teach/exams' : '/teach/marks'}
+                        to="/teach/exams"
                         className="btn-primary !min-h-[46px] text-xs"
                       >
-                        <span>{academicControl ? 'Open exams' : 'Enter marks'}</span>
+                        <span>Open exams</span>
                       </Link>
                     </div>
                   ) : (

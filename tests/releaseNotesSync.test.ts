@@ -16,8 +16,9 @@ test('package.json, public/version.json, and CURRENT_RELEASE versions are strict
 
   assert.equal(pkg.version, CURRENT_RELEASE.version);
   assert.equal(manifest.version, CURRENT_RELEASE.version);
-  assert.match(manifest.notes, /What's New/i);
-  assert.match(manifest.notes, /8:00 am/i);
+  assert.match(manifest.notes, /popup/i);
+  assert.match(manifest.notes, /Exams/i);
+  assert.match(manifest.notes, /2026 Term 3/i);
   assert.doesNotMatch(manifest.notes, /friendly blue bird guide/i);
 });
 

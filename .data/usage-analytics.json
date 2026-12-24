@@ -299,6 +299,66 @@
       "feature": "",
       "label": "",
       "ts": 1797846890359
+    },
+    {
+      "id": "ua_my1t4if9_19wv",
+      "sessionId": "ses_my1sqf5f_tw51q4",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798131595077
+    },
+    {
+      "id": "ua_my1t5sq0_fu4h",
+      "sessionId": "ses_my1sqf5f_tw51q4",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798131655080
+    },
+    {
+      "id": "ua_my1t730t_p155",
+      "sessionId": "ses_my1sqf5f_tw51q4",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798131715085
+    },
+    {
+      "id": "ua_my1t8dbh_j32k",
+      "sessionId": "ses_my1sqf5f_tw51q4",
+      "userId": "10f1b496-00a5-4cb7-bfef-29fd53a2050a",
+      "username": "heskey.hamstring@admin",
+      "name": "Hartman",
+      "role": "platform_admin",
+      "trole": "subject",
+      "schoolId": "platform",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798131775085
     }
   ],
   "users": {
@@ -311,11 +371,12 @@
       "schoolId": "platform",
       "loginCount": 0,
       "lastLoginAt": 0,
-      "lastSeenAt": 1797846890359,
-      "totalEvents": 15,
+      "lastSeenAt": 1798131775085,
+      "totalEvents": 19,
       "dailyVisits": {
         "2026-12-18": 10,
-        "2026-12-21": 5
+        "2026-12-21": 5,
+        "2026-12-24": 4
       },
       "screenCounts": {
         "/": 2,
