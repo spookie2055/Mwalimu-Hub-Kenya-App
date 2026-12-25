@@ -7,6 +7,7 @@ import {
   Coffee,
   Download,
   FileStack,
+  Hash,
   Pencil,
   Plus,
   ShieldCheck,
@@ -29,7 +30,9 @@ import {
 import { useSchoolBrandSettings } from '../../components/teach/SchoolPrintShell';
 import {
   TimetableAutofillModal,
+  TimetableClashesModal,
   TimetableSlotModal,
+  TimetableTeacherCodesModal,
   TimetableTimesModal,
 } from '../../components/teach/TimetableModals';
 import { useAuth } from '../../context/AuthContext';
@@ -57,6 +60,7 @@ import {
   JSS_GRADES,
   UPPER_PRIMARY_GRADES,
   autoFillTimetableSlots,
+  autoFixTimetableClashes,
   buildCrossLevelClashIndex,
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
@@ -72,11 +76,14 @@ import {
   getWholeColumnRoutineLabel,
   isClubCell,
   isNonTeachingPeriod,
+  listCrossLevelClashPairs,
   normalizeClubConfig,
   normalizePeriodsByLevel,
   normalizeSlots,
+  normalizeTeacherCodes,
   sortTimetableGrades,
   type ClubConfig,
+  type CrossLevelClashSlot,
   type DayKey,
   type PeriodKind,
   type PeriodsByLevel,
@@ -251,6 +258,8 @@ export function TeachTimetableScreen() {
   const [editingSlot, setEditingSlot] = useState<EditingSlotTarget | null>(null);
   const [timesModal, setTimesModal] = useState<TimesModalTarget | null>(null);
   const [showAutofillModal, setShowAutofillModal] = useState(false);
+  const [showClashesModal, setShowClashesModal] = useState(false);
+  const [showTeacherCodesModal, setShowTeacherCodesModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSavedTs, setLastSavedTs] = useState<number | null>(null);
 
@@ -323,7 +332,15 @@ export function TeachTimetableScreen() {
     [ttDoc, periodsByLevel]
   );
 
-  const teacherEntries = useMemo(() => buildTeacherCodeEntries(teachers), [teachers]);
+  const teacherCodes = useMemo(
+    () => normalizeTeacherCodes(ttDoc?.body?.teacherCodes),
+    [ttDoc]
+  );
+
+  const teacherEntries = useMemo(
+    () => buildTeacherCodeEntries(teachers, teacherCodes),
+    [teachers, teacherCodes]
+  );
   const teacherLookup = useMemo(
     () => buildTeacherCodeLookup(teacherEntries),
     [teacherEntries]
@@ -331,6 +348,11 @@ export function TeachTimetableScreen() {
 
   const clashIndex = useMemo(
     () => buildCrossLevelClashIndex(slotsMap, periodsByLevel),
+    [slotsMap, periodsByLevel]
+  );
+
+  const clashPairs = useMemo(
+    () => listCrossLevelClashPairs(slotsMap, periodsByLevel),
     [slotsMap, periodsByLevel]
   );
 
@@ -400,6 +422,7 @@ export function TeachTimetableScreen() {
     nextPeriodsByLevel: PeriodsByLevel;
     nextSlots: SlotsMap;
     nextClub: ClubConfig;
+    nextTeacherCodes?: Record<string, number>;
     successMessage: string;
   }) => {
     if (!canEdit) {
@@ -420,6 +443,7 @@ export function TeachTimetableScreen() {
         slots: slotsPatch,
         wk: [...DAYS],
         club: params.nextClub,
+        teacherCodes: params.nextTeacherCodes ?? teacherCodes,
         lv: level,
         by: savedBy,
         ts,
@@ -515,6 +539,86 @@ export function TeachTimetableScreen() {
     if (ok) setShowAutofillModal(false);
   };
 
+  const handleSaveTeacherCodes = async (nextCodes: Record<string, number>) => {
+    const ok = await persistTimetable({
+      nextPeriodsByLevel: periodsByLevel,
+      nextSlots: slotsMap,
+      nextClub: clubConfig,
+      nextTeacherCodes: nextCodes,
+      successMessage: 'Teacher numbers updated.',
+    });
+    if (ok) setShowTeacherCodesModal(false);
+  };
+
+  const handleAutoFixClashes = async () => {
+    const { nextSlots, fixedCount, remainingClashes } = autoFixTimetableClashes({
+      slotsMap,
+      periodsByLevel,
+      clubConfig,
+    });
+    if (fixedCount === 0) {
+      showError(
+        remainingClashes > 0
+          ? 'No free clash-free slot was available. Edit or clear a colliding lesson below.'
+          : 'No clashes to fix.'
+      );
+      return;
+    }
+    const message =
+      remainingClashes === 0
+        ? `Fixed all clashes (${fixedCount} lesson${fixedCount === 1 ? '' : 's'} moved).`
+        : `Moved ${fixedCount} lesson${fixedCount === 1 ? '' : 's'}. ${remainingClashes} clash${
+            remainingClashes === 1 ? '' : 'es'
+          } still need manual review.`;
+    await persistTimetable({
+      nextPeriodsByLevel: periodsByLevel,
+      nextSlots,
+      nextClub: clubConfig,
+      successMessage: message,
+    });
+  };
+
+  const handleEditClashSlot = (slot: CrossLevelClashSlot, day: DayKey) => {
+    const targetPeriod = periodsByLevel[slot.level].find((p) => p.id === slot.periodId) ?? {
+      id: slot.periodId,
+      label: formatTimeRange12h(slot.start, slot.end) || slot.periodId,
+      start: slot.start,
+      end: slot.end,
+      kind: 'lesson' as const,
+      isBreak: false,
+      isClub: false,
+    };
+    setShowClashesModal(false);
+    setEditingSlot({
+      grade: slot.grade,
+      day,
+      period: targetPeriod,
+      current: slot.slot,
+      allowTargetPick: true,
+    });
+  };
+
+  const handleClearClashSlot = async (slot: CrossLevelClashSlot, day: DayKey) => {
+    const nextSlots: SlotsMap = structuredClone(slotsMap);
+    const existingGradeKey =
+      Object.keys(nextSlots).find((k) => gradesMatch(k, slot.grade)) ?? slot.gradeKey;
+    if (nextSlots[existingGradeKey]?.[day]) {
+      delete nextSlots[existingGradeKey][day][slot.periodId];
+      if (Object.keys(nextSlots[existingGradeKey][day]).length === 0) {
+        delete nextSlots[existingGradeKey][day];
+      }
+      if (Object.keys(nextSlots[existingGradeKey]).length === 0) {
+        delete nextSlots[existingGradeKey];
+      }
+    }
+    await persistTimetable({
+      nextPeriodsByLevel: periodsByLevel,
+      nextSlots,
+      nextClub: clubConfig,
+      successMessage: `Cleared ${slot.grade} ${slot.slot.subj} to resolve clash.`,
+    });
+  };
+
   const openQuickAddLesson = () => {
     const defaultGrade =
       activeTab === 'by_class' || activeTab === 'student'
@@ -554,6 +658,7 @@ export function TeachTimetableScreen() {
       slotsMap,
       clubConfig,
       teachers,
+      teacherCodes,
       levels: includeClassPages ? ['jss', 'upper'] : levelsToExport,
       includeClassPages,
       preparedBy: preparedByName,
@@ -577,6 +682,7 @@ export function TeachTimetableScreen() {
         slotsMap,
         clubConfig,
         teachers,
+        teacherCodes,
         studentPrivacy: activeTab === 'student',
         filename: `${schoolSlug}-${formatGradeLabel(selectedGrade)
           .toLowerCase()
@@ -909,9 +1015,21 @@ export function TeachTimetableScreen() {
         </div>
 
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50/60 dark:bg-[#11192e] border-t border-[var(--mh-line)]">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-slate-200 mb-2">
-            Teachers
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-navy)] dark:text-slate-200">
+              Teachers
+            </p>
+            {canEdit && teachers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowTeacherCodesModal(true)}
+                className="min-h-[30px] px-2.5 rounded-[10px] border border-[var(--mh-line)] bg-white dark:bg-[#17213a] text-[11px] font-extrabold text-[var(--mh-primary)] inline-flex items-center gap-1 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" />
+                <span>Edit teacher numbers</span>
+              </button>
+            )}
+          </div>
           {shownTeachers.length === 0 ? (
             <p className="text-xs text-[var(--mh-muted)]">
               Add teachers on the Teachers screen to populate numbered teacher codes.
@@ -1554,6 +1672,14 @@ export function TeachTimetableScreen() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowTeacherCodesModal(true)}
+                  className="btn-tonal !min-h-[44px] !text-xs"
+                >
+                  <Hash className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Teacher numbers</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowAutofillModal(true)}
                   className="min-h-[44px] px-3.5 rounded-[14px] border border-[#d9a21b]/45 bg-[var(--mh-ae-bg)] text-xs font-extrabold text-[var(--mh-ae)] inline-flex items-center gap-1.5"
                 >
@@ -1608,12 +1734,15 @@ export function TeachTimetableScreen() {
               label="Cross-level clashes"
               value={clashIndex.totalClashes}
               sublabel={
-                clashIndex.crossLevelClashes > 0
-                  ? `${clashIndex.crossLevelClashes} Primary↔JSS`
+                clashIndex.totalClashes > 0
+                  ? clashIndex.crossLevelClashes > 0
+                    ? `${clashIndex.crossLevelClashes} Primary↔JSS · Tap to fix`
+                    : 'Tap to fix clashes'
                   : 'Real-clock checked'
               }
               delta={clashIndex.totalClashes > 0 ? 'Fix' : 'Clear'}
               deltaTone={clashIndex.totalClashes > 0 ? 'be' : 'ee'}
+              onClick={() => setShowClashesModal(true)}
               gradientClass={
                 clashIndex.totalClashes > 0
                   ? 'bg-gradient-to-b from-[#c9372e] to-[#a82a22]'
@@ -1725,6 +1854,31 @@ export function TeachTimetableScreen() {
           }
           onClose={() => {
             if (!saving) setShowAutofillModal(false);
+          }}
+        />
+      )}
+
+      {showClashesModal && (
+        <TimetableClashesModal
+          clashes={clashPairs}
+          canEdit={canEdit}
+          saving={saving}
+          onAutoFixAll={() => void handleAutoFixClashes()}
+          onEditSlot={handleEditClashSlot}
+          onClearSlot={(slot, day) => void handleClearClashSlot(slot, day)}
+          onClose={() => {
+            if (!saving) setShowClashesModal(false);
+          }}
+        />
+      )}
+
+      {canEdit && showTeacherCodesModal && (
+        <TimetableTeacherCodesModal
+          entries={teacherEntries}
+          saving={saving}
+          onSave={(nextCodes) => void handleSaveTeacherCodes(nextCodes)}
+          onClose={() => {
+            if (!saving) setShowTeacherCodesModal(false);
           }}
         />
       )}

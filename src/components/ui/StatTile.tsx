@@ -105,7 +105,7 @@ export function StatTile({
       <button
         type="button"
         onClick={handlePress}
-        className={`group ${layoutClasses} ${
+        className={`group cursor-pointer ${layoutClasses} ${
           variant === 'centered' ? 'text-center' : 'text-left'
         } hover:-translate-y-0.5 hover:shadow-[0_12px_26px_-10px_rgba(var(--mh-primary-rgb),0.32),0_0_16px_-6px_rgba(var(--mh-primary-rgb),0.26)] active:scale-[0.975] active:opacity-90 ${className}`.trim()}
       >

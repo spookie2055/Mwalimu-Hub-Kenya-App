@@ -3,6 +3,9 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  Hash,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
@@ -27,17 +30,20 @@ import {
   isNonTeachingPeriod,
   sortPeriodsByStartTime,
   type ClubConfig,
+  type CrossLevelClashPair,
+  type CrossLevelClashSlot,
   type DayKey,
   type PeriodKind,
   type PeriodsByLevel,
   type SlotsMap,
+  type TeacherCodeEntry,
   type TimetableLevel,
   type TimetablePeriod,
   type TimetableSlotData,
 } from '../../lib/timetableHelpers';
 import type { UserProfile } from '../../types/app';
 import { M3FullScreenPage } from '../m3/M3FullScreenPage';
-import { Chip, GlassCard, SaveButton, Sheet } from '../ui';
+import { Chip, GlassCard, Pill, SaveButton, Sheet } from '../ui';
 
 /* -------------------------------------------------------------------------- */
 /*  1. Add / Edit Lesson Cell Bottom Sheet (with Cross-Level Clash Guard)     */
@@ -1111,6 +1117,361 @@ export function TimetableAutofillModal({
           </div>
         </div>
       </div>
+    </Sheet>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Cross-Level Clash Resolver Sheet                                       */
+/* -------------------------------------------------------------------------- */
+
+interface TimetableClashesModalProps {
+  clashes: ReadonlyArray<CrossLevelClashPair>;
+  canEdit: boolean;
+  saving: boolean;
+  onAutoFixAll: () => void;
+  onEditSlot: (slot: CrossLevelClashSlot, day: DayKey) => void;
+  onClearSlot: (slot: CrossLevelClashSlot, day: DayKey) => void;
+  onClose: () => void;
+}
+
+export function TimetableClashesModal({
+  clashes,
+  canEdit,
+  saving,
+  onAutoFixAll,
+  onEditSlot,
+  onClearSlot,
+  onClose,
+}: TimetableClashesModalProps) {
+  const crossCount = clashes.filter((c) => c.crossLevel).length;
+
+  const renderSlotCard = (slot: CrossLevelClashSlot, day: DayKey) => {
+    const timeText = formatTimeRange12h(slot.start, slot.end) || slot.periodId;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] dark:bg-[#11192e] px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100 truncate">
+            {slot.grade} · {slot.slot.subj}
+          </p>
+          <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">
+            {timeText} · {slot.level === 'jss' ? 'JSS' : 'Upper Primary'}
+            {slot.slot.room ? ` · ${slot.slot.room}` : ''}
+          </p>
+        </div>
+        {canEdit && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onEditSlot(slot, day)}
+              className="min-h-[34px] px-2.5 rounded-[10px] border border-[var(--mh-line)] bg-[var(--mh-bg)] dark:bg-[#17213a] text-[11px] font-extrabold text-[var(--mh-navy)] dark:text-slate-100 inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              <span>Edit</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onClearSlot(slot, day)}
+              className="min-h-[34px] px-2.5 rounded-[10px] border border-[var(--mh-be)]/30 bg-[var(--mh-be-bg)] text-[11px] font-extrabold text-[var(--mh-be)] inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              <span>Clear</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={clashes.length > 0 ? `Fix timetable clashes (${clashes.length})` : 'Timetable clashes'}
+      subtitle={
+        clashes.length > 0
+          ? `${crossCount} Primary↔JSS conflict${crossCount === 1 ? '' : 's'} checked against real clock times.`
+          : 'All lessons across Upper Primary and JSS are clash-free.'
+      }
+      maxWidthClass="min-[600px]:max-w-xl"
+    >
+      <div className="space-y-4">
+        {clashes.length === 0 ? (
+          <div className="rounded-[18px] border border-[var(--mh-ee)]/35 bg-[var(--mh-ee-bg)] p-5 text-center space-y-2">
+            <CheckCircle2 className="h-8 w-8 text-[var(--mh-ee)] mx-auto" aria-hidden="true" />
+            <p className="text-sm font-extrabold text-[var(--mh-ee)]">
+              All clear — zero clashes!
+            </p>
+            <p className="text-xs text-[var(--mh-muted)]">
+              No teacher is double-booked across Upper Primary or JSS at the same clock time.
+            </p>
+          </div>
+        ) : (
+          <>
+            {canEdit && (
+              <div className="rounded-[16px] border border-[var(--mh-primary)]/25 bg-[rgba(var(--mh-primary-rgb),0.07)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
+                    One-click automatic fix
+                  </p>
+                  <p className="text-[11px] text-[var(--mh-muted)]">
+                    Moves colliding lessons to free, clash-free slots in the same class without touching breaks or CLUBS.
+                  </p>
+                </div>
+                <SaveButton
+                  saving={saving}
+                  idleLabel="Auto-fix all clashes"
+                  savingLabel="Fixing..."
+                  onClick={onAutoFixAll}
+                  className="!min-h-[44px] !px-4 !text-xs shrink-0"
+                />
+              </div>
+            )}
+
+            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+              {clashes.map((clash) => (
+                <div
+                  key={clash.id}
+                  className="rounded-[18px] border border-[var(--mh-be)]/35 bg-[var(--mh-be-bg)]/60 dark:bg-red-950/20 p-3.5 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[var(--mh-be)] flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{clash.teacherName}</span>
+                      </p>
+                      <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                        {DAY_FULL[clash.day]}
+                      </p>
+                    </div>
+                    <Pill tone={clash.crossLevel ? 'be' : 'ae'}>
+                      {clash.crossLevel ? 'Primary ↔ JSS' : 'Same level'}
+                    </Pill>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    {renderSlotCard(clash.a, clash.day)}
+                    {renderSlotCard(clash.b, clash.day)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="flex items-center justify-end pt-3 border-t border-[var(--mh-line)]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="btn-tonal !min-h-[46px] !px-5 !text-xs"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  5. Edit Teacher Number Allocation Sheet                                   */
+/* -------------------------------------------------------------------------- */
+
+interface TimetableTeacherCodesModalProps {
+  entries: ReadonlyArray<TeacherCodeEntry>;
+  saving: boolean;
+  onSave: (codes: Record<string, number>) => void;
+  onClose: () => void;
+}
+
+export function TimetableTeacherCodesModal({
+  entries,
+  saving,
+  onSave,
+  onClose,
+}: TimetableTeacherCodesModalProps) {
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const entry of entries) {
+      init[entry.teacher.id] = String(entry.code);
+    }
+    return init;
+  });
+
+  const validation = useMemo(() => {
+    const seen = new Map<number, string[]>();
+    const invalidIds = new Set<string>();
+    const parsed: Record<string, number> = {};
+
+    for (const entry of entries) {
+      const id = entry.teacher.id;
+      const raw = (drafts[id] ?? '').trim();
+      const num = Number(raw);
+      if (!raw || !Number.isInteger(num) || num < 1 || num > 999) {
+        invalidIds.add(id);
+        continue;
+      }
+      parsed[id] = num;
+      const list = seen.get(num) ?? [];
+      list.push(id);
+      seen.set(num, list);
+    }
+
+    const duplicateIds = new Set<string>();
+    const duplicateNumbers: number[] = [];
+    for (const [num, ids] of seen.entries()) {
+      if (ids.length > 1) {
+        duplicateNumbers.push(num);
+        ids.forEach((id) => duplicateIds.add(id));
+      }
+    }
+
+    return {
+      parsed,
+      invalidIds,
+      duplicateIds,
+      duplicateNumbers: duplicateNumbers.sort((a, b) => a - b),
+      hasErrors: invalidIds.size > 0 || duplicateIds.size > 0,
+    };
+  }, [entries, drafts]);
+
+  const handleAutoNumber = () => {
+    const sorted = [...entries].sort((a, b) =>
+      (a.teacher.name || a.teacher.username).localeCompare(b.teacher.name || b.teacher.username)
+    );
+    const next: Record<string, string> = {};
+    sorted.forEach((entry, idx) => {
+      next[entry.teacher.id] = String(idx + 1);
+    });
+    setDrafts(next);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (validation.hasErrors) return;
+    onSave(validation.parsed);
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Edit teacher numbers"
+      subtitle="Customize the number shown beside each teacher's subjects across Master, Class, and PDF timetables."
+      maxWidthClass="min-[600px]:max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mh-muted)]">
+            <Hash className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
+            <span>Each teacher needs a unique number (1–999)</span>
+          </span>
+          <button
+            type="button"
+            disabled={saving || entries.length === 0}
+            onClick={handleAutoNumber}
+            className="btn-tonal !min-h-[38px] !px-3 !text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Auto-number (A–Z)</span>
+          </button>
+        </div>
+
+        {validation.duplicateNumbers.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-[14px] border border-[var(--mh-be)]/40 bg-[var(--mh-be-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--mh-be)] flex items-center gap-2"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Duplicate teacher number{validation.duplicateNumbers.length === 1 ? '' : 's'}:{' '}
+              {validation.duplicateNumbers.join(', ')}. Make each number unique before saving.
+            </span>
+          </div>
+        )}
+
+        {entries.length === 0 ? (
+          <p className="text-xs text-[var(--mh-muted)] py-4 text-center">
+            No teachers found yet. Add teachers on the Teachers screen first.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-1">
+            {entries.map((entry) => {
+              const id = entry.teacher.id;
+              const isInvalid = validation.invalidIds.has(id);
+              const isDup = validation.duplicateIds.has(id);
+              const hasRowErr = isInvalid || isDup;
+              return (
+                <div
+                  key={id}
+                  className={`flex items-center justify-between gap-3 rounded-[14px] border px-3 py-2.5 ${
+                    hasRowErr
+                      ? 'border-[var(--mh-be)]/50 bg-[var(--mh-be-bg)]/60'
+                      : 'border-[var(--mh-line)] bg-[var(--mh-bg)] dark:bg-[#10182e]/80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100 truncate">
+                      {entry.teacher.name || entry.teacher.username}
+                    </p>
+                    <p className="text-[11px] text-[var(--mh-muted)] truncate">
+                      {entry.subjects.length > 0 ? entry.subjects.join(', ') : 'Assigned subjects'}
+                      {entry.levels.length > 0
+                        ? ` · ${entry.levels.map((l) => (l === 'jss' ? 'JSS' : 'UP')).join(' & ')}`
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <label htmlFor={`teacher-code-${id}`} className="sr-only">
+                      Number for {entry.teacher.name || entry.teacher.username}
+                    </label>
+                    <input
+                      id={`teacher-code-${id}`}
+                      type="number"
+                      min={1}
+                      max={999}
+                      step={1}
+                      inputMode="numeric"
+                      value={drafts[id] ?? ''}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [id]: e.target.value,
+                        }))
+                      }
+                      className={`w-[72px] !min-h-[42px] !px-2.5 text-center font-mono text-sm font-extrabold ${
+                        hasRowErr ? '!border-[var(--mh-be)] !text-[var(--mh-be)]' : ''
+                      }`}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--mh-line)]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="btn-tonal !min-h-[46px] !text-xs"
+          >
+            Cancel
+          </button>
+          <SaveButton
+            type="submit"
+            saving={saving}
+            disabled={validation.hasErrors || entries.length === 0}
+            idleLabel="Save numbers"
+            savingLabel="Saving..."
+            className="!min-h-[46px] !px-5 !text-xs"
+          />
+        </div>
+      </form>
     </Sheet>
   );
 }

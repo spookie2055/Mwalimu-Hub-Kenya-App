@@ -685,33 +685,76 @@ export interface TeacherCodeEntry {
 }
 
 /**
- * Assigns stable, deterministic numeric codes (1, 2, 3...) to teachers across BOTH
- * Upper Primary and JSS so Teacher #2 in Grade 5 is the same Teacher #2 in Grade 8.
+ * Sanitizes persisted custom teacher number allocations (`{ [teacherId]: positiveInteger }`).
+ */
+export function normalizeTeacherCodes(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, number> = {};
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanId = id.trim();
+    if (!cleanId) continue;
+    const num = typeof val === 'number' ? val : Number(val);
+    if (Number.isInteger(num) && num >= 1 && num <= 999) {
+      result[cleanId] = num;
+    }
+  }
+  return result;
+}
+
+/**
+ * Assigns stable numeric codes (1, 2, 3...) to teachers across BOTH Upper Primary and JSS
+ * so Teacher #2 in Grade 5 is the same Teacher #2 in Grade 8.
+ * Honors optional customCodes while keeping every teacher's code unique.
  */
 export function buildTeacherCodeEntries(
-  teachers: ReadonlyArray<UserProfile>
+  teachers: ReadonlyArray<UserProfile>,
+  customCodes?: Record<string, number>
 ): TeacherCodeEntry[] {
   const sorted = [...teachers].sort((a, b) =>
     (a.name || a.username).localeCompare(b.name || b.username)
   );
-  return sorted.map((t, idx) => {
-    const entries = getAssignEntries(t);
-    const subjSet = new Set<string>();
-    const levelSet = new Set<TimetableLevel>();
-    for (const entry of entries) {
-      levelSet.add(getLevelForGrade(entry.grade));
-      for (const s of entry.subjects) {
-        const clean = s.trim().toUpperCase();
-        if (clean) subjSet.add(clean);
-      }
+  const safeCustom = normalizeTeacherCodes(customCodes);
+  const used = new Set<number>();
+  const assigned = new Map<string, number>();
+
+  // Pass 1: honor valid, unique custom teacher numbers first
+  for (const t of sorted) {
+    const requested = safeCustom[t.id];
+    if (requested && !used.has(requested)) {
+      used.add(requested);
+      assigned.set(t.id, requested);
     }
-    return {
-      code: idx + 1,
-      teacher: t,
-      subjects: Array.from(subjSet),
-      levels: Array.from(levelSet),
-    };
-  });
+  }
+
+  // Pass 2: assign lowest unused positive integer to remaining teachers
+  let nextNum = 1;
+  for (const t of sorted) {
+    if (assigned.has(t.id)) continue;
+    while (used.has(nextNum)) nextNum += 1;
+    used.add(nextNum);
+    assigned.set(t.id, nextNum);
+  }
+
+  return sorted
+    .map((t) => {
+      const entries = getAssignEntries(t);
+      const subjSet = new Set<string>();
+      const levelSet = new Set<TimetableLevel>();
+      for (const entry of entries) {
+        levelSet.add(getLevelForGrade(entry.grade));
+        for (const s of entry.subjects) {
+          const clean = s.trim().toUpperCase();
+          if (clean) subjSet.add(clean);
+        }
+      }
+      return {
+        code: assigned.get(t.id) ?? 1,
+        teacher: t,
+        subjects: Array.from(subjSet),
+        levels: Array.from(levelSet),
+      };
+    })
+    .sort((a, b) => a.code - b.code || (a.teacher.name || a.teacher.username).localeCompare(b.teacher.name || b.teacher.username));
 }
 
 export function buildTeacherCodeLookup(
@@ -1059,6 +1102,295 @@ export function buildClashIndex(slotsMap: SlotsMap): ClashIndex {
     upper: DEFAULT_UPPER_PERIODS,
     jss: DEFAULT_JSS_PERIODS,
   });
+}
+
+export interface CrossLevelClashSlot {
+  gradeKey: string;
+  grade: string;
+  level: TimetableLevel;
+  periodId: string;
+  start: string;
+  end: string;
+  slot: TimetableSlotData;
+}
+
+export interface CrossLevelClashPair {
+  id: string;
+  day: DayKey;
+  teacherKey: string;
+  teacherId: string;
+  teacherName: string;
+  crossLevel: boolean;
+  a: CrossLevelClashSlot;
+  b: CrossLevelClashSlot;
+}
+
+/**
+ * Returns every colliding lesson pair across Upper Primary and JSS, sorted so
+ * cross-level (Primary↔JSS) conflicts appear first.
+ */
+export function listCrossLevelClashPairs(
+  slotsMap: SlotsMap,
+  periodsByLevel: PeriodsByLevel
+): CrossLevelClashPair[] {
+  interface RawEntry extends CrossLevelClashSlot {
+    day: DayKey;
+    startMin: number;
+    endMin: number;
+    teacherKey: string;
+  }
+
+  const byDayTeacher = new Map<string, RawEntry[]>();
+
+  for (const [gKey, dayObj] of Object.entries(slotsMap)) {
+    const gradeLabel = formatGradeLabel(gKey) || gKey;
+    const level = getLevelForGrade(gKey);
+    for (const day of DAYS) {
+      const pMap = dayObj[day];
+      if (!pMap) continue;
+      for (const [periodId, cell] of Object.entries(pMap)) {
+        if (!cell) continue;
+        const teacherKey = cell.teacherId
+          ? `id:${cell.teacherId}`
+          : cell.teacher?.trim()
+          ? `name:${cell.teacher.trim().toLowerCase()}`
+          : '';
+        if (!teacherKey) continue;
+        const p = resolvePeriodForGrade(gKey, periodId, periodsByLevel);
+        const start = p?.start ?? '';
+        const end = p?.end ?? '';
+        const entry: RawEntry = {
+          gradeKey: gKey,
+          grade: gradeLabel,
+          level,
+          day,
+          periodId,
+          start,
+          end,
+          startMin: parseTimeMinutes(start),
+          endMin: parseTimeMinutes(end),
+          slot: cell,
+          teacherKey,
+        };
+        const bucketKey = `${day}|${teacherKey}`;
+        const list = byDayTeacher.get(bucketKey) ?? [];
+        list.push(entry);
+        byDayTeacher.set(bucketKey, list);
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const pairs: CrossLevelClashPair[] = [];
+
+  for (const entries of byDayTeacher.values()) {
+    for (let i = 0; i < entries.length; i += 1) {
+      for (let j = i + 1; j < entries.length; j += 1) {
+        const a = entries[i];
+        const b = entries[j];
+        if (a.grade === b.grade && a.periodId === b.periodId) continue;
+
+        const sameId = a.periodId === b.periodId;
+        const overlaps =
+          a.startMin !== Number.MAX_SAFE_INTEGER &&
+          a.endMin !== Number.MAX_SAFE_INTEGER &&
+          b.startMin !== Number.MAX_SAFE_INTEGER &&
+          b.endMin !== Number.MAX_SAFE_INTEGER &&
+          a.startMin < b.endMin &&
+          b.startMin < a.endMin;
+
+        if (!sameId && !overlaps) continue;
+
+        const [firstKey, secondKey] = [
+          `${normalizeGradeKey(a.grade)}|${a.day}|${a.periodId}`,
+          `${normalizeGradeKey(b.grade)}|${b.day}|${b.periodId}`,
+        ].sort();
+        const pairId = `${firstKey}::${secondKey}`;
+        if (seen.has(pairId)) continue;
+        seen.add(pairId);
+
+        pairs.push({
+          id: pairId,
+          day: a.day,
+          teacherKey: a.teacherKey,
+          teacherId: a.slot.teacherId || b.slot.teacherId || '',
+          teacherName: a.slot.teacher || b.slot.teacher || 'Assigned teacher',
+          crossLevel: a.level !== b.level,
+          a: {
+            gradeKey: a.gradeKey,
+            grade: a.grade,
+            level: a.level,
+            periodId: a.periodId,
+            start: a.start,
+            end: a.end,
+            slot: a.slot,
+          },
+          b: {
+            gradeKey: b.gradeKey,
+            grade: b.grade,
+            level: b.level,
+            periodId: b.periodId,
+            start: b.start,
+            end: b.end,
+            slot: b.slot,
+          },
+        });
+      }
+    }
+  }
+
+  return pairs.sort((p1, p2) => {
+    if (p1.crossLevel !== p2.crossLevel) return p1.crossLevel ? -1 : 1;
+    const dayDiff = DAYS.indexOf(p1.day) - DAYS.indexOf(p2.day);
+    if (dayDiff !== 0) return dayDiff;
+    const timeDiff = parseTimeMinutes(p1.a.start) - parseTimeMinutes(p2.a.start);
+    if (timeDiff !== 0) return timeDiff;
+    return p1.teacherName.localeCompare(p2.teacherName);
+  });
+}
+
+export interface AutoFixMove {
+  grade: string;
+  subj: string;
+  teacher?: string;
+  fromDay: DayKey;
+  fromPeriodId: string;
+  toDay: DayKey;
+  toPeriodId: string;
+}
+
+/**
+ * Attempts to resolve colliding timetable lessons by moving one colliding slot
+ * at a time to a free, teaching, non-CLUBS slot in the same grade where the teacher
+ * has zero real-clock overlaps across Upper Primary and JSS.
+ */
+export function autoFixTimetableClashes(params: {
+  slotsMap: SlotsMap;
+  periodsByLevel: PeriodsByLevel;
+  clubConfig: ClubConfig;
+}): {
+  nextSlots: SlotsMap;
+  fixedCount: number;
+  remainingClashes: number;
+  moves: AutoFixMove[];
+} {
+  const nextSlots: SlotsMap = structuredClone(params.slotsMap);
+  const moves: AutoFixMove[] = [];
+  const unfixableIds = new Set<string>();
+
+  const removeSlot = (gradeKey: string, day: DayKey, periodId: string) => {
+    if (!nextSlots[gradeKey]?.[day]) return;
+    delete nextSlots[gradeKey][day][periodId];
+    if (Object.keys(nextSlots[gradeKey][day]).length === 0) {
+      delete nextSlots[gradeKey][day];
+    }
+    if (Object.keys(nextSlots[gradeKey]).length === 0) {
+      delete nextSlots[gradeKey];
+    }
+  };
+
+  const tryMoveSlot = (
+    target: CrossLevelClashSlot,
+    sourceDay: DayKey
+  ): { toDay: DayKey; toPeriodId: string } | null => {
+    const levelPeriods = params.periodsByLevel[target.level];
+    const existingGradeKey =
+      Object.keys(nextSlots).find((k) => gradesMatch(k, target.grade)) ?? target.gradeKey;
+    const subjUpper = (target.slot.subj || '').trim().toUpperCase();
+    const tId = target.slot.teacherId || '';
+    const tName = target.slot.teacher || '';
+
+    const candidates: Array<{ day: DayKey; period: TimetablePeriod; sameSubjToday: boolean }> = [];
+
+    for (const day of DAYS) {
+      const daySlots = nextSlots[existingGradeKey]?.[day] ?? {};
+      const sameSubjToday = Object.values(daySlots).some(
+        (s) => s && (s.subj || '').trim().toUpperCase() === subjUpper
+      );
+      for (const p of levelPeriods) {
+        if (isNonTeachingPeriod(p)) continue;
+        if (isClubCell(p, day, params.clubConfig, target.level)) continue;
+        if (day === sourceDay && p.id === target.periodId) continue;
+        if (daySlots[p.id]) continue;
+
+        const hits = findCrossLevelTeacherClashes(
+          nextSlots,
+          params.periodsByLevel,
+          day,
+          target.grade,
+          p,
+          tId,
+          tName
+        );
+        if (hits.length === 0) {
+          candidates.push({ day, period: p, sameSubjToday });
+        }
+      }
+    }
+
+    if (candidates.length === 0) return null;
+
+    // Prefer days without the same subject yet, then keep closer to the original day
+    candidates.sort((c1, c2) => {
+      if (c1.sameSubjToday !== c2.sameSubjToday) return c1.sameSubjToday ? 1 : -1;
+      const d1 = Math.abs(DAYS.indexOf(c1.day) - DAYS.indexOf(sourceDay));
+      const d2 = Math.abs(DAYS.indexOf(c2.day) - DAYS.indexOf(sourceDay));
+      if (d1 !== d2) return d1 - d2;
+      return parseTimeMinutes(c1.period.start) - parseTimeMinutes(c2.period.start);
+    });
+
+    const chosen = candidates[0];
+    removeSlot(existingGradeKey, sourceDay, target.periodId);
+    if (!nextSlots[existingGradeKey]) nextSlots[existingGradeKey] = {};
+    if (!nextSlots[existingGradeKey][chosen.day]) nextSlots[existingGradeKey][chosen.day] = {};
+    nextSlots[existingGradeKey][chosen.day][chosen.period.id] = target.slot;
+
+    return { toDay: chosen.day, toPeriodId: chosen.period.id };
+  };
+
+  for (let step = 0; step < 300; step += 1) {
+    const pairs = listCrossLevelClashPairs(nextSlots, params.periodsByLevel);
+    const pair = pairs.find((p) => !unfixableIds.has(p.id));
+    if (!pair) break;
+
+    const movedB = tryMoveSlot(pair.b, pair.day);
+    if (movedB) {
+      moves.push({
+        grade: pair.b.grade,
+        subj: pair.b.slot.subj,
+        teacher: pair.b.slot.teacher,
+        fromDay: pair.day,
+        fromPeriodId: pair.b.periodId,
+        toDay: movedB.toDay,
+        toPeriodId: movedB.toPeriodId,
+      });
+      continue;
+    }
+
+    const movedA = tryMoveSlot(pair.a, pair.day);
+    if (movedA) {
+      moves.push({
+        grade: pair.a.grade,
+        subj: pair.a.slot.subj,
+        teacher: pair.a.slot.teacher,
+        fromDay: pair.day,
+        fromPeriodId: pair.a.periodId,
+        toDay: movedA.toDay,
+        toPeriodId: movedA.toPeriodId,
+      });
+      continue;
+    }
+
+    unfixableIds.add(pair.id);
+  }
+
+  const remaining = listCrossLevelClashPairs(nextSlots, params.periodsByLevel).length;
+  return {
+    nextSlots,
+    fixedCount: moves.length,
+    remainingClashes: remaining,
+    moves,
+  };
 }
 
 export function findTeacherHitsInSlot(

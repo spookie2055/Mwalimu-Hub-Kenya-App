@@ -5,6 +5,7 @@ import {
   DEFAULT_JSS_PERIODS,
   DEFAULT_UPPER_PERIODS,
   autoFillTimetableSlots,
+  autoFixTimetableClashes,
   buildCrossLevelClashIndex,
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
@@ -17,7 +18,9 @@ import {
   getVerticalBandLetter,
   getWholeColumnRoutineLabel,
   intervalsOverlap,
+  listCrossLevelClashPairs,
   normalizePeriods,
+  normalizeTeacherCodes,
   type PeriodsByLevel,
   type SlotsMap,
 } from '../src/lib/timetableHelpers.ts';
@@ -265,4 +268,101 @@ test('12-hour time formatting replaces generic Period/Lesson labels and whole-co
   for (const p of [...DEFAULT_JSS_PERIODS, ...DEFAULT_UPPER_PERIODS]) {
     assert.doesNotMatch(p.label, /^(?:period|lesson)\s+\d+$/i);
   }
+});
+
+test('custom teacher codes override alphabetical allocation, stay unique, and export to PDF', () => {
+  const sanitized = normalizeTeacherCodes({
+    [SHARED_TEACHER.id]: 7,
+    [SECOND_TEACHER.id]: '4',
+    bad_zero: 0,
+    bad_neg: -2,
+    bad_float: 1.5,
+  });
+  assert.deepEqual(sanitized, {
+    [SHARED_TEACHER.id]: 7,
+    [SECOND_TEACHER.id]: 4,
+  });
+
+  const entries = buildTeacherCodeEntries([SHARED_TEACHER, SECOND_TEACHER], sanitized);
+  assert.deepEqual(
+    entries.map((e) => [e.teacher.id, e.code]),
+    [
+      [SECOND_TEACHER.id, 4],
+      [SHARED_TEACHER.id, 7],
+    ]
+  );
+
+  const lookup = buildTeacherCodeLookup(entries);
+  assert.equal(
+    formatMatrixCellLabel({ subj: 'MAT', teacherId: SHARED_TEACHER.id }, lookup),
+    'MAT 7'
+  );
+  assert.equal(
+    formatMatrixCellLabel({ subj: 'ENG', teacherId: SECOND_TEACHER.id }, lookup),
+    'ENG 4'
+  );
+
+  // Duplicate custom codes are auto-resolved uniquely without dropping teachers
+  const dupEntries = buildTeacherCodeEntries([SHARED_TEACHER, SECOND_TEACHER], {
+    [SHARED_TEACHER.id]: 5,
+    [SECOND_TEACHER.id]: 5,
+  });
+  assert.equal(new Set(dupEntries.map((e) => e.code)).size, 2);
+
+  // Custom numbers propagate to exported master PDF
+  const pdfBytes = buildUnifiedMasterTimetablePdfBytes({
+    schoolName: 'Ryal Christian School',
+    periodsByLevel: PERIODS_BY_LEVEL,
+    slotsMap: {
+      'Grade 7': {
+        Mon: { j_p1: { subj: 'ENG', teacherId: SECOND_TEACHER.id, teacher: SECOND_TEACHER.name } },
+      },
+    },
+    clubConfig: DEFAULT_CLUB_CONFIG,
+    teachers: [SHARED_TEACHER, SECOND_TEACHER],
+    teacherCodes: sanitized,
+    levels: ['jss'],
+  });
+  const pdfText = new TextDecoder().decode(pdfBytes);
+  assert.ok(pdfText.includes('ENG 4'));
+  assert.ok(pdfText.includes('4. Heskey Hamstring'));
+  assert.ok(pdfText.includes('7. Dorcas Adhiambo'));
+});
+
+test('listCrossLevelClashPairs and autoFixTimetableClashes resolve Primary↔JSS collisions to zero', () => {
+  const slots: SlotsMap = {
+    'Grade 5': {
+      Mon: {
+        u_p4: { subj: 'MAT', teacherId: SHARED_TEACHER.id, teacher: SHARED_TEACHER.name },
+      },
+    },
+    'Grade 7': {
+      Mon: {
+        j_p3: { subj: 'MAT', teacherId: SHARED_TEACHER.id, teacher: SHARED_TEACHER.name },
+      },
+    },
+  };
+
+  const pairs = listCrossLevelClashPairs(slots, PERIODS_BY_LEVEL);
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].crossLevel, true);
+  assert.equal(pairs[0].day, 'Mon');
+
+  const result = autoFixTimetableClashes({
+    slotsMap: slots,
+    periodsByLevel: PERIODS_BY_LEVEL,
+    clubConfig: DEFAULT_CLUB_CONFIG,
+  });
+
+  assert.equal(result.fixedCount, 1);
+  assert.equal(result.remainingClashes, 0);
+  assert.equal(buildCrossLevelClashIndex(result.nextSlots, PERIODS_BY_LEVEL).totalClashes, 0);
+  // Both lessons remain present after moving
+  let totalLessons = 0;
+  for (const dayMap of Object.values(result.nextSlots)) {
+    for (const pMap of Object.values(dayMap)) {
+      totalLessons += Object.keys(pMap).length;
+    }
+  }
+  assert.equal(totalLessons, 2);
 });

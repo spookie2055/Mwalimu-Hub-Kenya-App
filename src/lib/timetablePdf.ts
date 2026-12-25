@@ -1006,6 +1006,7 @@ export interface UnifiedMasterPdfInput {
   slotsMap: SlotsMap;
   clubConfig: ClubConfig;
   teachers: ReadonlyArray<UserProfile>;
+  teacherCodes?: Record<string, number>;
   levels?: ReadonlyArray<TimetableLevel>;
   includeClassPages?: boolean;
   preparedBy?: string;
@@ -1015,7 +1016,7 @@ export interface UnifiedMasterPdfInput {
 export function buildUnifiedMasterTimetablePdfBytes(
   input: UnifiedMasterPdfInput
 ): Uint8Array {
-  const teacherEntries = buildTeacherCodeEntries(input.teachers);
+  const teacherEntries = buildTeacherCodeEntries(input.teachers, input.teacherCodes);
   const teacherLookup = buildTeacherCodeLookup(teacherEntries);
   const levels = input.levels && input.levels.length > 0 ? input.levels : (['jss', 'upper'] as const);
   const classGrades = input.includeClassPages
@@ -1082,11 +1083,12 @@ export function exportSingleClassTimetablePdf(input: {
   slotsMap: SlotsMap;
   clubConfig: ClubConfig;
   teachers: ReadonlyArray<UserProfile>;
+  teacherCodes?: Record<string, number>;
   studentPrivacy?: boolean;
   termLabel?: string;
   filename: string;
 }): void {
-  const teacherEntries = buildTeacherCodeEntries(input.teachers);
+  const teacherEntries = buildTeacherCodeEntries(input.teachers, input.teacherCodes);
   const teacherLookup = buildTeacherCodeLookup(teacherEntries);
   const canvas = new PageCanvas();
   drawClassOrStudentMatrixPage(canvas, {
