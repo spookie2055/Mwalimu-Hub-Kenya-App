@@ -1117,7 +1117,7 @@ export function WafulaWorkspace() {
                             <WafulaMessageBody content={msg.content} />
                           ) : (
                             <div className="flex items-center gap-1.5 pt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-                              <span>Thinking</span>
+                              <span>Wafula is replying</span>
                               <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
                               <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
                               <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />

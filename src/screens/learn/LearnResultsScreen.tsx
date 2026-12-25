@@ -940,7 +940,10 @@ export function LearnResultsScreen() {
                     pinnedRow={pinnedOwn}
                     showGradeColumn={meritScope === 'level'}
                     displayMode={displayMode}
-                    pageSize={15}
+                    pageSize={25}
+                    examTitle={examTitle}
+                    gradeLabel={selectedGrade}
+                    showSummaryAndChampions={false}
                     emptyTitle={`No merit list results for ${levelLabel}`}
                     emptyDescription="Results will appear once marks are published."
                   />

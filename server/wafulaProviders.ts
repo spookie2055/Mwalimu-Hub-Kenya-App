@@ -63,6 +63,7 @@ export interface WafulaGenerateRequest {
   maxOutputTokens?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  onDelta?: (text: string) => void;
 }
 
 export interface WafulaGenerateResult {
@@ -476,13 +477,13 @@ export function selectProviderOrderForTask(params: {
   const pool = enabled.length > 0 ? enabled : providers;
 
   const preferredOrderByTask: Record<WafulaTaskType, WafulaProviderKey[]> = {
-    simple: ['groq', 'gemini', 'openai'],
+    simple: ['gemini', 'groq', 'openai'],
     conversation: ['gemini', 'groq', 'openai'],
-    tutoring: ['openai', 'gemini', 'groq'],
-    reasoning: ['openai', 'gemini', 'groq'],
-    schemes_lessons: ['openai', 'gemini', 'groq'],
+    tutoring: ['gemini', 'groq', 'openai'],
+    reasoning: ['gemini', 'openai', 'groq'],
+    schemes_lessons: ['gemini', 'openai', 'groq'],
     research: ['gemini', 'openai', 'groq'],
-    career: ['gemini', 'openai', 'groq'],
+    career: ['gemini', 'groq', 'openai'],
     multimodal: ['gemini', 'openai'],
   };
 
@@ -555,15 +556,76 @@ async function runGemini(req: WafulaGenerateRequest, model: string): Promise<Waf
         }));
 
   const tokensIn = estimateTokens(req.systemInstruction + turns.map((t) => t.content).join(' '));
-  const timeoutMs = req.timeoutMs ?? 25_000;
+  const timeoutMs = req.timeoutMs ?? 20_000;
+  const supportsMinimalThinking =
+    model === 'gemini-helium' || model === 'gemini-3.5-flash-lite';
+  const thinkingLevel =
+    req.taskType === 'schemes_lessons'
+      ? 'low'
+      : supportsMinimalThinking
+        ? 'minimal'
+        : 'low';
 
   try {
+    if (req.onDelta) {
+      let aborted = false;
+      const timer = setTimeout(() => {
+        aborted = true;
+      }, timeoutMs);
+      const onAbort = () => {
+        aborted = true;
+      };
+      req.signal?.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        const stream = await ai.interactions.create({
+          model,
+          input: inputPayload,
+          system_instruction: req.systemInstruction,
+          generation_config: {
+            thinking_level: thinkingLevel,
+          },
+          stream: true,
+          store: false,
+        });
+
+        let fullText = '';
+        for await (const event of stream) {
+          if (aborted || req.signal?.aborted) {
+            throw new Error(req.signal?.aborted ? 'aborted' : 'timeout');
+          }
+          if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+            fullText += event.delta.text;
+            req.onDelta(event.delta.text);
+          }
+        }
+        const text = fullText.trim();
+        if (!text) throw new Error('Empty response from Gemini.');
+
+        const tokensOut = estimateTokens(text);
+        return {
+          ok: true,
+          providerKey: 'gemini',
+          model,
+          text,
+          tokensIn,
+          tokensOut,
+          estimatedCostUsd: estimateAiCostUsd(model, tokensIn, tokensOut),
+          latencyMs: Date.now() - startedAt,
+          usedFallback: false,
+        };
+      } finally {
+        clearTimeout(timer);
+        req.signal?.removeEventListener('abort', onAbort);
+      }
+    }
+
     const work = ai.interactions.create({
       model,
       input: inputPayload,
       system_instruction: req.systemInstruction,
       generation_config: {
-        thinking_level: req.taskType === 'reasoning' || req.taskType === 'schemes_lessons' ? 'medium' : 'low',
+        thinking_level: thinkingLevel,
       },
       store: false,
     });

@@ -39,6 +39,9 @@ const STORE_FILE = path.join(DATA_DIR, 'public_library_store.json');
 const FILES_DIR = path.join(DATA_DIR, 'public_library_files');
 
 export type PublicLibraryCategory =
+  | 'schemes_of_work'
+  | 'lesson_plans'
+  | 'past_papers'
   | 'learner_revision'
   | 'digital_textbooks'
   | 'teacher_resources'
@@ -97,18 +100,40 @@ export interface PublicLibraryPurchase {
   resourceTitle: string;
   sellerUserId: string | null;
   userId: string | null;
+  buyerEmail?: string;
   buyerPhoneMasked: string;
   amountKes: number;
   taxPercent: number;
   taxAmountKes: number;
   netSellerAmountKes: number;
   currency: 'KES';
+  paymentMethod?: 'stk_push' | 'sms_code';
   mpesaReceipt: string;
+  smsExcerpt?: string;
   checkoutRequestId: string;
   accessTokenHash: string;
-  status: 'pending' | 'verified' | 'failed';
+  status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
+  reviewNote?: string;
   createdAt: string;
   verifiedAt: string | null;
+}
+
+export interface PublicReaderAccount {
+  id: string;
+  email: string;
+  name: string;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface PublicReaderSession {
+  tokenHash: string;
+  accountId: string;
+  email: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface SellerWalletRecord {
@@ -165,6 +190,8 @@ export interface PublicLibraryTaxConfig {
 interface PublicLibraryStore {
   resources: PublicLibraryResource[];
   purchases: PublicLibraryPurchase[];
+  publicAccounts: PublicReaderAccount[];
+  publicSessions: PublicReaderSession[];
   sellerWallets: SellerWalletRecord[];
   salesLedger: SellerSalesLedgerEntry[];
   payoutRequests: SellerPayoutRequest[];
@@ -172,6 +199,9 @@ interface PublicLibraryStore {
 }
 
 const VALID_CATEGORIES = new Set<PublicLibraryCategory>([
+  'schemes_of_work',
+  'lesson_plans',
+  'past_papers',
   'learner_revision',
   'digital_textbooks',
   'teacher_resources',
@@ -216,6 +246,8 @@ function loadStore(): PublicLibraryStore {
             }))
           : [],
         purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
+        publicAccounts: Array.isArray(parsed.publicAccounts) ? parsed.publicAccounts : [],
+        publicSessions: Array.isArray(parsed.publicSessions) ? parsed.publicSessions : [],
         sellerWallets: Array.isArray(parsed.sellerWallets) ? parsed.sellerWallets : [],
         salesLedger: Array.isArray(parsed.salesLedger) ? parsed.salesLedger : [],
         payoutRequests: Array.isArray(parsed.payoutRequests) ? parsed.payoutRequests : [],
@@ -239,6 +271,8 @@ function loadStore(): PublicLibraryStore {
   return {
     resources: [],
     purchases: [],
+    publicAccounts: [],
+    publicSessions: [],
     sellerWallets: [],
     salesLedger: [],
     payoutRequests: [],
@@ -343,6 +377,119 @@ function hasValidAccessToken(store: PublicLibraryStore, resourceId: string, rawT
   return store.purchases.some(
     (p) => p.resourceId === resourceId && p.status === 'verified' && p.accessTokenHash === tokenHash
   );
+}
+
+export function normalizePublicReaderEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 160) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function extractMpesaCodeFromText(raw: string): string | null {
+  const upper = raw.toUpperCase();
+  // First check exact single-token code
+  const compact = upper.replace(/[^A-Z0-9]/g, '');
+  if (/^[A-Z0-9]{10}$/.test(compact) && /[A-Z]/.test(compact) && /\d/.test(compact)) {
+    return compact;
+  }
+  // Extract 10-character alphanumeric M-Pesa confirmation code from full pasted SMS text
+  const matches = upper.match(/\b[A-Z0-9]{10}\b/g) || [];
+  for (const token of matches) {
+    if (/[A-Z]/.test(token) && /\d/.test(token)) {
+      return token;
+    }
+  }
+  return null;
+}
+
+function hashReaderPassword(password: string, salt?: string): { salt: string; hash: string } {
+  const s = salt || crypto.randomBytes(16).toString('hex');
+  const h = crypto.scryptSync(password, s, 64).toString('hex');
+  return { salt: s, hash: h };
+}
+
+function verifyReaderPassword(password: string, salt: string, storedHash: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(storedHash, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function getPublicSessionFromReq(
+  store: PublicLibraryStore,
+  req: Request
+): { account: PublicReaderAccount; session: PublicReaderSession } | null {
+  const headerToken = cleanStr(req.headers['x-public-lib-token'], 160);
+  const queryToken = cleanStr(req.query.pubSession, 160);
+  const rawToken = headerToken || queryToken;
+  if (!rawToken) return null;
+  const tokenHash = sha256(rawToken);
+  const nowMs = Date.now();
+  const session = store.publicSessions.find(
+    (s) => s.tokenHash === tokenHash && Date.parse(s.expiresAt) > nowMs
+  );
+  if (!session) return null;
+  const account = store.publicAccounts.find((a) => a.id === session.accountId);
+  if (!account) return null;
+  return { account, session };
+}
+
+function hasPublicReaderVerifiedPurchase(
+  store: PublicLibraryStore,
+  resourceId: string,
+  req: Request
+): boolean {
+  const active = getPublicSessionFromReq(store, req);
+  if (!active) return false;
+  const email = active.account.email.toLowerCase();
+  return store.purchases.some(
+    (p) =>
+      p.resourceId === resourceId &&
+      p.status === 'verified' &&
+      (p.buyerEmail || '').toLowerCase() === email
+  );
+}
+
+export function buildPublicPaymentInstructions() {
+  const daraja = getDarajaConfig();
+  const rawType = (process.env.PUBLIC_LIBRARY_MPESA_TYPE || '').trim().toLowerCase();
+  const paybillEnv = (process.env.PUBLIC_LIBRARY_PAYBILL || '').trim();
+  const tillEnv = (process.env.PUBLIC_LIBRARY_TILL || '').trim();
+  const accountName = (process.env.PUBLIC_LIBRARY_ACCOUNT_NAME || 'MWALIMU LIBRARY').trim();
+  const supportPhone = (process.env.PUBLIC_LIBRARY_SUPPORT_PHONE || '').trim();
+
+  const effectiveType: 'paybill' | 'till' =
+    rawType === 'till' || (tillEnv && !paybillEnv)
+      ? 'till'
+      : rawType === 'paybill' || paybillEnv
+        ? 'paybill'
+        : daraja.transactionType === 'CustomerBuyGoodsOnline'
+          ? 'till'
+          : 'paybill';
+
+  const paybillNumber = paybillEnv || (effectiveType === 'paybill' ? daraja.shortcode : '');
+  const tillNumber = tillEnv || (effectiveType === 'till' ? daraja.partyB || daraja.shortcode : '');
+  const manualNumber = effectiveType === 'till' ? tillNumber : paybillNumber;
+
+  return {
+    darajaConfigured: daraja.isConfigured,
+    manualConfigured: Boolean(manualNumber),
+    type: effectiveType,
+    paybillNumber,
+    tillNumber,
+    accountName,
+    supportPhone,
+    environment: daraja.environment,
+    notice: manualNumber
+      ? ''
+      : 'Manual Paybill/Till details have not been configured on the server yet. Set PUBLIC_LIBRARY_PAYBILL (or PUBLIC_LIBRARY_TILL) in server environment settings.',
+  };
 }
 
 function computeTaxSplit(grossAmountKes: number, taxPercent: number) {
@@ -562,26 +709,199 @@ export function registerPublicLibraryRoutes(
     res.json({ ok: true, viewCount: item.viewCount, previewCount: item.previewCount });
   });
 
+  // ---------------------------------------------------------------------------
+  // PUBLIC LIBRARY EMAIL AUTH (strictly separate from school username login)
+  // ---------------------------------------------------------------------------
+  app.post('/api/public-library/auth/register', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = normalizePublicReaderEmail(body.email);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const name = cleanStr(body.name, 80) || (email ? email.split('@')[0] : '');
+
+    if (!email) {
+      return void res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    if (password.length < 6 || password.length > 128) {
+      return void res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    const store = loadStore();
+    if (store.publicAccounts.some((a) => a.email.toLowerCase() === email)) {
+      return void res.status(409).json({
+        error: 'An account with this email already exists in the Public Library. Please sign in instead.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const { salt, hash } = hashReaderPassword(password);
+    const account: PublicReaderAccount = {
+      id: `pubacc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      email,
+      name,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: now,
+      lastLoginAt: now,
+    };
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    store.publicAccounts.push(account);
+    store.publicSessions = store.publicSessions.filter((s) => Date.parse(s.expiresAt) > Date.now());
+    store.publicSessions.push({
+      tokenHash: sha256(rawToken),
+      accountId: account.id,
+      email: account.email,
+      createdAt: now,
+      expiresAt,
+    });
+    saveStore(store);
+
+    const purchases = store.purchases
+      .filter((p) => (p.buyerEmail || '').toLowerCase() === email)
+      .slice(0, 100)
+      .map((p) => ({
+        id: p.id,
+        resourceId: p.resourceId,
+        resourceTitle: p.resourceTitle,
+        amountKes: p.amountKes,
+        status: p.status,
+        paymentMethod: p.paymentMethod || 'stk_push',
+        mpesaReceipt: p.mpesaReceipt,
+        createdAt: p.createdAt,
+        verifiedAt: p.verifiedAt,
+      }));
+
+    res.status(201).json({
+      ok: true,
+      sessionToken: rawToken,
+      account: { id: account.id, email: account.email, name: account.name },
+      purchases,
+    });
+  });
+
+  app.post('/api/public-library/auth/login', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = normalizePublicReaderEmail(body.email);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email || !password) {
+      return void res.status(400).json({ error: 'Enter your email and password.' });
+    }
+
+    const store = loadStore();
+    const account = store.publicAccounts.find((a) => a.email.toLowerCase() === email);
+    if (!account || !verifyReaderPassword(password, account.passwordSalt, account.passwordHash)) {
+      return void res.status(401).json({ error: 'Invalid email or password for Public Library.' });
+    }
+
+    const now = new Date().toISOString();
+    account.lastLoginAt = now;
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    store.publicSessions = store.publicSessions.filter((s) => Date.parse(s.expiresAt) > Date.now());
+    store.publicSessions.push({
+      tokenHash: sha256(rawToken),
+      accountId: account.id,
+      email: account.email,
+      createdAt: now,
+      expiresAt,
+    });
+    saveStore(store);
+
+    const purchases = store.purchases
+      .filter((p) => (p.buyerEmail || '').toLowerCase() === email)
+      .slice(0, 100)
+      .map((p) => ({
+        id: p.id,
+        resourceId: p.resourceId,
+        resourceTitle: p.resourceTitle,
+        amountKes: p.amountKes,
+        status: p.status,
+        paymentMethod: p.paymentMethod || 'stk_push',
+        mpesaReceipt: p.mpesaReceipt,
+        createdAt: p.createdAt,
+        verifiedAt: p.verifiedAt,
+      }));
+
+    res.json({
+      ok: true,
+      sessionToken: rawToken,
+      account: { id: account.id, email: account.email, name: account.name },
+      purchases,
+    });
+  });
+
+  app.get('/api/public-library/auth/me', (req: Request, res: Response) => {
+    const store = loadStore();
+    const active = getPublicSessionFromReq(store, req);
+    if (!active) {
+      return void res.status(401).json({ error: 'Not signed in to Public Library.' });
+    }
+    const email = active.account.email.toLowerCase();
+    const purchases = store.purchases
+      .filter((p) => (p.buyerEmail || '').toLowerCase() === email)
+      .slice(0, 100)
+      .map((p) => ({
+        id: p.id,
+        resourceId: p.resourceId,
+        resourceTitle: p.resourceTitle,
+        amountKes: p.amountKes,
+        status: p.status,
+        paymentMethod: p.paymentMethod || 'stk_push',
+        mpesaReceipt: p.mpesaReceipt,
+        createdAt: p.createdAt,
+        verifiedAt: p.verifiedAt,
+      }));
+
+    res.json({
+      ok: true,
+      account: { id: active.account.id, email: active.account.email, name: active.account.name },
+      purchases,
+    });
+  });
+
+  app.post('/api/public-library/auth/logout', (req: Request, res: Response) => {
+    const rawToken = cleanStr(req.headers['x-public-lib-token'], 160);
+    if (rawToken) {
+      const store = loadStore();
+      const tokenHash = sha256(rawToken);
+      store.publicSessions = store.publicSessions.filter((s) => s.tokenHash !== tokenHash);
+      saveStore(store);
+    }
+    res.json({ ok: true });
+  });
+
+  // Real Lipa na M-Pesa payment instructions (Paybill/Till + Daraja availability)
+  app.get('/api/public-library/payment-instructions', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      ...buildPublicPaymentInstructions(),
+    });
+  });
+
   // Protected in-app viewer metadata (text notes + YouTube embed + file streaming URL) — NO download!
   app.get('/api/public-library/resources/:id/viewer', (req: Request, res: Response) => {
     const id = cleanStr(req.params.id, 100);
     const accessToken = cleanStr(req.query.token, 128);
+    const pubSession = cleanStr(req.query.pubSession, 160) || cleanStr(req.headers['x-public-lib-token'], 160);
     const store = loadStore();
     const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
 
     const free = isFreeAccess(item.accessModel, item.priceKes);
-    if (!free && !hasValidAccessToken(store, item.id, accessToken)) {
+    const hasEmailUnlock = hasPublicReaderVerifiedPurchase(store, item.id, req);
+    if (!free && !hasValidAccessToken(store, item.id, accessToken) && !hasEmailUnlock) {
       return void res.status(402).json({
-        error: 'Pay inside the library to unlock full view-only access to this premium resource.',
+        error: 'Pay inside the library (or sign in with the email you used to purchase) to unlock full view-only access.',
       });
     }
 
     const embedUrl = extractYouTubeEmbedUrl(item.externalUrl);
+    const qs = new URLSearchParams();
+    if (accessToken) qs.set('token', accessToken);
+    else if (hasEmailUnlock && pubSession) qs.set('pubSession', pubSession);
     const fileUrl = item.fileStorageName
-      ? `/api/public-library/resources/${encodeURIComponent(item.id)}/stream${
-          accessToken ? `?token=${encodeURIComponent(accessToken)}` : ''
-        }`
+      ? `/api/public-library/resources/${encodeURIComponent(item.id)}/stream${qs.toString() ? `?${qs.toString()}` : ''}`
       : '';
 
     res.json({
@@ -607,7 +927,10 @@ export function registerPublicLibraryRoutes(
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
 
     if (!isFreeAccess(item.accessModel, item.priceKes)) {
-      if (!hasValidAccessToken(store, item.id, accessToken)) {
+      if (
+        !hasValidAccessToken(store, item.id, accessToken) &&
+        !hasPublicReaderVerifiedPurchase(store, item.id, req)
+      ) {
         return void res.status(402).json({ error: 'Verified in-app payment is required to view this resource.' });
       }
     }
@@ -636,8 +959,11 @@ export function registerPublicLibraryRoutes(
   // Real Daraja M-Pesa STK Push checkout for paid public resources (money stays in-app in Seller Wallet!)
   app.post('/api/public-library/resources/:id/checkout', async (req: Request, res: Response) => {
     const id = cleanStr(req.params.id, 100);
-    const rawPhone = cleanStr((req.body as Record<string, unknown>)?.phone, 24);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawPhone = cleanStr(body.phone, 24);
     const store = loadStore();
+    const activeReader = getPublicSessionFromReq(store, req);
+    const buyerEmail = activeReader?.account.email || normalizePublicReaderEmail(body.buyerEmail) || '';
     const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
     if (isFreeAccess(item.accessModel, item.priceKes)) {
@@ -652,7 +978,7 @@ export function registerPublicLibraryRoutes(
     const daraja = getDarajaConfig();
     if (!daraja.isConfigured) {
       return void res.status(503).json({
-        error: 'M-Pesa checkout is not configured on the server yet. Paid access cannot be granted until payment credentials are configured.',
+        error: 'M-Pesa STK Push is not configured yet. You can still pay via Paybill/Till and submit your SMS confirmation code.',
         missing: daraja.missing,
       });
     }
@@ -707,12 +1033,14 @@ export function registerPublicLibraryRoutes(
         resourceTitle: item.title,
         sellerUserId: item.sellerUserId,
         userId: null,
+        buyerEmail: buyerEmail || undefined,
         buyerPhoneMasked: maskPhone(phone),
         amountKes: split.grossAmountKes,
         taxPercent: split.taxPercent,
         taxAmountKes: split.taxAmountKes,
         netSellerAmountKes: split.netSellerAmountKes,
         currency: 'KES',
+        paymentMethod: 'stk_push',
         mpesaReceipt: '',
         checkoutRequestId: stkJson.CheckoutRequestID,
         accessTokenHash: sha256(rawAccessToken),
@@ -738,6 +1066,125 @@ export function registerPublicLibraryRoutes(
     }
   });
 
+  // Manual M-Pesa SMS confirmation code submission & verification
+  app.post('/api/public-library/resources/:id/verify-sms-code', (req: Request, res: Response) => {
+    const id = cleanStr(req.params.id, 100);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawCodeInput = cleanStr(body.mpesaCode, 400) || cleanStr(body.smsText, 600);
+    const rawPhone = cleanStr(body.phone, 24);
+    const store = loadStore();
+    const activeReader = getPublicSessionFromReq(store, req);
+    const buyerEmail = activeReader?.account.email || normalizePublicReaderEmail(body.buyerEmail) || '';
+
+    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
+    if (isFreeAccess(item.accessModel, item.priceKes)) {
+      return void res.status(400).json({ error: 'This resource is free and does not require payment.' });
+    }
+
+    const code = extractMpesaCodeFromText(rawCodeInput);
+    if (!code) {
+      return void res.status(400).json({
+        error: 'Enter a valid 10-character M-Pesa confirmation code (e.g. TJG8X2K9LM) or paste your full M-Pesa SMS message.',
+      });
+    }
+
+    const phone = normalizeKenyaPhone(rawPhone);
+    if (!phone) {
+      return void res.status(400).json({
+        error: 'Enter the Kenyan M-Pesa phone number used for payment (e.g. 0712345678).',
+      });
+    }
+
+    const existingWithCode = store.purchases.find(
+      (p) => (p.mpesaReceipt || '').toUpperCase() === code
+    );
+
+    // If a verified Daraja transaction already matches this receipt code for this resource, unlock right away
+    if (existingWithCode && existingWithCode.status === 'verified') {
+      if (existingWithCode.resourceId !== item.id) {
+        return void res.status(409).json({
+          error: 'This M-Pesa confirmation code has already been used for another resource.',
+        });
+      }
+      const rawAccessToken = crypto.randomBytes(24).toString('hex');
+      existingWithCode.accessTokenHash = sha256(rawAccessToken);
+      if (buyerEmail && !existingWithCode.buyerEmail) {
+        existingWithCode.buyerEmail = buyerEmail;
+      }
+      saveStore(store);
+      return void res.json({
+        ok: true,
+        status: 'verified',
+        mpesaReceipt: code,
+        purchaseId: existingWithCode.id,
+        accessToken: rawAccessToken,
+        message: 'M-Pesa payment confirmed! Full view-only access is now unlocked.',
+      });
+    }
+
+    if (
+      existingWithCode &&
+      existingWithCode.status === 'pending_verification' &&
+      existingWithCode.resourceId === item.id
+    ) {
+      return void res.json({
+        ok: true,
+        status: 'pending_verification',
+        mpesaReceipt: code,
+        purchaseId: existingWithCode.id,
+        message:
+          'This confirmation code is already submitted and awaiting quick admin verification. Once approved, access will unlock automatically.',
+      });
+    }
+
+    if (existingWithCode && existingWithCode.resourceId !== item.id) {
+      return void res.status(409).json({
+        error: 'This M-Pesa confirmation code was already submitted for a different resource.',
+      });
+    }
+
+    const amount = Math.max(1, Math.ceil(item.priceKes));
+    const split = computeTaxSplit(amount, store.taxConfig.taxPercent);
+    const rawAccessToken = crypto.randomBytes(24).toString('hex');
+    const purchase: PublicLibraryPurchase = {
+      id: `pubsms_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      resourceId: item.id,
+      resourceTitle: item.title,
+      sellerUserId: item.sellerUserId,
+      userId: null,
+      buyerEmail: buyerEmail || undefined,
+      buyerPhoneMasked: maskPhone(phone),
+      amountKes: split.grossAmountKes,
+      taxPercent: split.taxPercent,
+      taxAmountKes: split.taxAmountKes,
+      netSellerAmountKes: split.netSellerAmountKes,
+      currency: 'KES',
+      paymentMethod: 'sms_code',
+      mpesaReceipt: code,
+      smsExcerpt: cleanStr(rawCodeInput, 260),
+      checkoutRequestId: `SMS-${code}`,
+      accessTokenHash: sha256(rawAccessToken),
+      status: 'pending_verification',
+      createdAt: new Date().toISOString(),
+      verifiedAt: null,
+    };
+    store.purchases.unshift(purchase);
+    saveStore(store);
+
+    res.status(202).json({
+      ok: true,
+      status: 'pending_verification',
+      purchaseId: purchase.id,
+      checkoutRequestId: purchase.checkoutRequestId,
+      mpesaReceipt: code,
+      accessToken: rawAccessToken,
+      message: `Code ${code} submitted for quick verification.${
+        buyerEmail ? ` We linked it to ${buyerEmail} so it unlocks in your Public Library account once verified.` : ' Keep this tab open and tap Check Status, or sign in with email to save your purchase.'
+      }`,
+    });
+  });
+
   // Poll verified M-Pesa STK status & credit Seller Wallet minus tax percentage
   app.get('/api/public-library/purchases/:checkoutRequestId/status', async (req: Request, res: Response) => {
     const checkoutRequestId = cleanStr(req.params.checkoutRequestId, 120);
@@ -745,8 +1192,26 @@ export function registerPublicLibraryRoutes(
     const purchase = store.purchases.find((p) => p.checkoutRequestId === checkoutRequestId);
     if (!purchase) return void res.status(404).json({ error: 'Purchase record not found.' });
 
-    if (purchase.status === 'verified' || purchase.status === 'failed') {
-      return void res.json({ ok: true, status: purchase.status, mpesaReceipt: purchase.mpesaReceipt });
+    if (
+      purchase.status === 'verified' ||
+      purchase.status === 'failed' ||
+      purchase.status === 'rejected'
+    ) {
+      return void res.json({
+        ok: true,
+        status: purchase.status,
+        mpesaReceipt: purchase.mpesaReceipt,
+        resultDesc: purchase.reviewNote || '',
+      });
+    }
+
+    if (purchase.status === 'pending_verification' || purchase.paymentMethod === 'sms_code') {
+      return void res.json({
+        ok: true,
+        status: purchase.status,
+        mpesaReceipt: purchase.mpesaReceipt,
+        resultDesc: 'Awaiting quick verification of your M-Pesa SMS confirmation code.',
+      });
     }
 
     const daraja = getDarajaConfig();
@@ -1364,5 +1829,50 @@ export function registerPublicLibraryRoutes(
     store.resources = store.resources.filter((r) => r.id !== id);
     saveStore(store);
     res.json({ ok: true });
+  });
+
+  // Admin review queue for manual M-Pesa SMS confirmation code payments
+  app.get('/api/admin/public-library/sms-verifications', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    if (!auth.user.isPlatformAdmin && auth.user.role !== 'admin') {
+      return void res.status(403).json({ error: 'Authorised administrator access required.' });
+    }
+    const store = loadStore();
+    const list = store.purchases
+      .filter((p) => p.paymentMethod === 'sms_code' || p.status === 'pending_verification')
+      .slice(0, 150);
+    res.json({ ok: true, verifications: list });
+  });
+
+  app.post('/api/admin/public-library/sms-verifications/:purchaseId/review', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    if (!auth.user.isPlatformAdmin && auth.user.role !== 'admin') {
+      return void res.status(403).json({ error: 'Authorised administrator access required.' });
+    }
+    const purchaseId = cleanStr(req.params.purchaseId, 120);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const decision = cleanStr(body.decision, 20).toLowerCase();
+    const note = cleanStr(body.note, 240);
+    if (decision !== 'approve' && decision !== 'reject') {
+      return void res.status(400).json({ error: 'Decision must be approve or reject.' });
+    }
+
+    const store = loadStore();
+    const purchase = store.purchases.find((p) => p.id === purchaseId);
+    if (!purchase) return void res.status(404).json({ error: 'Verification record not found.' });
+
+    if (decision === 'approve') {
+      purchase.status = 'verified';
+      purchase.verifiedAt = new Date().toISOString();
+      purchase.reviewNote = note || 'Verified by administrator.';
+      creditSellerEarningsForVerifiedPurchase(store, purchase);
+    } else {
+      purchase.status = 'rejected';
+      purchase.reviewNote = note || 'Confirmation code could not be matched to a received payment.';
+    }
+    saveStore(store);
+    res.json({ ok: true, purchase });
   });
 }

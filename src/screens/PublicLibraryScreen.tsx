@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
   Bookmark,
   BookOpen,
+  ClipboardList,
   Eye,
+  FileCheck2,
+  FileText,
   GraduationCap,
   Home,
   Layers,
   Lock,
+  LogOut,
+  Mail,
+  MessageSquareText,
   PlayCircle,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Users,
   X,
@@ -26,14 +33,21 @@ import {
 import { useAuth } from '../context/AuthContext';
 import type { PublicLibraryCategory, PublicLibraryItem } from '../lib/wafulaApi';
 
+const PUBLIC_LIB_SESSION_KEY = 'mh_public_lib_session';
+
 const CATEGORIES: Array<{ id: PublicLibraryCategory | 'all'; label: string; short: string }> = [
   { id: 'all', label: 'All Resources', short: 'All' },
+  { id: 'schemes_of_work', label: 'Schemes of Work', short: 'Schemes' },
+  { id: 'lesson_plans', label: 'Lesson Plans', short: 'Lesson Plans' },
+  { id: 'past_papers', label: 'Past Papers', short: 'Past Papers' },
   { id: 'learner_revision', label: 'Revision & Study', short: 'Revision' },
   { id: 'digital_textbooks', label: 'Digital Textbooks', short: 'Textbooks' },
   { id: 'teacher_resources', label: 'Teacher Resources', short: 'Teachers' },
   { id: 'interactive_learning', label: 'Interactive Learning', short: 'Interactive' },
   { id: 'general_education', label: 'General Materials', short: 'General' },
 ];
+
+const CATEGORY_IDS = new Set<PublicLibraryCategory | 'all'>(CATEGORIES.map((c) => c.id));
 
 const CATEGORY_LABEL = new Map(CATEGORIES.map((c) => (c.id === 'all' ? [c.id, 'All'] : [c.id, c.label])));
 
@@ -59,6 +73,35 @@ interface ViewerData {
   contentText: string;
 }
 
+interface PublicReaderAccount {
+  id: string;
+  email: string;
+  name: string;
+}
+
+interface PublicReaderPurchase {
+  id: string;
+  resourceId: string;
+  resourceTitle: string;
+  amountKes: number;
+  status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
+  paymentMethod: 'stk_push' | 'sms_code';
+  mpesaReceipt: string;
+  createdAt: string;
+  verifiedAt: string | null;
+}
+
+interface PaymentInstructions {
+  darajaConfigured: boolean;
+  manualConfigured: boolean;
+  type: 'paybill' | 'till';
+  paybillNumber: string;
+  tillNumber: string;
+  accountName: string;
+  supportPhone: string;
+  notice: string;
+}
+
 function isFreeItem(item: PublicLibraryItem): boolean {
   return item.accessModel === 'free' || item.priceKes <= 0;
 }
@@ -71,6 +114,9 @@ function gradeBadgeParts(gradeLevel: string, free: boolean): { top: string; bott
 }
 
 function toneForCategory(cat: PublicLibraryCategory, idx: number): LibraryCardModel['coverTone'] {
+  if (cat === 'schemes_of_work') return 'indigo';
+  if (cat === 'lesson_plans') return 'teal';
+  if (cat === 'past_papers') return 'coral';
   if (cat === 'learner_revision') return 'cyan';
   if (cat === 'digital_textbooks') return 'sky';
   if (cat === 'teacher_resources') return 'cobalt';
@@ -94,6 +140,7 @@ function safeViewerUrl(raw: string): string {
 
 export function PublicLibraryScreen() {
   const { idOrSlug } = useParams<{ idOrSlug?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, profile, activeSchool } = useAuth();
   const isSignedInSchool = Boolean(user && profile);
@@ -101,10 +148,11 @@ export function PublicLibraryScreen() {
   const schoolLibraryLabel =
     profile?.role === 'student' ? 'My School Library' : 'Teachers Lab';
 
-  const exitHomeTo = isSignedInSchool
-    ? schoolLibraryTo
-    : '/login';
+  const exitHomeTo = isSignedInSchool ? schoolLibraryTo : '/login';
   const exitLabel = isSignedInSchool ? schoolLibraryLabel : 'Sign In';
+
+  const initialCatParam = (searchParams.get('category') || 'all') as PublicLibraryCategory | 'all';
+  const initialCategory = CATEGORY_IDS.has(initialCatParam) ? initialCatParam : 'all';
 
   const [allItems, setAllItems] = useState<PublicLibraryItem[]>([]);
   const [items, setItems] = useState<PublicLibraryItem[]>([]);
@@ -114,8 +162,8 @@ export function PublicLibraryScreen() {
   const [error, setError] = useState('');
 
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState<PublicLibraryCategory | 'all'>('all');
-  const [navTab, setNavTab] = useState<string>('all');
+  const [category, setCategory] = useState<PublicLibraryCategory | 'all'>(initialCategory);
+  const [navTab, setNavTab] = useState<string>(initialCategory === 'all' ? 'all' : initialCategory);
   const [grade, setGrade] = useState('all');
   const [learningArea, setLearningArea] = useState('all');
   const [pricing, setPricing] = useState<'all' | 'free' | 'paid'>('all');
@@ -125,19 +173,160 @@ export function PublicLibraryScreen() {
   const [modalItem, setModalItem] = useState<PublicLibraryItem | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
+  // Separate Public Library email login state (never mixed with school login)
+  const [pubSessionToken, setPubSessionToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem(PUBLIC_LIB_SESSION_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [pubAccount, setPubAccount] = useState<PublicReaderAccount | null>(null);
+  const [pubPurchases, setPubPurchases] = useState<PublicReaderPurchase[]>([]);
+  const [pubAuthOpen, setPubAuthOpen] = useState(false);
+  const [pubAuthMode, setPubAuthMode] = useState<'login' | 'register'>('login');
+  const [pubAuthName, setPubAuthName] = useState('');
+  const [pubAuthEmail, setPubAuthEmail] = useState('');
+  const [pubAuthPassword, setPubAuthPassword] = useState('');
+  const [pubAuthBusy, setPubAuthBusy] = useState(false);
+  const [pubAuthError, setPubAuthError] = useState('');
+
   // Protected view-only in-app reader state
   const [viewerData, setViewerData] = useState<ViewerData | null>(null);
   const [viewerLoading, setViewerLoading] = useState(false);
   const [viewerError, setViewerError] = useState('');
 
-  // Real M-Pesa STK checkout state (money stays in-app in Seller Wallet)
+  // Payment instructions & dual checkout state (M-Pesa STK Push OR SMS confirmation code)
+  const [paymentInstructions, setPaymentInstructions] = useState<PaymentInstructions | null>(null);
+  const [payMethod, setPayMethod] = useState<'stk' | 'sms'>('stk');
   const [checkoutPhone, setCheckoutPhone] = useState('');
+  const [checkoutEmail, setCheckoutEmail] = useState('');
+  const [smsCodeInput, setSmsCodeInput] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutMsg, setCheckoutMsg] = useState('');
   const [checkoutErr, setCheckoutErr] = useState('');
   const [pendingCheckoutId, setPendingCheckoutId] = useState('');
   const [accessToken, setAccessToken] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'verified' | 'failed'>('idle');
+  const [paymentStatus, setPaymentStatus] = useState<
+    'idle' | 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected'
+  >('idle');
+
+  const verifiedResourceIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of pubPurchases) {
+      if (p.status === 'verified') s.add(p.resourceId);
+    }
+    return s;
+  }, [pubPurchases]);
+
+  useEffect(() => {
+    const catParam = (searchParams.get('category') || 'all') as PublicLibraryCategory | 'all';
+    if (CATEGORY_IDS.has(catParam)) {
+      setCategory(catParam);
+      setNavTab(catParam === 'all' ? 'all' : catParam);
+    }
+  }, [searchParams]);
+
+  const refreshPublicSession = useCallback(async (token: string) => {
+    if (!token) {
+      setPubAccount(null);
+      setPubPurchases([]);
+      return;
+    }
+    try {
+      const res = await fetch('/api/public-library/auth/me', {
+        headers: { 'x-public-lib-token': token },
+      });
+      if (!res.ok) {
+        localStorage.removeItem(PUBLIC_LIB_SESSION_KEY);
+        setPubSessionToken('');
+        setPubAccount(null);
+        setPubPurchases([]);
+        return;
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        account?: PublicReaderAccount;
+        purchases?: PublicReaderPurchase[];
+      };
+      if (data.ok && data.account) {
+        setPubAccount(data.account);
+        setPubPurchases(data.purchases ?? []);
+        setCheckoutEmail((prev) => prev || data.account!.email);
+      }
+    } catch {
+      /* ignore transient network errors */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPublicSession(pubSessionToken);
+  }, [pubSessionToken, refreshPublicSession]);
+
+  useEffect(() => {
+    fetch('/api/public-library/payment-instructions')
+      .then((r) => r.json())
+      .then((d: PaymentInstructions & { ok?: boolean }) => {
+        if (d.ok) setPaymentInstructions(d);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handlePublicAuthSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setPubAuthBusy(true);
+    setPubAuthError('');
+    try {
+      const endpoint =
+        pubAuthMode === 'register'
+          ? '/api/public-library/auth/register'
+          : '/api/public-library/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: pubAuthName.trim(),
+          email: pubAuthEmail.trim(),
+          password: pubAuthPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sessionToken?: string;
+        account?: PublicReaderAccount;
+        purchases?: PublicReaderPurchase[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.sessionToken || !data.account) {
+        throw new Error(data.error || 'Could not sign in to Public Library.');
+      }
+      localStorage.setItem(PUBLIC_LIB_SESSION_KEY, data.sessionToken);
+      setPubSessionToken(data.sessionToken);
+      setPubAccount(data.account);
+      setPubPurchases(data.purchases ?? []);
+      setCheckoutEmail(data.account.email);
+      setPubAuthPassword('');
+      setPubAuthError('');
+    } catch (err) {
+      setPubAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setPubAuthBusy(false);
+    }
+  };
+
+  const handlePublicLogout = async () => {
+    if (pubSessionToken) {
+      await fetch('/api/public-library/auth/logout', {
+        method: 'POST',
+        headers: { 'x-public-lib-token': pubSessionToken },
+      }).catch(() => {});
+    }
+    localStorage.removeItem(PUBLIC_LIB_SESSION_KEY);
+    setPubSessionToken('');
+    setPubAccount(null);
+    setPubPurchases([]);
+    setPubAuthOpen(false);
+  };
 
   const fetchList = useCallback(async () => {
     setLoading(true);
@@ -204,8 +393,15 @@ export function PublicLibraryScreen() {
     setViewerLoading(true);
     setViewerError('');
     try {
-      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-      const res = await fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/viewer${qs}`);
+      const qs = new URLSearchParams();
+      if (token) qs.set('token', token);
+      else if (pubSessionToken) qs.set('pubSession', pubSessionToken);
+      const headers: Record<string, string> = {};
+      if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
+      const res = await fetch(
+        `/api/public-library/resources/${encodeURIComponent(item.id)}/viewer${qs.toString() ? `?${qs.toString()}` : ''}`,
+        { headers }
+      );
       const data = (await res.json().catch(() => ({}))) as Partial<ViewerData> & {
         ok?: boolean;
         error?: string;
@@ -236,18 +432,20 @@ export function PublicLibraryScreen() {
     setPreviewOpen(false);
     setCheckoutMsg('');
     setCheckoutErr('');
-    setPaymentStatus('idle');
+    setSmsCodeInput('');
     setPendingCheckoutId('');
     setAccessToken('');
     setViewerData(null);
     setViewerError('');
+    const alreadyOwned = verifiedResourceIds.has(item.id);
+    setPaymentStatus(alreadyOwned ? 'verified' : 'idle');
     void fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/event`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ eventType: 'view' }),
     }).catch(() => {});
     navigate(`/library/${encodeURIComponent(item.slug || item.id)}`);
-    if (isFreeItem(item)) {
+    if (isFreeItem(item) || alreadyOwned) {
       void loadProtectedViewer(item);
     }
   };
@@ -274,10 +472,15 @@ export function PublicLibraryScreen() {
     setCheckoutErr('');
     setCheckoutMsg('');
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
       const res = await fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: checkoutPhone }),
+        headers,
+        body: JSON.stringify({
+          phone: checkoutPhone,
+          buyerEmail: pubAccount?.email || checkoutEmail.trim() || undefined,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -293,8 +496,56 @@ export function PublicLibraryScreen() {
       setAccessToken(data.accessToken || '');
       setPaymentStatus('pending');
       setCheckoutMsg(data.message || 'Check your phone to complete M-Pesa payment.');
+      if (pubSessionToken) void refreshPublicSession(pubSessionToken);
     } catch (err) {
       setCheckoutErr(err instanceof Error ? err.message : 'Checkout unavailable.');
+    } finally {
+      setCheckoutBusy(false);
+    }
+  };
+
+  const handleVerifySmsCode = async (item: PublicLibraryItem) => {
+    setCheckoutBusy(true);
+    setCheckoutErr('');
+    setCheckoutMsg('');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
+      const res = await fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/verify-sms-code`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          mpesaCode: smsCodeInput,
+          phone: checkoutPhone,
+          buyerEmail: pubAccount?.email || checkoutEmail.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: 'verified' | 'pending_verification';
+        checkoutRequestId?: string;
+        accessToken?: string;
+        mpesaReceipt?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not verify your M-Pesa confirmation code.');
+      }
+      if (data.accessToken) setAccessToken(data.accessToken);
+      if (data.checkoutRequestId) setPendingCheckoutId(data.checkoutRequestId);
+      if (data.status === 'verified') {
+        setPaymentStatus('verified');
+        setCheckoutMsg(data.message || 'Payment verified! Full access unlocked.');
+        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
+        await loadProtectedViewer(item, data.accessToken || accessToken);
+      } else {
+        setPaymentStatus('pending_verification');
+        setCheckoutMsg(data.message || 'Code submitted for verification.');
+        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
+      }
+    } catch (err) {
+      setCheckoutErr(err instanceof Error ? err.message : 'SMS verification failed.');
     } finally {
       setCheckoutBusy(false);
     }
@@ -308,16 +559,20 @@ export function PublicLibraryScreen() {
       const res = await fetch(`/api/public-library/purchases/${encodeURIComponent(pendingCheckoutId)}/status`);
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
-        status?: 'pending' | 'verified' | 'failed';
+        status?: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
         resultDesc?: string;
       };
       if (data.status === 'verified') {
         setPaymentStatus('verified');
         setCheckoutMsg('Payment verified! Full view-only access unlocked inside Mwalimu Hub.');
+        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
         await loadProtectedViewer(modalItem, accessToken);
-      } else if (data.status === 'failed') {
-        setPaymentStatus('failed');
-        setCheckoutErr(data.resultDesc || 'Payment was not completed. Please try again.');
+      } else if (data.status === 'failed' || data.status === 'rejected') {
+        setPaymentStatus(data.status);
+        setCheckoutErr(data.resultDesc || 'Payment could not be verified. Please check and try again.');
+      } else if (data.status === 'pending_verification') {
+        setPaymentStatus('pending_verification');
+        setCheckoutMsg(data.resultDesc || 'Your M-Pesa confirmation code is still awaiting quick verification.');
       } else {
         setPaymentStatus('pending');
         setCheckoutMsg('Payment is still pending confirmation on your phone.');
@@ -333,10 +588,10 @@ export function PublicLibraryScreen() {
 
   const navTabs: LibraryNavTab[] = [
     { id: 'all', label: 'All', icon: Home },
+    { id: 'schemes_of_work', label: 'Schemes', icon: ClipboardList },
+    { id: 'lesson_plans', label: 'Lessons', icon: FileText },
+    { id: 'past_papers', label: 'Past Papers', icon: FileCheck2 },
     { id: 'learner_revision', label: 'Revision', icon: GraduationCap },
-    { id: 'digital_textbooks', label: 'Textbooks', icon: BookOpen },
-    { id: 'teacher_resources', label: 'Teachers', icon: Users },
-    { id: 'interactive_learning', label: 'Interactive', icon: PlayCircle },
     { id: 'saved', label: 'Saved', icon: Bookmark },
   ];
 
@@ -354,6 +609,9 @@ export function PublicLibraryScreen() {
     for (const r of sourcePool) counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
     return [
       { id: 'all', label: 'All Resources', count: sourcePool.length, icon: Layers, accentBg: 'bg-blue-50', accentText: 'text-[#1e40af]' },
+      { id: 'schemes_of_work', label: 'Schemes of Work', count: counts.get('schemes_of_work') ?? 0, icon: ClipboardList, accentBg: 'bg-indigo-50', accentText: 'text-[#4338ca]' },
+      { id: 'lesson_plans', label: 'Lesson Plans', count: counts.get('lesson_plans') ?? 0, icon: FileText, accentBg: 'bg-teal-50', accentText: 'text-[#0d9488]' },
+      { id: 'past_papers', label: 'Past Papers', count: counts.get('past_papers') ?? 0, icon: FileCheck2, accentBg: 'bg-rose-50', accentText: 'text-[#be123c]' },
       { id: 'learner_revision', label: 'Revision & Study', count: counts.get('learner_revision') ?? 0, icon: GraduationCap, accentBg: 'bg-cyan-50', accentText: 'text-[#0891b2]' },
       { id: 'digital_textbooks', label: 'Digital Textbooks', count: counts.get('digital_textbooks') ?? 0, icon: BookOpen, accentBg: 'bg-sky-50', accentText: 'text-[#0284c7]' },
       { id: 'teacher_resources', label: 'Teacher Packs', count: counts.get('teacher_resources') ?? 0, icon: Users, accentBg: 'bg-indigo-50', accentText: 'text-[#4338ca]' },
@@ -409,6 +667,7 @@ export function PublicLibraryScreen() {
     () =>
       visibleItems.map((item, idx) => {
         const free = isFreeItem(item);
+        const owned = verifiedResourceIds.has(item.id);
         const badge = gradeBadgeParts(item.gradeLevel, free);
         return {
           id: item.id,
@@ -421,17 +680,25 @@ export function PublicLibraryScreen() {
           coverTone: toneForCategory(item.category, idx),
           formatLabel: `${CATEGORY_LABEL.get(item.category) || 'Resource'} · View Only`,
           authorName: item.sellerName || item.authorOrPublisher || 'Mwalimu Hub Educator',
-          authorRole: free ? 'Verified Teacher · Free' : 'Verified Seller · Premium',
-          primaryCtaLabel: free ? 'Read in Library' : `Unlock · KSh ${item.priceKes.toLocaleString('en-KE')}`,
+          authorRole: free ? 'Verified Teacher · Free' : owned ? 'Purchased · Unlocked' : 'Verified Seller · Paid',
+          primaryCtaLabel: free
+            ? 'Read in Library'
+            : owned
+              ? 'Open Purchased Resource'
+              : `Buy · KSh ${item.priceKes.toLocaleString('en-KE')}`,
           viewsCount: item.viewCount,
-          metaRight: free ? 'Free View' : `KSh ${item.priceKes.toLocaleString('en-KE')}`,
-          metaRightIcon: free ? 'view' : 'lock',
-          pinnedNote: item.previewText || `${item.licenseType} · View-only inside Mwalimu Hub`,
-          accessLabel: free ? 'Free View-Only · No Login' : `In-App Access · KSh ${item.priceKes.toLocaleString('en-KE')}`,
+          metaRight: free ? 'Free View' : owned ? 'Unlocked' : `KSh ${item.priceKes.toLocaleString('en-KE')}`,
+          metaRightIcon: free || owned ? 'view' : 'lock',
+          pinnedNote: item.previewText || `${item.licenseType} · View-only inside Public Library`,
+          accessLabel: free
+            ? 'Free View-Only · Public'
+            : owned
+              ? 'Unlocked with your email'
+              : `M-Pesa STK / SMS · KSh ${item.priceKes.toLocaleString('en-KE')}`,
           isFeatured: item.isFeatured,
         };
       }),
-    [visibleItems]
+    [visibleItems, verifiedResourceIds]
   );
 
   const safePdfUrl = viewerData?.fileUrl ? safeViewerUrl(viewerData.fileUrl) : '';
@@ -445,16 +712,16 @@ export function PublicLibraryScreen() {
         standalone
         exitTo={exitHomeTo}
         exitLabel={exitLabel}
-        brandTitle="Mwalimu Library"
-        brandSubtitle="Hart Technologies"
+        brandTitle="Public Library"
+        brandSubtitle="Store · Schemes, Plans & Papers"
         brandHomeTo="/library"
         searchQuery={q}
         onSearchChange={setQ}
-        searchPlaceholder="Search guides, textbooks…"
+        searchPlaceholder="Search schemes, lesson plans, past papers…"
         navTabs={navTabs}
         activeNavTab={navTab}
         onNavTabChange={handleNavChange}
-        groupsTitle="Collections"
+        groupsTitle="Store Collections"
         groups={groups}
         activeGroupId={category}
         onGroupChange={(id) => {
@@ -478,13 +745,15 @@ export function PublicLibraryScreen() {
         loading={loading}
         error={error}
         emptyTitle="No published resources match yet"
-        emptyDescription="Only verified Mwalimu Hub teachers can publish here. Try clearing your filters."
+        emptyDescription="Only verified Mwalimu Hub educators publish here. Try clearing your filters or pick another category."
         filterBookmarkedOnly={navTab === 'saved'}
-        currentUserName={profile?.name || user?.email?.split('@')[0] || 'Guest Reader'}
+        currentUserName={pubAccount?.name || profile?.name || user?.email?.split('@')[0] || 'Public Reader'}
         currentUserRole={
-          isSignedInSchool
-            ? `${activeSchool?.name || 'School Account'} · Signed in`
-            : 'Public Reader'
+          pubAccount
+            ? `${pubAccount.email} · Public Account`
+            : isSignedInSchool
+              ? `${activeSchool?.name || 'School Account'} · Signed in`
+              : 'Guest · Email Sign-In'
         }
         headerRight={
           <div className="flex items-center justify-between gap-2 w-full min-w-0">
@@ -496,27 +765,27 @@ export function PublicLibraryScreen() {
               Ask Wafula
             </Link>
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPubAuthOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0f766e] text-white text-[11px] font-extrabold hover:bg-[#0d9488] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {pubAccount ? `Purchases (${pubPurchases.length})` : 'Email Sign-In'}
+              </button>
               {isSignedInSchool ? (
-                <>
-                  <Link
-                    to={schoolLibraryTo}
-                    className="px-3 py-1.5 rounded-xl bg-[#1e40af] text-white text-[11px] font-extrabold hover:bg-[#1d4ed8] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {schoolLibraryLabel}
-                  </Link>
-                  <Link
-                    to={profile?.role === 'student' ? '/learn' : '/teach'}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Dashboard
-                  </Link>
-                </>
+                <Link
+                  to={schoolLibraryTo}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+                >
+                  School Library
+                </Link>
               ) : (
                 <Link
                   to="/login"
-                  className="px-3 py-1.5 rounded-xl bg-[#1e40af] text-white text-[11px] font-extrabold hover:bg-[#1d4ed8] transition-colors whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
                 >
-                  Sign In
+                  School Login
                 </Link>
               )}
             </div>
@@ -526,25 +795,15 @@ export function PublicLibraryScreen() {
           <div className="rounded-2xl bg-[#eff6ff] border border-blue-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-semibold text-slate-700">
             <span className="inline-flex items-center gap-1.5 text-[#1e40af] font-bold min-w-0">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {isSignedInSchool
-                ? `Signed in as ${profile?.name || user?.email?.split('@')[0] || 'Member'}${activeSchool?.name ? ` · ${activeSchool.name}` : ''}. Public resources are view-only.`
-                : 'No login required to browse. All resources are view-only in-app and cannot be downloaded.'}
+              Public Library Store (separate from School Library). Buy Schemes of Work, Lesson Plans &amp; Past Papers with M-Pesa STK Push or SMS code.
             </span>
-            {isSignedInSchool ? (
-              <Link
-                to={schoolLibraryTo}
-                className="text-[#1e40af] font-extrabold hover:underline whitespace-nowrap shrink-0"
-              >
-                Open {schoolLibraryLabel} →
-              </Link>
-            ) : (
-              <Link
-                to="/login"
-                className="text-[#1e40af] font-extrabold hover:underline whitespace-nowrap shrink-0"
-              >
-                Sign in with school account →
-              </Link>
-            )}
+            <button
+              type="button"
+              onClick={() => setPubAuthOpen(true)}
+              className="text-[#0f766e] font-extrabold hover:underline whitespace-nowrap shrink-0"
+            >
+              {pubAccount ? `${pubAccount.email} · My Purchases →` : 'Sign in with Email to keep purchases →'}
+            </button>
           </div>
         }
         subHeaderSlot={
@@ -656,43 +915,180 @@ export function PublicLibraryScreen() {
                 </div>
               )}
 
-              {/* Payment Gate for Premium Resources */}
+              {/* Payment Gate for Premium Resources (STK Push OR Manual SMS Confirmation Code) */}
               {!isFreeItem(modalItem) && paymentStatus !== 'verified' && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2.5">
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-sm font-extrabold text-[#0f172a]">
                       <Lock className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                      Premium In-App Access · KSh {modalItem.priceKes.toLocaleString('en-KE')}
+                      Unlock Full Access · KSh {modalItem.priceKes.toLocaleString('en-KE')}
                     </div>
                     <span className="text-[11px] font-bold text-amber-800">
-                      Paid directly into teacher&apos;s in-app Seller Wallet
+                      Pay directly via M-Pesa STK Push or SMS code
                     </span>
                   </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      value={checkoutPhone}
-                      onChange={(e) => setCheckoutPhone(e.target.value)}
-                      placeholder="Enter M-Pesa number (e.g. 0712345678)"
-                      className="flex-1 h-11 text-sm rounded-xl bg-white"
-                      aria-label="M-Pesa phone number"
-                    />
+
+                  {/* Two payment options */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-amber-100/70 p-1">
                     <button
                       type="button"
-                      disabled={checkoutBusy}
-                      onClick={() => void handleCheckout(modalItem)}
-                      className="px-5 py-2.5 rounded-xl bg-[#1e40af] text-white text-xs font-extrabold disabled:opacity-60"
+                      onClick={() => {
+                        setPayMethod('stk');
+                        setCheckoutErr('');
+                        setCheckoutMsg('');
+                      }}
+                      className={`h-9 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all ${
+                        payMethod === 'stk'
+                          ? 'bg-white text-[#1e40af] shadow-sm'
+                          : 'text-amber-900/75 hover:text-amber-950'
+                      }`}
                     >
-                      {checkoutBusy ? 'Processing…' : `Pay KSh ${modalItem.priceKes.toLocaleString('en-KE')}`}
+                      <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                      M-Pesa STK Push
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayMethod('sms');
+                        setCheckoutErr('');
+                        setCheckoutMsg('');
+                      }}
+                      className={`h-9 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all ${
+                        payMethod === 'sms'
+                          ? 'bg-white text-[#0f766e] shadow-sm'
+                          : 'text-amber-900/75 hover:text-amber-950'
+                      }`}
+                    >
+                      <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+                      Paybill / SMS Code
                     </button>
                   </div>
-                  {paymentStatus === 'pending' && (
+
+                  {payMethod === 'stk' ? (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          value={checkoutPhone}
+                          onChange={(e) => setCheckoutPhone(e.target.value)}
+                          placeholder="M-Pesa number (e.g. 0712345678)"
+                          className="h-11 px-3 text-sm rounded-xl bg-white border border-amber-200/80"
+                          aria-label="M-Pesa phone number"
+                        />
+                        <input
+                          type="email"
+                          value={pubAccount?.email || checkoutEmail}
+                          disabled={Boolean(pubAccount)}
+                          onChange={(e) => setCheckoutEmail(e.target.value)}
+                          placeholder="Email to keep access (optional)"
+                          className="h-11 px-3 text-sm rounded-xl bg-white border border-amber-200/80 disabled:bg-slate-100"
+                          aria-label="Buyer email address"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={checkoutBusy}
+                        onClick={() => void handleCheckout(modalItem)}
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#1e40af] text-white text-xs font-extrabold disabled:opacity-60"
+                      >
+                        {checkoutBusy ? 'Sending STK prompt…' : `Pay KSh ${modalItem.priceKes.toLocaleString('en-KE')} with STK Push`}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Clear Step-by-Step Lipa na M-Pesa Payment Instructions */}
+                      <div className="rounded-xl bg-white border border-teal-200 p-3.5 text-xs space-y-1.5">
+                        <p className="font-extrabold text-[#0f766e]">
+                          Payment Instructions (Lipa na M-Pesa)
+                        </p>
+                        {paymentInstructions?.manualConfigured ? (
+                          <ol className="list-decimal list-inside space-y-1 text-slate-700 font-medium">
+                            <li>Open M-Pesa on your phone &rarr; <strong>Lipa na M-Pesa</strong> &rarr;{' '}
+                              <strong>{paymentInstructions.type === 'till' ? 'Buy Goods and Services' : 'Paybill'}</strong>.
+                            </li>
+                            <li>
+                              Enter {paymentInstructions.type === 'till' ? 'Till Number' : 'Business Number'}:{' '}
+                              <strong className="text-slate-900 select-all">
+                                {paymentInstructions.type === 'till'
+                                  ? paymentInstructions.tillNumber
+                                  : paymentInstructions.paybillNumber}
+                              </strong>
+                            </li>
+                            {paymentInstructions.type === 'paybill' && (
+                              <li>
+                                Enter Account Number:{' '}
+                                <strong className="text-slate-900 select-all">
+                                  {`LIB-${modalItem.id.slice(-6).toUpperCase()}`}
+                                </strong>{' '}
+                                ({paymentInstructions.accountName})
+                              </li>
+                            )}
+                            <li>
+                              Enter exact Amount:{' '}
+                              <strong className="text-slate-900">
+                                KSh {Math.ceil(modalItem.priceKes).toLocaleString('en-KE')}
+                              </strong>{' '}
+                              and confirm with your PIN.
+                            </li>
+                            <li>Paste your M-Pesa confirmation SMS (or 10-character code) below to verify &amp; unlock.</li>
+                          </ol>
+                        ) : (
+                          <p className="text-amber-800 font-semibold leading-relaxed">
+                            {paymentInstructions?.notice ||
+                              'Paybill/Till details are not configured yet on the server. Ask the administrator to set PUBLIC_LIBRARY_PAYBILL or PUBLIC_LIBRARY_TILL.'}
+                          </p>
+                        )}
+                        {paymentInstructions?.supportPhone && (
+                          <p className="text-[11px] text-slate-500 pt-0.5">
+                            Need help? M-Pesa support: {paymentInstructions.supportPhone}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          value={checkoutPhone}
+                          onChange={(e) => setCheckoutPhone(e.target.value)}
+                          placeholder="M-Pesa number you paid from"
+                          className="h-11 px-3 text-sm rounded-xl bg-white border border-teal-200"
+                          aria-label="Phone number used for payment"
+                        />
+                        <input
+                          type="email"
+                          value={pubAccount?.email || checkoutEmail}
+                          disabled={Boolean(pubAccount)}
+                          onChange={(e) => setCheckoutEmail(e.target.value)}
+                          placeholder="Email to link purchase (recommended)"
+                          className="h-11 px-3 text-sm rounded-xl bg-white border border-teal-200 disabled:bg-slate-100"
+                          aria-label="Buyer email address"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={smsCodeInput}
+                        onChange={(e) => setSmsCodeInput(e.target.value)}
+                        placeholder="Paste M-Pesa confirmation code (e.g. TJG8X2K9LM) or the full confirmation SMS…"
+                        className="w-full px-3 py-2 text-sm rounded-xl bg-white border border-teal-200"
+                        aria-label="M-Pesa SMS confirmation code"
+                      />
+                      <button
+                        type="button"
+                        disabled={checkoutBusy}
+                        onClick={() => void handleVerifySmsCode(modalItem)}
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0f766e] text-white text-xs font-extrabold disabled:opacity-60"
+                      >
+                        {checkoutBusy ? 'Checking code…' : 'Submit SMS Code for Verification'}
+                      </button>
+                    </div>
+                  )}
+
+                  {(paymentStatus === 'pending' || paymentStatus === 'pending_verification') && pendingCheckoutId && (
                     <button
                       type="button"
                       disabled={checkoutBusy}
                       onClick={() => void handleVerifyPayment()}
                       className="px-4 py-2 rounded-xl bg-white border border-blue-200 text-[#1e40af] text-xs font-extrabold"
                     >
-                      Verify M-Pesa Payment &amp; Unlock Viewer
+                      Check Payment Status &amp; Unlock
                     </button>
                   )}
                   {checkoutMsg && <p className="text-xs font-semibold text-emerald-700">{checkoutMsg}</p>}
@@ -785,6 +1181,201 @@ export function PublicLibraryScreen() {
                     </div>
                   )}
                 </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Separate Public Library Email Sign-In / My Purchases Modal */}
+      {pubAuthOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Public Library Account"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPubAuthOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-[24px] bg-white border border-slate-100 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0f172a]">
+                  {pubAccount ? 'My Public Library Account' : 'Public Library Email Sign-In'}
+                </h2>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Separate from School Library username login
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPubAuthOpen(false)}
+                aria-label="Close account modal"
+                className="h-8 w-8 rounded-full text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {pubAccount ? (
+                <>
+                  <div className="rounded-2xl bg-teal-50 border border-teal-100 p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-teal-950 truncate">{pubAccount.name}</p>
+                      <p className="text-xs font-semibold text-teal-700 truncate">{pubAccount.email}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handlePublicLogout()}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-teal-200 text-xs font-bold text-slate-700 hover:bg-slate-50 shrink-0"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      Sign Out
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
+                      My Purchased Resources ({pubPurchases.length})
+                    </h3>
+                    {pubPurchases.length === 0 ? (
+                      <p className="text-xs font-medium text-slate-500 rounded-xl bg-slate-50 p-3.5">
+                        You haven&apos;t purchased any schemes, lesson plans, or past papers yet. Any item you buy while signed in appears here.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {pubPurchases.map((p) => {
+                          const target = allItems.find((r) => r.id === p.resourceId);
+                          const statusColor =
+                            p.status === 'verified'
+                              ? 'text-emerald-700 bg-emerald-50'
+                              : p.status === 'pending_verification' || p.status === 'pending'
+                                ? 'text-amber-800 bg-amber-50'
+                                : 'text-rose-700 bg-rose-50';
+                          return (
+                            <div
+                              key={p.id}
+                              className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold text-slate-900 truncate">
+                                  {p.resourceTitle}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  KSh {p.amountKes.toLocaleString('en-KE')} ·{' '}
+                                  {p.paymentMethod === 'sms_code' ? `SMS ${p.mpesaReceipt}` : 'M-Pesa STK'}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase ${statusColor}`}>
+                                  {p.status.replace('_', ' ')}
+                                </span>
+                                {p.status === 'verified' && target && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPubAuthOpen(false);
+                                      openModal(target);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-[#1e40af] text-white text-[11px] font-bold"
+                                  >
+                                    Open
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPubAuthMode('login');
+                        setPubAuthError('');
+                      }}
+                      className={`h-9 rounded-lg text-xs font-extrabold transition-all ${
+                        pubAuthMode === 'login' ? 'bg-white text-[#0f172a] shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPubAuthMode('register');
+                        setPubAuthError('');
+                      }}
+                      className={`h-9 rounded-lg text-xs font-extrabold transition-all ${
+                        pubAuthMode === 'register' ? 'bg-white text-[#0f172a] shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      Create Account
+                    </button>
+                  </div>
+
+                  <form onSubmit={(e) => void handlePublicAuthSubmit(e)} className="space-y-3">
+                    {pubAuthMode === 'register' && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Full Name</label>
+                        <input
+                          type="text"
+                          value={pubAuthName}
+                          onChange={(e) => setPubAuthName(e.target.value)}
+                          placeholder="e.g. Jane Wanjiku"
+                          className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Email Address</label>
+                      <input
+                        type="email"
+                        required
+                        value={pubAuthEmail}
+                        onChange={(e) => setPubAuthEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Password</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={pubAuthPassword}
+                        onChange={(e) => setPubAuthPassword(e.target.value)}
+                        placeholder={pubAuthMode === 'register' ? 'At least 6 characters' : 'Enter your password'}
+                        className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
+                      />
+                    </div>
+                    {pubAuthError && (
+                      <p className="text-xs font-semibold text-rose-600">{pubAuthError}</p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={pubAuthBusy}
+                      className="w-full h-11 rounded-xl bg-[#0f766e] hover:bg-[#0d9488] text-white text-xs font-extrabold disabled:opacity-60"
+                    >
+                      {pubAuthBusy
+                        ? 'Please wait…'
+                        : pubAuthMode === 'register'
+                          ? 'Create Public Library Account'
+                          : 'Sign In with Email'}
+                    </button>
+                  </form>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    Use this email account to keep all purchased Schemes of Work, Lesson Plans &amp; Past Papers across visits.
+                  </p>
+                </>
               )}
             </div>
           </div>

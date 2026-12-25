@@ -584,12 +584,24 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       });
     }
 
-    // Research / RAG grounding
-    const kbChunks = await fetchAccessibleKnowledgeChunks(user);
-    const research = await runResearchEngine({
-      query: message,
-      kbChunks,
-    });
+    // Skip blocking RAG/research wait on short casual companion turns so replies feel instant
+    const isShortCasualTurn =
+      mode !== 'research' &&
+      !attachmentText &&
+      message.trim().length < 40 &&
+      !/scheme|lesson|rubric|syllabus|notes|pdf|document|find|search|cite|source|exam|kcse|kpsea|kjsea/i.test(message);
+
+    const research = isShortCasualTurn
+      ? {
+          sourceMode: 'general_knowledge' as const,
+          notice: '',
+          referenceContext: '',
+          citations: [],
+        }
+      : await runResearchEngine({
+          query: message,
+          kbChunks: await fetchAccessibleKnowledgeChunks(user),
+        });
 
     const combinedContextParts: string[] = [];
     if (research.referenceContext) combinedContextParts.push(research.referenceContext);
@@ -652,11 +664,16 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       })
       .filter((t): t is WafulaChatTurn => Boolean(t));
 
+    let streamedAny = false;
     const result = await generateWithOrchestration(
       {
         systemInstruction,
         messages: [...historyTurns, { role: 'user', content: message }],
         signal: abortController.signal,
+        onDelta: (chunk) => {
+          streamedAny = true;
+          sendEvent('delta', { text: chunk });
+        },
       },
       cfg.providers
     );
@@ -690,13 +707,15 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       return;
     }
 
-    // Stream text progressively so the UI feels alive even for non-streaming upstream providers
-    const words = result.text.split(/(\s+)/);
-    const chunkSize = 6;
-    for (let i = 0; i < words.length; i += chunkSize) {
-      if (abortController.signal.aborted) break;
-      const chunk = words.slice(i, i + chunkSize).join('');
-      sendEvent('delta', { text: chunk });
+    // Fallback chunking only when the active provider did not stream live deltas
+    if (!streamedAny) {
+      const words = result.text.split(/(\s+)/);
+      const chunkSize = 6;
+      for (let i = 0; i < words.length; i += chunkSize) {
+        if (abortController.signal.aborted) break;
+        const chunk = words.slice(i, i + chunkSize).join('');
+        sendEvent('delta', { text: chunk });
+      }
     }
 
     const finalMascotState =

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
+import { ArrowLeft, BookOpen, ClipboardList, Eye, EyeOff, FileCheck2, FileText, KeyRound, Lock, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
 import { Link } from 'react-router';
 import { WafulaAvatar } from '../components/ui/WafulaAvatar';
 import { useAuth } from '../context/AuthContext';
@@ -629,39 +629,78 @@ export function SignInScreen() {
           </p>
         </section>
 
-        {/* Direct no-login School Library access to Wafula AI Assistant */}
-        <Link
-          to="/wafula"
-          className="mt-4 w-full rounded-[20px] bg-white/10 hover:bg-white/16 border border-white/15 px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-all mh-bounce-tap"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <WafulaAvatar size={36} pose="wave" />
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-white truncate">
-                School Library? Ask Wafula AI
-              </p>
-              <p className="text-[11px] font-semibold text-white/70 truncate">
-                Free research assistant · No login required
-              </p>
+        {/* Organized Public Resources & Companion Links (clearly separate from School Login) */}
+        <div className="mt-4 w-full space-y-2.5">
+          {/* Public Library & Monetized Teacher Store */}
+          <div className="w-full rounded-[22px] bg-white/10 border border-white/15 p-3.5 text-left backdrop-blur-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-sky-400/20 border border-sky-300/30 text-sky-200 flex items-center justify-center shrink-0">
+                  <BookOpen className="h-4.5 w-4.5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white truncate">
+                    Public Library &amp; Teacher Store
+                  </p>
+                  <p className="text-[11px] font-medium text-white/70 truncate">
+                    Not school login · Email sign-in · M-Pesa / SMS
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/library"
+                className="shrink-0 rounded-full bg-sky-400 hover:bg-sky-300 text-[#002831] px-3 py-1.5 text-[11px] font-extrabold transition-colors"
+              >
+                Browse
+              </Link>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              <Link
+                to="/library?category=schemes_of_work"
+                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
+              >
+                <ClipboardList className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                <span className="text-[10.5px] font-bold text-white leading-tight">Schemes</span>
+              </Link>
+              <Link
+                to="/library?category=lesson_plans"
+                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
+              >
+                <FileText className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                <span className="text-[10.5px] font-bold text-white leading-tight">Lesson Plans</span>
+              </Link>
+              <Link
+                to="/library?category=past_papers"
+                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
+              >
+                <FileCheck2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                <span className="text-[10.5px] font-bold text-white leading-tight">Past Papers</span>
+              </Link>
             </div>
           </div>
-          <span className="shrink-0 rounded-full bg-white text-[#002831] px-3 py-1 text-[11px] font-extrabold">
-            Open
-          </span>
-        </Link>
 
-        {/* Direct no-login Public Learning Library link */}
-        <Link
-          to="/library"
-          className="mt-2.5 w-full rounded-[18px] bg-white/8 hover:bg-white/14 border border-white/12 px-4 py-2 flex items-center justify-between gap-2 text-left transition-all"
-        >
-          <span className="text-xs font-bold text-white/90 truncate">
-            Browse Public Learning Library
-          </span>
-          <span className="text-[11px] font-bold text-sky-300 shrink-0">
-            Open &rarr;
-          </span>
-        </Link>
+          {/* Warm Companion Access to Wafula */}
+          <Link
+            to="/wafula"
+            className="w-full rounded-[20px] bg-white/8 hover:bg-white/15 border border-white/12 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-all mh-bounce-tap"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <WafulaAvatar size={36} pose="wave" />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-white truncate">
+                  Chat with Wafula
+                </p>
+                <p className="text-[11px] font-medium text-white/70 truncate">
+                  Your warm study &amp; teaching buddy · Free, no login
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-white text-[#002831] px-3 py-1.5 text-[11px] font-extrabold">
+              Say Hi
+            </span>
+          </Link>
+        </div>
       </main>
     </div>
   );

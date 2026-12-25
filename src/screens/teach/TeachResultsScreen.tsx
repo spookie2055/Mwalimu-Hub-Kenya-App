@@ -613,17 +613,43 @@ export function TeachResultsScreen() {
       : `${meritList[0].totalPoints}`
     : '—';
 
+  const meritDisplayMode: 'names' | 'adm' =
+    (settingsDoc?.body?.examOpts as Record<string, unknown> | undefined)?.meritDisplayMode === 'adm'
+      ? 'adm'
+      : 'names';
+  const classTeacherName = (() => {
+    const examCt = selectedExam?.body?.classTeacher;
+    if (typeof examCt === 'string' && examCt.trim()) return examCt.trim();
+    if (
+      examCt &&
+      typeof examCt === 'object' &&
+      selectedGrade
+    ) {
+      const map = examCt as Record<string, unknown>;
+      const matchKey = Object.keys(map).find((k) => gradesMatch(k, selectedGrade));
+      if (matchKey && typeof map[matchKey] === 'string' && String(map[matchKey]).trim()) {
+        return String(map[matchKey]).trim();
+      }
+    }
+    if (profile?.cgrade && selectedGrade && gradesMatch(String(profile.cgrade), selectedGrade)) {
+      return String(profile.name ?? '').trim();
+    }
+    return '';
+  })();
+
   const handleDownloadPdf = () => {
     if (activeTab === 'merit') {
       exportMeritListPdf({
         brand,
         examTitle,
         gradeLabel: selectedGrade,
+        classTeacherName,
         rows: meritList,
         subjects,
         levelsOnly,
         approval,
         positionLast,
+        displayMode: meritDisplayMode,
       });
     } else if (activeTab === 'subjects') {
       exportSubjectRankingPdf({
@@ -885,10 +911,6 @@ export function TeachResultsScreen() {
             <>
               {/* 1. FULL MERIT LIST */}
               {activeTab === 'merit' && (() => {
-                const meritDisplayMode =
-                  (settingsDoc?.body?.examOpts as Record<string, unknown> | undefined)?.meritDisplayMode === 'adm'
-                    ? 'adm'
-                    : 'names';
                 const levelInfo = (() => {
                   const m = String(selectedGrade ?? '').match(/\b(\d{1,2})\b/);
                   const n = m ? Number(m[1]) : null;
@@ -901,7 +923,7 @@ export function TeachResultsScreen() {
                 return (
                   <div className="space-y-2.5">
                     {levelInfo && (
-                      <p className="text-xs font-extrabold text-[var(--mh-muted)] px-1">
+                      <p className="text-xs font-extrabold text-[var(--mh-muted)] px-1 no-print">
                         Education level: <span className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">{levelInfo}</span> · {formatGradeLabel(selectedGrade)}
                       </p>
                     )}
@@ -912,7 +934,11 @@ export function TeachResultsScreen() {
                       positionLast={positionLast}
                       approval={approval}
                       displayMode={meritDisplayMode}
-                      pageSize={15}
+                      pageSize={25}
+                      examTitle={examTitle}
+                      gradeLabel={selectedGrade}
+                      classTeacherName={classTeacherName}
+                      showSummaryAndChampions
                     />
                   </div>
                 );

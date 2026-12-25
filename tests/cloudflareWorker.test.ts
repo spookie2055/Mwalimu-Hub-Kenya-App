@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker/index.js';
+
+function createMockAssets() {
+  return {
+    calledWith: '',
+    async fetch(req: Request) {
+      this.calledWith = new URL(req.url).pathname;
+      return new Response('<html>SPA</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    },
+  };
+}
+
+test('worker /api/wafula/status reports unconfigured honestly when key is missing', async () => {
+  const assets = createMockAssets();
+  const res = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/api/wafula/status', { method: 'GET' }),
+    { ASSETS: assets }
+  );
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { ok: boolean; configured: boolean; model: string };
+  assert.equal(json.ok, true);
+  assert.equal(json.configured, false);
+  assert.equal(json.model, 'gemini-helium');
+});
+
+test('worker /api/gemini returns 503 when GEMINI_API_KEY is missing', async () => {
+  const res = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Hello' }),
+    }),
+    { ASSETS: createMockAssets() }
+  );
+  assert.equal(res.status, 503);
+});
+
+test('worker /api/gemini calls Interactions API with x-goog-api-key header, minimal thinking, and store: false', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = '';
+  let capturedHeaders = new Headers();
+  let capturedBody: Record<string, unknown> = {};
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedHeaders = new Headers(init?.headers);
+    capturedBody = JSON.parse(String(init?.body || '{}'));
+    return new Response(JSON.stringify({ output_text: 'Habari rafiki!' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: 'Hi',
+          generation_config: { temperature: 0.7, thinking_budget: 100 },
+        }),
+      }),
+      { ASSETS: createMockAssets(), GEMINI_API_KEY: 'AIzaSyTestFakeKey1234567890' }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(capturedHeaders.get('x-goog-api-key'), 'AIzaSyTestFakeKey1234567890');
+    assert.equal(capturedHeaders.get('User-Agent'), 'aistudio-build');
+    assert.equal(capturedBody.model, 'gemini-helium');
+    assert.equal(capturedBody.store, false);
+    const gc = capturedBody.generation_config as Record<string, unknown>;
+    assert.equal(gc.thinking_level, 'minimal');
+    assert.equal(gc.temperature, undefined);
+    assert.equal(gc.thinking_budget, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker /api/gemini rejects invalid JSON with 400', async () => {
+  const res = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not-json',
+    }),
+    { ASSETS: createMockAssets(), GEMINI_API_KEY: 'AIzaSyTestFakeKey1234567890' }
+  );
+  assert.equal(res.status, 400);
+});
+
+test('worker /api/wafula/chat/stream emits meta, delta, and done SSE events', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"event_type":"step.delta","delta":{"type":"text","text":"Habari "}}\n\n'
+          )
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"event_type":"step.delta","delta":{"type":"text","text":"rafiki!"}}\n\n'
+          )
+        );
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/api/wafula/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Hi Wafula', mode: 'learner' }),
+      }),
+      { ASSETS: createMockAssets(), GEMINI_API_KEY: 'AIzaSyTestFakeKey1234567890' }
+    );
+    assert.equal(res.status, 200);
+    const sse = await res.text();
+    assert.ok(sse.includes('event: meta'));
+    assert.ok(sse.includes('event: delta'));
+    assert.ok(sse.includes('Habari '));
+    assert.ok(sse.includes('rafiki!'));
+    assert.ok(sse.includes('event: done'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API routes', async () => {
+  const assets = createMockAssets();
+  const spaRes = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/library?category=schemes_of_work'),
+    { ASSETS: assets }
+  );
+  assert.equal(spaRes.status, 200);
+  assert.equal(assets.calledWith, '/library');
+
+  const apiRes = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/api/unknown-route'),
+    { ASSETS: assets }
+  );
+  assert.equal(apiRes.status, 501);
+  assert.ok((apiRes.headers.get('content-type') || '').includes('application/json'));
+});

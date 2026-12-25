@@ -1,6 +1,8 @@
 import type { SchoolBrandSettings } from '../components/teach/SchoolPrintShell';
 import { CBC_POINTS_PER_SUBJECT, markToCbc, type RankedEntry } from './cbc';
 import { downloadCsvFile, downloadReportPdf } from './download';
+import { downloadMeritListPdf } from './meritListPdf';
+import { computeMeritTemplateData } from './meritTemplate';
 import type { PdfColumn, PdfReportSpec, PdfRow, PdfTone } from './pdfGenerator';
 import { computeKnecPathwayPercentages } from './resultsAnalysis';
 import type {
@@ -59,37 +61,39 @@ export function exportMeritListCsv({
 }): void {
   if (rows.length === 0) return;
 
-  const headers: string[] = positionLast ? ['Name', 'Adm'] : ['Position', 'Name', 'Adm'];
-  for (const subj of subjects) headers.push(subj);
-  if (!levelsOnly) headers.push('Total Marks');
-  headers.push('Total Points', 'Level');
-  if (positionLast) headers.push('Position');
+  const data = computeMeritTemplateData({
+    rows,
+    subjects,
+    examTitle,
+    gradeLabel,
+    levelsOnly,
+  });
+
+  const headers: string[] = positionLast
+    ? ['ID', 'Full Name', 'EE', 'ME', 'AE', 'BE']
+    : ['Pos', 'ID', 'Full Name', 'EE', 'ME', 'AE', 'BE'];
+  for (const subj of data.subjects) headers.push(subj.code);
+  headers.push('Points');
+  if (positionLast) headers.push('Pos');
 
   const csvRows: unknown[][] = [headers];
-  for (const row of rows) {
+  for (const row of data.rows) {
     const posVal = row.position !== null ? String(row.position) : '';
+    const bandCols = [
+      String(row.bandCounts.EE),
+      String(row.bandCounts.ME),
+      String(row.bandCounts.AE),
+      String(row.bandCounts.BE),
+    ];
     const cols: unknown[] = positionLast
-      ? [row.learner.name, row.learner.adm]
-      : [posVal, row.learner.name, row.learner.adm];
+      ? [row.idLabel, row.fullName, ...bandCols]
+      : [posVal, row.idLabel, row.fullName, ...bandCols];
 
-    for (const subj of subjects) {
-      const cell = row.scores[subj];
-      if (cell?.level) {
-        cols.push(
-          levelsOnly || cell.mark === null ? cell.level : `${cell.mark} (${cell.level})`
-        );
-      } else if (cell?.absent) {
-        cols.push('A');
-      } else {
-        cols.push('');
-      }
+    for (const subj of data.subjects) {
+      cols.push(row.subjectCells[subj.key]?.display ?? '-');
     }
 
-    if (!levelsOnly) {
-      cols.push(row.validCount > 0 && row.totalMarks > 0 ? String(row.totalMarks) : '');
-    }
-    cols.push(row.validCount > 0 ? String(row.totalPoints) : '');
-    cols.push(row.meanLevel ?? '');
+    cols.push(row.overallLabel);
     if (positionLast) cols.push(posVal);
     csvRows.push(cols);
   }
@@ -102,134 +106,34 @@ export function exportMeritListPdf({
   brand,
   examTitle,
   gradeLabel,
+  classTeacherName,
   rows,
   subjects,
   levelsOnly,
   approval,
-  positionLast = false,
+  displayMode = 'names',
 }: {
   brand: SchoolBrandSettings;
   examTitle: string;
   gradeLabel: string;
+  classTeacherName?: string;
   rows: ReadonlyArray<MeritRow>;
   subjects: ReadonlyArray<string>;
   levelsOnly: boolean;
   approval?: ExamApprovalInfo | null;
   positionLast?: boolean;
+  displayMode?: 'names' | 'adm';
 }): void {
-  const gradeText = formatGradeLabel(gradeLabel);
-  const maxPossiblePts = subjects.length * CBC_POINTS_PER_SUBJECT;
-  const topPts = rows[0]?.validCount ? rows[0].totalPoints : null;
-
-  const columns: PdfColumn[] = [];
-  if (!positionLast) {
-    columns.push({ header: 'Pos', align: 'center', weight: 0.55, minWidthPt: 26 });
-  }
-  columns.push({ header: 'Learner Name', align: 'left', weight: 2.1, minWidthPt: 92 });
-  columns.push({ header: 'Adm', align: 'left', weight: 0.85, minWidthPt: 38 });
-  for (const subj of subjects) {
-    columns.push({ header: subj, align: 'center', weight: 0.85, minWidthPt: 34 });
-  }
-  if (!levelsOnly) {
-    columns.push({ header: 'Marks', align: 'right', weight: 0.8, minWidthPt: 34 });
-  }
-  columns.push({ header: 'Pts', align: 'right', weight: 0.7, minWidthPt: 30 });
-  columns.push({ header: 'Level', align: 'center', weight: 0.75, minWidthPt: 34 });
-  if (positionLast) {
-    columns.push({ header: 'Pos', align: 'center', weight: 0.55, minWidthPt: 26 });
-  }
-
-  const pdfRows: PdfRow[] = rows.map((row) => {
-    const posStr = row.position !== null ? String(row.position) : '-';
-    const highlight: PdfRow['highlight'] =
-      row.validCount > 0 && row.position === 1
-        ? 'gold'
-        : row.validCount > 0 && row.position === 2
-        ? 'silver'
-        : row.validCount > 0 && row.position === 3
-        ? 'bronze'
-        : undefined;
-
-    const cells: PdfRow['cells'] = [];
-    if (!positionLast) {
-      cells.push({ text: posStr, bold: true, tone: 'navy' });
-    }
-    cells.push({ text: row.learner.name, bold: true, tone: 'navy' });
-    cells.push({ text: row.learner.adm, tone: 'muted' });
-
-    for (const subj of subjects) {
-      const cell = row.scores[subj];
-      if (cell?.level) {
-        cells.push({
-          text: levelsOnly || cell.mark === null ? cell.level : `${cell.mark} ${cell.level}`,
-          bold: true,
-          tone: cbcTone(cell.category),
-        });
-      } else if (cell?.absent) {
-        cells.push({ text: 'A', tone: 'ae' });
-      } else {
-        cells.push({ text: '-', tone: 'muted' });
-      }
-    }
-
-    if (!levelsOnly) {
-      cells.push({
-        text: row.validCount > 0 && row.totalMarks > 0 ? String(row.totalMarks) : '-',
-        bold: true,
-      });
-    }
-    cells.push({
-      text: row.validCount > 0 ? String(row.totalPoints) : '-',
-      bold: true,
-      tone: 'navy',
-    });
-    cells.push({
-      text: row.meanLevel ?? '-',
-      bold: true,
-      tone: levelStringToTone(row.meanLevel),
-    });
-    if (positionLast) {
-      cells.push({ text: posStr, bold: true, tone: 'navy' });
-    }
-
-    return { cells, highlight };
-  });
-
-  const sections: PdfReportSpec['sections'] = [
-    {
-      kind: 'stats',
-      items: [
-        { label: 'Learners', value: String(rows.length) },
-        { label: 'Subjects', value: String(subjects.length) },
-        {
-          label: 'Top Points',
-          value: topPts !== null ? (maxPossiblePts > 0 ? `${topPts}/${maxPossiblePts}` : `${topPts} pts`) : '-',
-        },
-        { label: 'Format', value: levelsOnly ? 'Levels Only' : 'With Marks' },
-      ],
-    },
-    {
-      kind: 'table',
-      columns,
-      rows: pdfRows,
-    },
-  ];
-
-  if (approval) {
-    sections.push({
-      kind: 'note',
-      title: 'Official Approval',
-      lines: [`Published by ${approval.publishedBy}, ${approval.publishedDateLabel}`],
-    });
-  }
-
-  downloadReportPdf(`${toSlug(examTitle)}-${toSlug(gradeText)}-merit-list.pdf`, {
+  downloadMeritListPdf({
     brand,
-    reportTitle: levelsOnly ? 'CBC Levels Merit List' : 'Official Merit List',
-    subtitle: `${examTitle} · ${gradeText}`,
-    footerNote: `${examTitle} · ${gradeText}`,
-    orientation: columns.length >= 7 ? 'landscape' : 'portrait',
-    sections,
+    examTitle,
+    gradeLabel,
+    classTeacherName,
+    rows,
+    subjects,
+    levelsOnly,
+    approval,
+    displayMode,
   });
 }
 

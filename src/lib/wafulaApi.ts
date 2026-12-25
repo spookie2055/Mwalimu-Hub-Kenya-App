@@ -244,6 +244,9 @@ export interface AppReleaseRecord {
 }
 
 export type PublicLibraryCategory =
+  | 'schemes_of_work'
+  | 'lesson_plans'
+  | 'past_papers'
   | 'learner_revision'
   | 'digital_textbooks'
   | 'teacher_resources'
