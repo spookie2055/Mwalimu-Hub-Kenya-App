@@ -3,6 +3,7 @@ import { CBC_POINTS_PER_SUBJECT, markToCbc, type RankedEntry } from './cbc';
 import { downloadCsvFile, downloadReportPdf } from './download';
 import { downloadMeritListPdf } from './meritListPdf';
 import { computeMeritTemplateData } from './meritTemplate';
+import { downloadReportCardPdf } from './reportCardPdf';
 import type { PdfColumn, PdfReportSpec, PdfRow, PdfTone } from './pdfGenerator';
 import { computeKnecPathwayPercentages } from './resultsAnalysis';
 import type {
@@ -341,16 +342,18 @@ export function exportLearnerReportPdf({
   adm,
   gradeLabel,
   examTitle,
-  term,
-  dateLabel,
+  classTeacherName,
+  photoUrl,
+  datePrinted,
   totalPoints,
-  meanLevel,
-  meanMark,
   position,
   cohortSize,
+  allGradesPosition,
+  allGradesCohortSize,
   subjects,
   levelsOnly,
   approval,
+  customComment,
 }: {
   brand: SchoolBrandSettings;
   learnerName: string;
@@ -359,11 +362,16 @@ export function exportLearnerReportPdf({
   examTitle: string;
   term?: string;
   dateLabel?: string;
+  classTeacherName?: string;
+  photoUrl?: string | null;
+  datePrinted?: string;
   totalPoints: number;
   meanLevel: string | null;
   meanMark: number | null;
   position: number | null;
   cohortSize: number;
+  allGradesPosition?: number | null;
+  allGradesCohortSize?: number | null;
   subjects: ReadonlyArray<{
     code: string;
     absent: boolean;
@@ -374,149 +382,26 @@ export function exportLearnerReportPdf({
   }>;
   levelsOnly: boolean;
   approval?: ExamApprovalInfo | null;
+  customComment?: string;
 }): void {
-  const columns: PdfColumn[] = [
-    { header: 'Subject', align: 'left', weight: 2.2 },
-    ...(!levelsOnly ? [{ header: 'Mark (%)', align: 'right' as const, weight: 1.0 }] : []),
-    { header: 'CBC Level', align: 'center', weight: 1.1 },
-    { header: 'Points', align: 'right', weight: 0.9 },
-    { header: 'Status', align: 'left', weight: 1.4 },
-  ];
-
-  const rows: PdfRow[] = subjects.map((subj) => {
-    const cells: PdfRow['cells'] = [{ text: subj.code, bold: true, tone: 'navy' }];
-    if (!levelsOnly) {
-      cells.push({
-        text: subj.absent ? 'A' : subj.mark !== null ? `${subj.mark}%` : '-',
-        bold: true,
-      });
-    }
-    cells.push({
-      text: subj.level ?? (subj.absent ? 'Absent' : '-'),
-      bold: true,
-      tone: cbcTone(subj.category),
-    });
-    cells.push({
-      text: subj.points !== null ? `${subj.points} / 8` : '-',
-      bold: true,
-      tone: 'navy',
-    });
-    cells.push({
-      text: subj.absent
-        ? 'Absent'
-        : subj.category === 'EE'
-        ? 'Exceeding Expectations'
-        : subj.category === 'ME'
-        ? 'Meeting Expectations'
-        : subj.category === 'AE'
-        ? 'Approaching Expectations'
-        : subj.category === 'BE'
-        ? 'Below Expectations'
-        : 'Not entered',
-      tone: cbcTone(subj.category),
-    });
-    return { cells };
-  });
-
-  const maxPts = subjects.length * CBC_POINTS_PER_SUBJECT;
-  const statItems: Array<{ label: string; value: string }> = [
-    { label: 'Total Points', value: maxPts > 0 ? `${totalPoints}/${maxPts}` : `${totalPoints}` },
-    {
-      label: 'Mean Level',
-      value:
-        meanLevel && !levelsOnly && meanMark !== null
-          ? `${meanLevel} (${Math.round(meanMark)}%)`
-          : meanLevel ?? '-',
-    },
-  ];
-  if (brand.examOpts.showPosition) {
-    statItems.push({
-      label: 'Position',
-      value: position ? `#${position}${cohortSize > 0 ? ` of ${cohortSize}` : ''}` : '-',
-    });
-  }
-
-  const sections: PdfReportSpec['sections'] = [
-    { kind: 'stats', items: statItems },
-    { kind: 'table', columns, rows },
-  ];
-
-  const pathways = computeKnecPathwayPercentages(subjects);
-  if (
-    pathways.artsSports.pct !== null ||
-    pathways.socialScience.pct !== null ||
-    pathways.stem.pct !== null
-  ) {
-    sections.push({
-      kind: 'table',
-      title: 'PATHWAYS',
-      columns: [
-        { header: 'Arts & Sports Pathway', align: 'center', weight: 1 },
-        { header: 'Social Science Pathway', align: 'center', weight: 1 },
-        { header: 'STEM Pathway', align: 'center', weight: 1 },
-      ],
-      rows: [
-        {
-          cells: [
-            {
-              text: pathways.artsSports.pct !== null ? `${pathways.artsSports.pct.toFixed(4)}%` : '-',
-              bold: true,
-              tone: 'navy',
-            },
-            {
-              text:
-                pathways.socialScience.pct !== null
-                  ? `${pathways.socialScience.pct.toFixed(4)}%`
-                  : '-',
-              bold: true,
-              tone: 'navy',
-            },
-            {
-              text: pathways.stem.pct !== null ? `${pathways.stem.pct.toFixed(4)}%` : '-',
-              bold: true,
-              tone: 'navy',
-            },
-          ],
-        },
-      ],
-    });
-  }
-
-  if (brand.examOpts.showRemarks) {
-    sections.push({
-      kind: 'note',
-      title: 'Remarks',
-      lines: [
-        'Class Teacher: ____________________________________________________________',
-        'Head Teacher:  ____________________________________________________________',
-      ],
-    });
-  }
-
-  if (approval) {
-    sections.push({
-      kind: 'note',
-      title: 'Official Approval',
-      lines: [`Published by ${approval.publishedBy}, ${approval.publishedDateLabel}`],
-    });
-  }
-
-  const subtitleParts = [
-    learnerName,
-    adm && adm !== '—' ? `Adm ${adm}` : '',
-    gradeLabel ? formatGradeLabel(gradeLabel) : '',
-    examTitle,
-    term,
-    dateLabel,
-  ].filter(Boolean);
-
-  downloadReportPdf(`${toSlug(learnerName)}-${toSlug(examTitle)}-report-card.pdf`, {
+  downloadReportCardPdf({
     brand,
-    reportTitle: 'Learner Assessment Report Card',
-    subtitle: subtitleParts.join(' · '),
-    footerNote: `${learnerName} · ${examTitle}`,
-    orientation: 'portrait',
-    sections,
+    learnerName,
+    adm,
+    gradeLabel,
+    examTitle,
+    classTeacherName,
+    photoUrl,
+    datePrinted,
+    totalPoints,
+    position,
+    cohortSize,
+    allGradesPosition,
+    allGradesCohortSize,
+    subjects,
+    levelsOnly,
+    approval,
+    customComment,
   });
 }
 

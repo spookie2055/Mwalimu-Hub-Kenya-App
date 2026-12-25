@@ -1,8 +1,9 @@
 import type { SchoolBrandSettings } from '../components/teach/SchoolPrintShell';
-import { getSchoolBrand } from './brand';
+import { getSchoolBrand, getSchoolInitials } from './brand';
 import { CBC_POINTS_PER_SUBJECT } from './cbc';
 import { formatShortDate } from './learnHelpers';
-import { buildReportPdfBlob, type PdfColumn, type PdfReportSpec, type PdfRow, type PdfTone } from './pdfGenerator';
+import { type PdfColumn, type PdfReportSpec, type PdfRow, type PdfTone } from './pdfGenerator';
+import { buildReportCardPdfBlob } from './reportCardPdf';
 import { computeKnecPathwayPercentages } from './resultsAnalysis';
 import {
   buildMeritList,
@@ -1154,5 +1155,32 @@ export function buildParentPortalReportSpec(data: PortalLookupResponse): PdfRepo
 }
 
 export function buildParentPortalPdfBlob(data: PortalLookupResponse): Blob {
-  return buildReportPdfBlob(buildParentPortalReportSpec(data));
+  const { school, exam, learner } = data;
+  return buildReportCardPdfBlob({
+    brand: {
+      schoolName: school.schoolName,
+      motto: school.schoolMotto || '',
+      address: school.schoolContacts || '',
+      contacts: school.schoolContacts || '',
+      county: '',
+      initials: getSchoolInitials(school.schoolName),
+      badgeUrl: school.schoolBadge ?? null,
+      examOpts: {
+        levelsOnly: exam.levelsOnly,
+        showPosition: exam.showPosition,
+        showRemarks: exam.showRemarks,
+      },
+    },
+    learnerName: learner.name,
+    adm: learner.adm,
+    gradeLabel: learner.grade,
+    examTitle: exam.examTitle,
+    totalPoints: learner.totalPoints,
+    position: learner.position,
+    cohortSize: learner.cohortSize,
+    subjects: learner.scores,
+    levelsOnly: exam.levelsOnly,
+    showPosition: exam.showPosition,
+    showRemarks: exam.showRemarks,
+  });
 }

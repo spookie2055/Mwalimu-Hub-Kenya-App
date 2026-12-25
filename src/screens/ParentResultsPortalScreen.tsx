@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Download, Loader2, RefreshCw, Search } from 'lucide-react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 import { ProductLogo } from '../components/brand/ProductLogo';
+import { ReportCardTemplateView } from '../components/results/ReportCardTemplateView';
 import { KnecPathwaysCard } from '../components/results/ResultsAnalysisPanel';
 import { useToast } from '../context/ToastContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
-import { PRODUCT_POWERED_BY } from '../lib/brand';
-import { downloadReportPdf } from '../lib/download';
+import { PRODUCT_POWERED_BY, getSchoolInitials } from '../lib/brand';
+import { triggerBlobDownload } from '../lib/download';
 import {
-  buildParentPortalReportSpec,
+  buildParentPortalPdfBlob,
   fetchParentPortalMeta,
   lookupParentPortalResult,
   type PortalExamMeta,
@@ -257,10 +258,10 @@ export function ParentResultsPortalScreen() {
 
   const handleDownloadPdf = () => {
     if (!result) return;
-    const filename = `${toFileSlug(result.learner.name)}-${toFileSlug(
+    const filename = `Rubric-${toFileSlug(result.learner.name)}-${toFileSlug(
       result.exam.examTitle
-    )}-report-card.pdf`;
-    downloadReportPdf(filename, buildParentPortalReportSpec(result));
+    )}.pdf`;
+    triggerBlobDownload(buildParentPortalPdfBlob(result), filename);
     trackAnalyticsEvent({
       type: 'feature_action',
       feature: 'parent_portal_pdf_download',
@@ -448,165 +449,24 @@ export function ParentResultsPortalScreen() {
           {/* Official Results Slip directly below the form */}
           {result && (
             <div className="pt-2 space-y-5">
-              {/* Learner Details Summary Box */}
-              <div className="rounded-lg bg-[#f8f9fa] dark:bg-slate-800/45 border border-slate-200/80 dark:border-slate-700/80 px-4 sm:px-5 py-4 text-[13.5px] leading-relaxed">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
-                  <p className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      Admission Number:{' '}
-                    </span>
-                    <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                      {result.learner.adm}
-                    </span>
-                  </p>
-                  <p className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      Full Name:{' '}
-                    </span>
-                    <span className="text-slate-700 dark:text-slate-200 uppercase">
-                      {result.learner.name}
-                    </span>
-                  </p>
-                  <p className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      Grade Sat:{' '}
-                    </span>
-                    <span className="text-slate-700 dark:text-slate-200">
-                      {result.learner.grade}
-                    </span>
-                  </p>
-                  <p className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      School:{' '}
-                    </span>
-                    <span className="text-slate-700 dark:text-slate-200 uppercase">
-                      {result.school.schoolName}
-                    </span>
-                  </p>
-                  {result.learner.assessmentNo && (
-                    <p className="min-w-0">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        Assessment Number:{' '}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                        {result.learner.assessmentNo}
-                      </span>
-                    </p>
-                  )}
-                  {result.learner.upi && (
-                    <p className="min-w-0">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        UPI:{' '}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                        {result.learner.upi}
-                      </span>
-                    </p>
-                  )}
-                  {result.exam.term && (
-                    <p className="min-w-0">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        Term:{' '}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-200">
-                        {result.exam.term}
-                      </span>
-                    </p>
-                  )}
-                  {result.exam.showPosition && result.learner.position && (
-                    <p className="min-w-0">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        Position:{' '}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                        {result.learner.position} of {result.learner.cohortSize}
-                      </span>
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Clean Subject Results Table */}
-              <div className="overflow-x-auto rounded-lg border border-slate-200/90 dark:border-slate-700/80">
-                <table className="w-full min-w-[460px] border-collapse text-left text-[13.5px]">
-                  <thead>
-                    <tr className="bg-[#f1f3f5] dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100">
-                      <th className="py-3 px-3.5 font-bold whitespace-nowrap">Code</th>
-                      <th className="py-3 px-3.5 font-bold whitespace-nowrap">Subject Name</th>
-                      {showScoresColumn && (
-                        <th className="py-3 px-3.5 font-bold whitespace-nowrap">Score</th>
-                      )}
-                      <th className="py-3 px-3.5 font-bold whitespace-nowrap">
-                        Performance Level
-                      </th>
-                      <th className="py-3 px-3.5 font-bold whitespace-nowrap">Points</th>
-                      <th className="py-3 px-3.5 font-bold whitespace-nowrap">Description</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                    {result.learner.scores.map((cell) => (
-                      <tr key={cell.code} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                        <td className="py-3 px-3.5 font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                          {cell.code}
-                        </td>
-                        <td className="py-3 px-3.5 font-medium text-slate-800 dark:text-slate-100">
-                          {resolveSubjectName(cell.code)}
-                        </td>
-                        {showScoresColumn && (
-                          <td className="py-3 px-3.5 font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                            {cell.absent
-                              ? '—'
-                              : cell.mark !== null
-                              ? `${cell.mark}%`
-                              : '—'}
-                          </td>
-                        )}
-                        <td className="py-3 px-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                          {cell.absent ? 'ABS' : cell.level || '—'}
-                        </td>
-                        <td className="py-3 px-3.5 font-semibold text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
-                          {cell.points !== null ? cell.points : '—'}
-                        </td>
-                        <td className="py-3 px-3.5 text-slate-700 dark:text-slate-300">
-                          {getLevelDescription(cell)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Quiet Totals Row */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#f8f9fa] dark:bg-slate-800/45 border border-slate-200/80 dark:border-slate-700/80 px-4 py-3 text-xs sm:text-[13px]">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-slate-700 dark:text-slate-200">
-                  <span>
-                    <strong className="text-slate-900 dark:text-white">Total Points:</strong>{' '}
-                    <span className="tabular-nums font-semibold">
-                      {result.learner.maxPoints > 0
-                        ? `${result.learner.totalPoints} / ${result.learner.maxPoints}`
-                        : result.learner.totalPoints}
-                    </span>
-                  </span>
-                  <span>
-                    <strong className="text-slate-900 dark:text-white">Mean Level:</strong>{' '}
-                    <span className="font-semibold">
-                      {result.learner.meanLevel
-                        ? !result.exam.levelsOnly && result.learner.meanMark !== null
-                          ? `${result.learner.meanLevel} (${Math.round(result.learner.meanMark)}%)`
-                          : result.learner.meanLevel
-                        : '—'}
-                    </span>
-                  </span>
-                </div>
-
-                {(result.exam.publishedBy || result.exam.publishedDateLabel) && (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {result.exam.publishedBy ? `Released by ${result.exam.publishedBy}` : ''}
-                    {result.exam.publishedBy && result.exam.publishedDateLabel ? ' · ' : ''}
-                    {result.exam.publishedDateLabel || ''}
-                  </span>
-                )}
-              </div>
+              <ReportCardTemplateView
+                schoolName={result.school.schoolName}
+                schoolMotto={result.school.schoolMotto}
+                schoolAddress={result.school.schoolContacts}
+                schoolBadgeUrl={result.school.schoolBadge}
+                schoolInitials={getSchoolInitials(result.school.schoolName)}
+                examTitle={result.exam.examTitle}
+                gradeLabel={result.learner.grade}
+                learnerName={result.learner.name}
+                adm={result.learner.adm}
+                totalPoints={result.learner.totalPoints}
+                position={result.learner.position}
+                cohortSize={result.learner.cohortSize}
+                subjects={result.learner.scores}
+                levelsOnly={result.exam.levelsOnly}
+                showPosition={result.exam.showPosition}
+                showRemarks={result.exam.showRemarks}
+              />
 
               {/* Pathway guidance kept neatly below the official slip */}
               <KnecPathwaysCard

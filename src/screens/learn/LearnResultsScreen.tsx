@@ -14,6 +14,7 @@ import {
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { MeritListSection } from '../../components/results/MeritListSection';
+import { ReportCardTemplateView } from '../../components/results/ReportCardTemplateView';
 import {
   KnecPathwaysCard,
   LearnerPersonalAnalysisPanel,
@@ -631,12 +632,35 @@ export function LearnResultsScreen() {
       ? resolveLearnerExamGrade(ownLearnerDoc, selectedExam, settingsBody, selectedExamMarksMap)
       : profile?.cgrade || selectedGrade;
 
+  const learnerPhotoUrl = (() => {
+    const raw =
+      (ownLearnerDoc?.body?.photo as string | undefined) ??
+      (ownLearnerDoc?.body?.avatar as string | undefined) ??
+      (ownLearnerDoc?.body?.photoUrl as string | undefined) ??
+      null;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  })();
+
+  const classTeacherName = (() => {
+    const ct = selectedExam?.body?.classTeacher;
+    if (typeof ct === 'string' && ct.trim()) return ct.trim();
+    if (ct && typeof ct === 'object' && satGradeForSelectedExam) {
+      const map = ct as Record<string, unknown>;
+      const matchKey = Object.keys(map).find((k) => gradesMatch(k, satGradeForSelectedExam));
+      if (matchKey && typeof map[matchKey] === 'string' && String(map[matchKey]).trim()) {
+        return String(map[matchKey]).trim();
+      }
+    }
+    return '';
+  })();
+
   const handleDownloadPdf = () => {
     if (activeTab === 'merit') {
       exportMeritListPdf({
         brand,
         examTitle,
         gradeLabel: selectedGrade,
+        classTeacherName,
         rows: meritData.rows,
         subjects: meritData.subjects,
         levelsOnly,
@@ -652,6 +676,8 @@ export function LearnResultsScreen() {
         examTitle: activeReport.title,
         term: activeReport.term,
         dateLabel: activeReport.dateLabel,
+        classTeacherName,
+        photoUrl: learnerPhotoUrl,
         totalPoints: activeReport.totalPoints,
         meanLevel: activeReport.meanLevel,
         meanMark: activeReport.meanMark,
@@ -1061,41 +1087,27 @@ export function LearnResultsScreen() {
                       />
                     </StatGrid>
 
-                    <SectionHeader
-                      title={activeReport.title}
-                      subtitle={
-                        [activeReport.term, activeReport.dateLabel].filter(Boolean).join(' · ') ||
-                        undefined
-                      }
+                    <ReportCardTemplateView
+                      schoolName={brand.schoolName}
+                      schoolMotto={brand.motto}
+                      schoolAddress={brand.address || brand.contacts}
+                      schoolBadgeUrl={brand.badgeUrl}
+                      schoolInitials={brand.initials}
+                      examTitle={activeReport.title}
+                      gradeLabel={satGradeForSelectedExam}
+                      classTeacherName={classTeacherName}
+                      learnerName={profile?.name || profile?.username || 'Learner'}
+                      adm={profile?.username}
+                      photoUrl={learnerPhotoUrl}
+                      totalPoints={activeReport.totalPoints}
+                      position={ownMeritRow?.position ?? null}
+                      cohortSize={meritData.rows.length}
+                      subjects={activeReport.subjects}
+                      levelsOnly={levelsOnly}
+                      showPosition={brand.examOpts.showPosition}
+                      showRemarks={brand.examOpts.showRemarks}
+                      minTotalPointsPct={brand.examOpts.minTotalPointsPct || 50}
                     />
-
-                    <ListStack>
-                      {activeReport.subjects.map((subj) => {
-                        const displayMark = subj.absent
-                          ? 'A'
-                          : levelsOnly
-                          ? subj.level ?? '—'
-                          : subj.mark !== null
-                          ? `${subj.mark}%`
-                          : '—';
-                        return (
-                          <SubjectRow
-                            key={subj.code}
-                            name={subj.code}
-                            mark={displayMark}
-                            pct={subj.mark ?? 0}
-                            level={subj.level}
-                            detail={
-                              subj.absent
-                                ? 'Absent'
-                                : subj.points !== null
-                                ? `${subj.points} ${subj.points === 1 ? 'pt' : 'pts'}`
-                                : 'No mark'
-                            }
-                          />
-                        );
-                      })}
-                    </ListStack>
 
                     <KnecPathwaysCard
                       pathways={computeKnecPathwayPercentages(activeReport.subjects)}
