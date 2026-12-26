@@ -41,12 +41,40 @@ const FILES_DIR = path.join(DATA_DIR, 'public_library_files');
 export type PublicLibraryCategory =
   | 'schemes_of_work'
   | 'lesson_plans'
-  | 'past_papers'
-  | 'learner_revision'
-  | 'digital_textbooks'
+  | 'teaching_notes'
+  | 'records_of_work'
+  | 'teaching_aids'
+  | 'cbc_curriculum'
+  | 'teacher_development'
+  | 'teacher_courses'
+  | 'online_courses'
   | 'teacher_resources'
+  | 'digital_textbooks'
+  | 'set_books'
+  | 'past_papers'
+  | 'examinations'
+  | 'learner_revision'
+  | 'marking_schemes'
+  | 'study_notes'
+  | 'ebooks'
+  | 'learner_courses'
   | 'interactive_learning'
   | 'general_education';
+
+export type PublicLibraryAudience = 'teaching' | 'learning' | 'both';
+
+export type PublicLibraryVerificationStatus =
+  | 'verified'
+  | 'pending'
+  | 'unverified'
+  | 'rejected';
+
+export type PublicLibraryAdType = 'none' | 'sponsored' | 'advertisement';
+
+export type PublicLibraryProductType =
+  | 'digital_download'
+  | 'online_course'
+  | 'digital_read';
 
 export type PublicLibraryAccessModel =
   | 'free'
@@ -60,6 +88,7 @@ export type SellerWalletStatus = 'pending' | 'approved' | 'rejected';
 export interface PublicLibraryResource {
   id: string;
   slug: string;
+  previousSlugs?: string[];
   sourceSchoolDocPath?: string;
   sellerUserId: string | null;
   sellerName: string;
@@ -67,8 +96,14 @@ export interface PublicLibraryResource {
   shortDescription: string;
   fullDescription: string;
   category: PublicLibraryCategory;
+  audience?: PublicLibraryAudience;
   gradeLevel: string;
   learningArea: string;
+  term?: string;
+  academicYear?: string;
+  contentsSummary?: string;
+  learningOutcomes?: string;
+  productType?: PublicLibraryProductType;
   format: string;
   authorOrPublisher: string;
   copyrightHolder: string;
@@ -86,6 +121,14 @@ export interface PublicLibraryResource {
   thumbnailUrl: string;
   isPublished: boolean;
   isFeatured: boolean;
+  verificationStatus?: PublicLibraryVerificationStatus;
+  verifiedAt?: string | null;
+  kicdApproved?: boolean;
+  kicdApprovalRef?: string;
+  isSponsored?: boolean;
+  adType?: PublicLibraryAdType;
+  sponsorLabel?: string;
+  moderationNotes?: string; // Admin-only internal note — NEVER exposed publicly
   viewCount: number;
   downloadCount: number; // Retained for historical compatibility; new reads increment viewCount
   previewCount: number;
@@ -201,13 +244,206 @@ interface PublicLibraryStore {
 const VALID_CATEGORIES = new Set<PublicLibraryCategory>([
   'schemes_of_work',
   'lesson_plans',
-  'past_papers',
-  'learner_revision',
-  'digital_textbooks',
+  'teaching_notes',
+  'records_of_work',
+  'teaching_aids',
+  'cbc_curriculum',
+  'teacher_development',
+  'teacher_courses',
+  'online_courses',
   'teacher_resources',
+  'digital_textbooks',
+  'set_books',
+  'past_papers',
+  'examinations',
+  'learner_revision',
+  'marking_schemes',
+  'study_notes',
+  'ebooks',
+  'learner_courses',
   'interactive_learning',
   'general_education',
 ]);
+
+const TEACHING_CATEGORIES = new Set<PublicLibraryCategory>([
+  'schemes_of_work',
+  'lesson_plans',
+  'teaching_notes',
+  'records_of_work',
+  'teaching_aids',
+  'cbc_curriculum',
+  'teacher_development',
+  'teacher_courses',
+  'online_courses',
+  'teacher_resources',
+]);
+
+const LEARNING_CATEGORIES = new Set<PublicLibraryCategory>([
+  'digital_textbooks',
+  'set_books',
+  'past_papers',
+  'examinations',
+  'learner_revision',
+  'marking_schemes',
+  'study_notes',
+  'ebooks',
+  'learner_courses',
+  'interactive_learning',
+  'general_education',
+]);
+
+const VALID_AUDIENCES = new Set<PublicLibraryAudience>(['teaching', 'learning', 'both']);
+const VALID_VERIFICATION_STATUSES = new Set<PublicLibraryVerificationStatus>([
+  'verified',
+  'pending',
+  'unverified',
+  'rejected',
+]);
+const VALID_AD_TYPES = new Set<PublicLibraryAdType>(['none', 'sponsored', 'advertisement']);
+
+function resolveResourceAudience(r: Pick<PublicLibraryResource, 'audience' | 'category'>): PublicLibraryAudience {
+  if (r.audience && VALID_AUDIENCES.has(r.audience)) return r.audience;
+  if (TEACHING_CATEGORIES.has(r.category)) return 'teaching';
+  if (LEARNING_CATEGORIES.has(r.category)) return 'learning';
+  return 'both';
+}
+
+function matchesAudienceFilter(
+  r: Pick<PublicLibraryResource, 'audience' | 'category'>,
+  filter: string
+): boolean {
+  if (!filter || filter === 'all') return true;
+  const audience = resolveResourceAudience(r);
+  if (filter === 'teaching') return audience === 'teaching' || audience === 'both' || TEACHING_CATEGORIES.has(r.category);
+  if (filter === 'learning') return audience === 'learning' || audience === 'both' || LEARNING_CATEGORIES.has(r.category);
+  return true;
+}
+
+function isPubliclyVisibleResource(r: PublicLibraryResource): boolean {
+  return Boolean(r.isPublished) && r.verificationStatus !== 'pending' && r.verificationStatus !== 'rejected';
+}
+
+const VALID_PRODUCT_TYPES = new Set<PublicLibraryProductType>([
+  'digital_download',
+  'online_course',
+  'digital_read',
+]);
+
+type MarketplaceEventType =
+  | 'view'
+  | 'preview'
+  | 'free_access'
+  | 'category_view'
+  | 'search'
+  | 'checkout_initiated'
+  | 'enrol_initiated'
+  | 'purchase_completed'
+  | 'sponsored_impression'
+  | 'sponsored_click'
+  | 'ad_impression'
+  | 'ad_click';
+
+interface MarketplaceEventLog {
+  events: Array<{
+    type: MarketplaceEventType;
+    category?: string;
+    resourceId?: string;
+    queryLen?: number;
+    ts: string;
+  }>;
+}
+const MARKETPLACE_EVENTS_FILE = path.join(DATA_DIR, 'marketplace_events.json');
+
+function recordMarketplaceEvent(entry: {
+  type: MarketplaceEventType;
+  category?: string;
+  resourceId?: string;
+  queryLen?: number;
+}): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    let list: MarketplaceEventLog['events'] = [];
+    if (fs.existsSync(MARKETPLACE_EVENTS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MARKETPLACE_EVENTS_FILE, 'utf8')) as Partial<MarketplaceEventLog>;
+      if (Array.isArray(parsed.events)) list = parsed.events;
+    }
+    list.unshift({ ...entry, ts: new Date().toISOString() });
+    if (list.length > 2000) list = list.slice(0, 2000);
+    fs.writeFileSync(MARKETPLACE_EVENTS_FILE, JSON.stringify({ events: list }), 'utf8');
+  } catch {
+    /* non-blocking analytics */
+  }
+}
+
+export function getPublishedMarketplaceCatalogForSeo() {
+  const store = loadStore();
+  return store.resources.filter(isPubliclyVisibleResource).map(toPublicCatalogItem);
+}
+
+export function resolvePublishedResourceBySlugOrRedirect(slugOrId: string): {
+  status: 'found' | 'redirect' | 'not_found';
+  item: ReturnType<typeof toPublicCatalogItem> | null;
+  isCourse: boolean;
+} {
+  const key = cleanStr(slugOrId, 140);
+  if (!key) return { status: 'not_found', item: null, isCourse: false };
+  const store = loadStore();
+
+  const exact = store.resources.find(
+    (r) => isPubliclyVisibleResource(r) && (r.id === key || r.slug === key)
+  );
+  if (exact) {
+    const mapped = toPublicCatalogItem(exact);
+    return {
+      status: 'found',
+      item: mapped,
+      isCourse: mapped.productType === 'online_course' ||
+        mapped.category === 'online_courses' ||
+        mapped.category === 'teacher_courses' ||
+        mapped.category === 'learner_courses',
+    };
+  }
+
+  const lowerKey = key.toLowerCase();
+  const prevMatch = store.resources.find(
+    (r) =>
+      isPubliclyVisibleResource(r) &&
+      Array.isArray(r.previousSlugs) &&
+      r.previousSlugs.some((ps) => ps.toLowerCase() === lowerKey)
+  );
+  if (prevMatch) {
+    const mapped = toPublicCatalogItem(prevMatch);
+    return {
+      status: 'redirect',
+      item: mapped,
+      isCourse: mapped.productType === 'online_course' ||
+        mapped.category === 'online_courses' ||
+        mapped.category === 'teacher_courses' ||
+        mapped.category === 'learner_courses',
+    };
+  }
+
+  return { status: 'not_found', item: null, isCourse: false };
+}
+
+export function findPublishedPublicResourceBySlug(slugOrId: string) {
+  const res = resolvePublishedResourceBySlugOrRedirect(slugOrId);
+  return res.status === 'found' ? res.item : null;
+}
+
+export function getMarketplaceEventSummary() {
+  try {
+    if (!fs.existsSync(MARKETPLACE_EVENTS_FILE)) return {};
+    const parsed = JSON.parse(fs.readFileSync(MARKETPLACE_EVENTS_FILE, 'utf8')) as Partial<MarketplaceEventLog>;
+    const counts: Record<string, number> = {};
+    for (const ev of parsed.events ?? []) {
+      counts[ev.type] = (counts[ev.type] ?? 0) + 1;
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+}
 
 const VALID_ACCESS_MODELS = new Set<PublicLibraryAccessModel>([
   'free',
@@ -296,13 +532,62 @@ function cleanStr(v: unknown, maxLen: number): string {
   return v.replace(/\u0000/g, '').trim().slice(0, maxLen);
 }
 
-function makeSlug(title: string): string {
-  const base = title
+const RESERVED_PUBLIC_SLUGS = new Set<string>([
+  'resource',
+  'course',
+  'resources',
+  'courses',
+  'teaching-resources',
+  'learning-resources',
+  'schemes-of-work',
+  'lesson-plans',
+  'teaching-notes',
+  'records-of-work',
+  'teaching-aids',
+  'cbc-curriculum',
+  'teacher-development',
+  'teacher-courses',
+  'online-courses',
+  'other-instructional',
+  'textbooks',
+  'set-books',
+  'past-papers',
+  'examinations',
+  'revision-resources',
+  'marking-schemes',
+  'study-notes',
+  'ebooks',
+  'learner-courses',
+  'other-learning',
+]);
+
+function slugifyTitle(raw: string): string {
+  return String(raw || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
-  return `${base || 'resource'}-${crypto.randomBytes(3).toString('hex')}`;
+    .slice(0, 72);
+}
+
+function ensureUniqueSlug(
+  store: PublicLibraryStore,
+  requested: string,
+  excludeId?: string
+): string {
+  let base = slugifyTitle(requested) || 'resource';
+  if (RESERVED_PUBLIC_SLUGS.has(base)) base = `${base}-item`;
+  const taken = new Set<string>();
+  for (const r of store.resources) {
+    if (excludeId && r.id === excludeId) continue;
+    if (r.slug) taken.add(r.slug.toLowerCase());
+    if (Array.isArray(r.previousSlugs)) {
+      for (const ps of r.previousSlugs) taken.add(ps.toLowerCase());
+    }
+  }
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
 }
 
 function isSafeExternalUrl(raw: string): boolean {
@@ -541,10 +826,33 @@ function creditSellerEarningsForVerifiedPurchase(
     netSellerAmountKes: split.netSellerAmountKes,
     createdAt: new Date().toISOString(),
   });
+
+  recordMarketplaceEvent({
+    type: 'purchase_completed',
+    category: resource?.category,
+    resourceId: purchase.resourceId,
+  });
 }
 
 function toPublicCatalogItem(r: PublicLibraryResource) {
   const free = isFreeAccess(r.accessModel, r.priceKes);
+  const kicdRef = (r.kicdApprovalRef || '').trim();
+  const kicdApproved = Boolean(r.kicdApproved && kicdRef);
+  const adType: PublicLibraryAdType =
+    r.adType && VALID_AD_TYPES.has(r.adType)
+      ? r.adType
+      : r.isSponsored
+        ? 'sponsored'
+        : 'none';
+  const verificationStatus: PublicLibraryVerificationStatus =
+    r.verificationStatus && VALID_VERIFICATION_STATUSES.has(r.verificationStatus)
+      ? r.verificationStatus
+      : 'unverified';
+  const isCourse =
+    r.category === 'online_courses' ||
+    r.category === 'teacher_courses' ||
+    r.category === 'learner_courses';
+
   return {
     id: r.id,
     slug: r.slug,
@@ -554,8 +862,14 @@ function toPublicCatalogItem(r: PublicLibraryResource) {
     shortDescription: r.shortDescription,
     fullDescription: r.fullDescription,
     category: r.category,
+    audience: resolveResourceAudience(r),
     gradeLevel: r.gradeLevel,
     learningArea: r.learningArea,
+    term: r.term || '',
+    academicYear: r.academicYear || '',
+    contentsSummary: r.contentsSummary || '',
+    learningOutcomes: r.learningOutcomes || '',
+    productType: r.productType || (isCourse ? 'online_course' : 'digital_read'),
     format: r.format,
     authorOrPublisher: r.authorOrPublisher,
     copyrightHolder: r.copyrightHolder,
@@ -574,6 +888,13 @@ function toPublicCatalogItem(r: PublicLibraryResource) {
     externalUrl: '',
     thumbnailUrl: r.thumbnailUrl,
     isFeatured: r.isFeatured,
+    verificationStatus,
+    verifiedAt: verificationStatus === 'verified' ? r.verifiedAt || r.publishedAt || null : null,
+    kicdApproved,
+    kicdApprovalRef: kicdApproved ? kicdRef : '',
+    isSponsored: adType !== 'none',
+    adType,
+    sponsorLabel: adType !== 'none' ? cleanStr(r.sponsorLabel, 60) : '',
     viewCount: r.viewCount,
     downloadCount: 0,
     previewCount: r.previewCount,
@@ -632,24 +953,37 @@ export function registerPublicLibraryRoutes(
   app.get('/api/public-library/resources', (req: Request, res: Response) => {
     const q = cleanStr(req.query.q, 120).toLowerCase();
     const category = cleanStr(req.query.category, 40);
+    const audience = cleanStr(req.query.audience, 20).toLowerCase();
     const grade = cleanStr(req.query.grade, 40).toLowerCase();
     const learningArea = cleanStr(req.query.learningArea, 60).toLowerCase();
+    const term = cleanStr(req.query.term, 30).toLowerCase();
+    const academicYear = cleanStr(req.query.academicYear, 12).toLowerCase();
     const pricing = cleanStr(req.query.pricing, 20).toLowerCase();
+    const verifiedOnly = cleanStr(req.query.verified, 10).toLowerCase() === 'true';
     const sort = cleanStr(req.query.sort, 20).toLowerCase() || 'recent';
 
     const store = loadStore();
-    let list = store.resources.filter((r) => r.isPublished);
+    const allPublished = store.resources.filter(isPubliclyVisibleResource);
+    let list = [...allPublished];
 
+    if (audience && audience !== 'all') list = list.filter((r) => matchesAudienceFilter(r, audience));
     if (category && category !== 'all') list = list.filter((r) => r.category === category);
     if (grade && grade !== 'all') list = list.filter((r) => r.gradeLevel.toLowerCase().includes(grade));
     if (learningArea && learningArea !== 'all') {
       list = list.filter((r) => r.learningArea.toLowerCase().includes(learningArea));
     }
+    if (term && term !== 'all') {
+      list = list.filter((r) => (r.term || '').toLowerCase() === term);
+    }
+    if (academicYear && academicYear !== 'all') {
+      list = list.filter((r) => (r.academicYear || '').toLowerCase() === academicYear);
+    }
     if (pricing === 'free') list = list.filter((r) => isFreeAccess(r.accessModel, r.priceKes));
     if (pricing === 'paid') list = list.filter((r) => !isFreeAccess(r.accessModel, r.priceKes));
+    if (verifiedOnly) list = list.filter((r) => r.verificationStatus === 'verified');
     if (q) {
       list = list.filter((r) =>
-        `${r.title} ${r.shortDescription} ${r.learningArea} ${r.gradeLevel} ${r.authorOrPublisher} ${r.sellerName}`
+        `${r.title} ${r.shortDescription} ${r.learningArea} ${r.gradeLevel} ${r.term || ''} ${r.academicYear || ''} ${r.authorOrPublisher} ${r.sellerName}`
           .toLowerCase()
           .includes(q)
       );
@@ -657,6 +991,10 @@ export function registerPublicLibraryRoutes(
 
     if (sort === 'popular') {
       list.sort((a, b) => b.viewCount - a.viewCount);
+    } else if (sort === 'price_asc') {
+      list.sort((a, b) => a.priceKes - b.priceKes);
+    } else if (sort === 'price_desc') {
+      list.sort((a, b) => b.priceKes - a.priceKes);
     } else if (sort === 'featured') {
       list.sort(
         (a, b) =>
@@ -667,45 +1005,145 @@ export function registerPublicLibraryRoutes(
       list.sort((a, b) => Date.parse(b.publishedAt || b.createdAt) - Date.parse(a.publishedAt || a.createdAt));
     }
 
-    const allPublished = store.resources.filter((r) => r.isPublished);
+    const sponsoredItems = list
+      .filter((r) => r.isSponsored || (r.adType && r.adType !== 'none'))
+      .map(toPublicCatalogItem);
+    const organicItems = list
+      .filter((r) => !r.isSponsored && (!r.adType || r.adType === 'none'))
+      .map(toPublicCatalogItem);
+
     const grades = Array.from(new Set(allPublished.map((r) => r.gradeLevel).filter(Boolean))).sort();
     const learningAreas = Array.from(new Set(allPublished.map((r) => r.learningArea).filter(Boolean))).sort();
+    const terms = Array.from(new Set(allPublished.map((r) => r.term || '').filter(Boolean))).sort();
+    const academicYears = Array.from(new Set(allPublished.map((r) => r.academicYear || '').filter(Boolean))).sort();
+    const categoryCounts: Record<string, number> = {};
+    const audienceCounts = { teaching: 0, learning: 0 };
+    for (const r of allPublished) {
+      categoryCounts[r.category] = (categoryCounts[r.category] ?? 0) + 1;
+      if (matchesAudienceFilter(r, 'teaching')) audienceCounts.teaching += 1;
+      if (matchesAudienceFilter(r, 'learning')) audienceCounts.learning += 1;
+    }
 
     res.json({
       ok: true,
-      brand: 'Mwalimu Hub Public Learning Library',
+      brand: 'Mwalimu Hub Library',
+      tagline: "Kenya's Verified Marketplace for Teaching and Learning Resources.",
       attribution: 'Powered by Hart Technologies',
       viewOnly: true,
       taxPercent: store.taxConfig.taxPercent,
       resources: list.map(toPublicCatalogItem),
-      facets: { grades, learningAreas },
+      sponsored: sponsoredItems,
+      organic: organicItems,
+      facets: { grades, learningAreas, terms, academicYears, categoryCounts, audienceCounts },
     });
   });
 
   app.get('/api/public-library/resources/:idOrSlug', (req: Request, res: Response) => {
-    const key = cleanStr(req.params.idOrSlug, 120);
+    const key = cleanStr(req.params.idOrSlug, 140);
     const store = loadStore();
-    const item = store.resources.find((r) => r.isPublished && (r.id === key || r.slug === key));
+    let redirectedFromSlug = '';
+    let item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === key || r.slug === key)
+    );
+    if (!item) {
+      const lowerKey = key.toLowerCase();
+      item = store.resources.find(
+        (r) =>
+          isPubliclyVisibleResource(r) &&
+          Array.isArray(r.previousSlugs) &&
+          r.previousSlugs.some((ps) => ps.toLowerCase() === lowerKey)
+      );
+      if (item) redirectedFromSlug = key;
+    }
     if (!item) {
       return void res.status(404).json({ error: 'Public resource not found.' });
     }
-    res.json({ ok: true, viewOnly: true, resource: toPublicCatalogItem(item) });
+    const related = store.resources
+      .filter(
+        (r) =>
+          isPubliclyVisibleResource(r) &&
+          r.id !== item.id &&
+          (r.category === item.category ||
+            (r.gradeLevel && r.gradeLevel === item.gradeLevel) ||
+            (r.learningArea && r.learningArea === item.learningArea))
+      )
+      .sort(
+        (a, b) =>
+          Number(b.category === item.category) - Number(a.category === item.category) ||
+          Number(b.gradeLevel === item.gradeLevel) - Number(a.gradeLevel === item.gradeLevel) ||
+          b.viewCount - a.viewCount
+      )
+      .slice(0, 4)
+      .map(toPublicCatalogItem);
+
+    const mapped = toPublicCatalogItem(item);
+    const isCourse =
+      mapped.productType === 'online_course' ||
+      mapped.category === 'online_courses' ||
+      mapped.category === 'teacher_courses' ||
+      mapped.category === 'learner_courses';
+    const canonicalPath = isCourse
+      ? `/library/course/${encodeURIComponent(mapped.slug || mapped.id)}`
+      : `/library/resource/${encodeURIComponent(mapped.slug || mapped.id)}`;
+
+    res.json({
+      ok: true,
+      viewOnly: true,
+      canonicalPath,
+      ...(redirectedFromSlug ? { redirectedFromSlug } : {}),
+      resource: mapped,
+      related,
+    });
   });
 
-  // Real usage event tracking (view / preview)
+  // Privacy-safe marketplace discovery events (no PII / no payment details)
+  app.post('/api/public-library/events', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const eventType = cleanStr(body.eventType, 30);
+    if (!['category_view', 'search'].includes(eventType)) {
+      return void res.status(400).json({ error: 'Invalid eventType.' });
+    }
+    recordMarketplaceEvent({
+      type: eventType as 'category_view' | 'search',
+      category: cleanStr(body.category, 40) || undefined,
+      queryLen: typeof body.query === 'string' ? Math.min(200, body.query.trim().length) : undefined,
+    });
+    res.json({ ok: true });
+  });
+
+  // Real usage & monetization event tracking (zero PII / zero payment secrets)
   app.post('/api/public-library/resources/:id/event', (req: Request, res: Response) => {
     const id = cleanStr(req.params.id, 100);
-    const eventType = cleanStr((req.body as Record<string, unknown>)?.eventType, 20);
-    if (!['view', 'preview'].includes(eventType)) {
+    const eventType = cleanStr((req.body as Record<string, unknown>)?.eventType, 30) as MarketplaceEventType;
+    const allowed: MarketplaceEventType[] = [
+      'view',
+      'preview',
+      'free_access',
+      'checkout_initiated',
+      'enrol_initiated',
+      'purchase_completed',
+      'sponsored_impression',
+      'sponsored_click',
+      'ad_impression',
+      'ad_click',
+    ];
+    if (!allowed.includes(eventType)) {
       return void res.status(400).json({ error: 'Invalid eventType.' });
     }
     const store = loadStore();
-    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    const item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
+    );
     if (!item) return void res.status(404).json({ error: 'Resource not found.' });
 
     if (eventType === 'view') item.viewCount += 1;
     if (eventType === 'preview') item.previewCount += 1;
     saveStore(store);
+    recordMarketplaceEvent({
+      type: eventType,
+      category: item.category,
+      resourceId: item.id,
+    });
     res.json({ ok: true, viewCount: item.viewCount, previewCount: item.previewCount });
   });
 
@@ -885,7 +1323,9 @@ export function registerPublicLibraryRoutes(
     const accessToken = cleanStr(req.query.token, 128);
     const pubSession = cleanStr(req.query.pubSession, 160) || cleanStr(req.headers['x-public-lib-token'], 160);
     const store = loadStore();
-    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    const item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
+    );
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
 
     const free = isFreeAccess(item.accessModel, item.priceKes);
@@ -923,7 +1363,9 @@ export function registerPublicLibraryRoutes(
     const id = cleanStr(req.params.id, 100);
     const accessToken = cleanStr(req.query.token, 128);
     const store = loadStore();
-    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    const item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
+    );
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
 
     if (!isFreeAccess(item.accessModel, item.priceKes)) {
@@ -964,7 +1406,9 @@ export function registerPublicLibraryRoutes(
     const store = loadStore();
     const activeReader = getPublicSessionFromReq(store, req);
     const buyerEmail = activeReader?.account.email || normalizePublicReaderEmail(body.buyerEmail) || '';
-    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    const item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
+    );
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
     if (isFreeAccess(item.accessModel, item.priceKes)) {
       return void res.status(400).json({ error: 'This resource is free and does not require payment.' });
@@ -1076,7 +1520,9 @@ export function registerPublicLibraryRoutes(
     const activeReader = getPublicSessionFromReq(store, req);
     const buyerEmail = activeReader?.account.email || normalizePublicReaderEmail(body.buyerEmail) || '';
 
-    const item = store.resources.find((r) => r.isPublished && (r.id === id || r.slug === id));
+    const item = store.resources.find(
+      (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
+    );
     if (!item) return void res.status(404).json({ error: 'Public resource not found.' });
     if (isFreeAccess(item.accessModel, item.priceKes)) {
       return void res.status(400).json({ error: 'This resource is free and does not require payment.' });
@@ -1602,7 +2048,8 @@ export function registerPublicLibraryRoutes(
 
     const resource: PublicLibraryResource = {
       id: `pl_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      slug: makeSlug(title),
+      slug: ensureUniqueSlug(store, cleanStr(body.slug, 100) || title),
+      previousSlugs: [],
       sourceSchoolDocPath: sourceSchoolDocPath || undefined,
       sellerUserId: auth.user.userId,
       sellerName: sellerDisplayName,
@@ -1663,7 +2110,12 @@ export function registerPublicLibraryRoutes(
       purchases: store.purchases.slice(0, 100),
       stats: {
         totalResources: store.resources.length,
-        publishedResources: store.resources.filter((r) => r.isPublished).length,
+        publishedResources: store.resources.filter(isPubliclyVisibleResource).length,
+        verifiedResources: store.resources.filter((r) => r.verificationStatus === 'verified').length,
+        pendingVerification: store.resources.filter((r) => r.verificationStatus === 'pending').length,
+        sponsoredResources: store.resources.filter(
+          (r) => r.isSponsored || (r.adType && r.adType !== 'none')
+        ).length,
         featuredResources: store.resources.filter((r) => r.isFeatured).length,
         totalViews: store.resources.reduce((s, r) => s + r.viewCount, 0),
         totalDownloads: 0,
@@ -1691,6 +2143,23 @@ export function registerPublicLibraryRoutes(
 
     const categoryRaw = cleanStr(body.category, 40) as PublicLibraryCategory;
     const category: PublicLibraryCategory = VALID_CATEGORIES.has(categoryRaw) ? categoryRaw : 'learner_revision';
+    const audienceRaw = cleanStr(body.audience, 20) as PublicLibraryAudience;
+    const audience: PublicLibraryAudience = VALID_AUDIENCES.has(audienceRaw)
+      ? audienceRaw
+      : resolveResourceAudience({ category });
+    const verificationRaw = cleanStr(body.verificationStatus, 20) as PublicLibraryVerificationStatus;
+    const verificationStatus: PublicLibraryVerificationStatus = VALID_VERIFICATION_STATUSES.has(verificationRaw)
+      ? verificationRaw
+      : 'unverified';
+    const adTypeRaw = cleanStr(body.adType, 20) as PublicLibraryAdType;
+    const adType: PublicLibraryAdType = VALID_AD_TYPES.has(adTypeRaw)
+      ? adTypeRaw
+      : body.isSponsored
+        ? 'sponsored'
+        : 'none';
+    const kicdApprovalRef = cleanStr(body.kicdApprovalRef, 120);
+    const kicdApproved = Boolean(body.kicdApproved && kicdApprovalRef);
+
     const accessRaw = cleanStr(body.accessModel, 30) as PublicLibraryAccessModel;
     const accessModel: PublicLibraryAccessModel = VALID_ACCESS_MODELS.has(accessRaw) ? accessRaw : 'free';
     const priceKes = accessModel === 'free' || accessModel === 'open_external'
@@ -1715,17 +2184,31 @@ export function registerPublicLibraryRoutes(
 
     const now = new Date().toISOString();
     const isPublished = Boolean(body.isPublished);
+    const isCourse =
+      category === 'online_courses' || category === 'teacher_courses' || category === 'learner_courses';
+    const store = loadStore();
     const resource: PublicLibraryResource = {
       id: `pl_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      slug: makeSlug(title),
+      slug: ensureUniqueSlug(store, cleanStr(body.slug, 100) || title),
+      previousSlugs: [],
       sellerUserId: auth.user.userId,
       sellerName: cleanStr(body.authorOrPublisher, 120) || 'Hart Technologies',
       title,
       shortDescription: cleanStr(body.shortDescription, 320),
       fullDescription: cleanStr(body.fullDescription, 4000),
       category,
+      audience,
       gradeLevel: cleanStr(body.gradeLevel, 60) || 'All Grades',
       learningArea: cleanStr(body.learningArea, 80) || 'General',
+      term: cleanStr(body.term, 30),
+      academicYear: cleanStr(body.academicYear, 12),
+      contentsSummary: cleanStr(body.contentsSummary, 2000),
+      learningOutcomes: cleanStr(body.learningOutcomes, 2000),
+      productType: VALID_PRODUCT_TYPES.has(body.productType as PublicLibraryProductType)
+        ? (body.productType as PublicLibraryProductType)
+        : isCourse
+          ? 'online_course'
+          : 'digital_read',
       format: cleanStr(body.format, 40) || 'PDF',
       authorOrPublisher: cleanStr(body.authorOrPublisher, 120) || 'Hart Technologies',
       copyrightHolder: cleanStr(body.copyrightHolder, 120) || 'Hart Technologies',
@@ -1743,6 +2226,13 @@ export function registerPublicLibraryRoutes(
       thumbnailUrl,
       isPublished,
       isFeatured: Boolean(body.isFeatured),
+      verificationStatus,
+      verifiedAt: verificationStatus === 'verified' ? now : null,
+      kicdApproved,
+      kicdApprovalRef,
+      isSponsored: adType !== 'none',
+      adType,
+      sponsorLabel: adType !== 'none' ? cleanStr(body.sponsorLabel, 60) : '',
       viewCount: 0,
       downloadCount: 0,
       previewCount: 0,
@@ -1751,7 +2241,6 @@ export function registerPublicLibraryRoutes(
       updatedAt: now,
     };
 
-    const store = loadStore();
     store.resources.unshift(resource);
     saveStore(store);
     res.status(201).json({ ok: true, resource: toPublicCatalogItem(resource) });
@@ -1770,13 +2259,58 @@ export function registerPublicLibraryRoutes(
     if (!item) return void res.status(404).json({ error: 'Resource not found.' });
 
     if (typeof body.title === 'string' && body.title.trim()) item.title = cleanStr(body.title, 180);
+    if (typeof body.slug === 'string' && body.slug.trim()) {
+      const nextSlug = ensureUniqueSlug(store, cleanStr(body.slug, 100), item.id);
+      if (nextSlug !== item.slug) {
+        const prev = Array.isArray(item.previousSlugs) ? [...item.previousSlugs] : [];
+        if (item.slug && !prev.includes(item.slug)) prev.unshift(item.slug);
+        item.previousSlugs = prev.slice(0, 20);
+        item.slug = nextSlug;
+      }
+    }
     if (typeof body.shortDescription === 'string') item.shortDescription = cleanStr(body.shortDescription, 320);
     if (typeof body.fullDescription === 'string') item.fullDescription = cleanStr(body.fullDescription, 4000);
     if (typeof body.category === 'string' && VALID_CATEGORIES.has(body.category as PublicLibraryCategory)) {
       item.category = body.category as PublicLibraryCategory;
     }
+    if (typeof body.audience === 'string' && VALID_AUDIENCES.has(body.audience as PublicLibraryAudience)) {
+      item.audience = body.audience as PublicLibraryAudience;
+    }
+    if (
+      typeof body.verificationStatus === 'string' &&
+      VALID_VERIFICATION_STATUSES.has(body.verificationStatus as PublicLibraryVerificationStatus)
+    ) {
+      item.verificationStatus = body.verificationStatus as PublicLibraryVerificationStatus;
+      item.verifiedAt = item.verificationStatus === 'verified' ? item.verifiedAt || new Date().toISOString() : null;
+    }
+    if (typeof body.kicdApprovalRef === 'string') {
+      item.kicdApprovalRef = cleanStr(body.kicdApprovalRef, 120);
+    }
+    if (typeof body.kicdApproved === 'boolean') {
+      item.kicdApproved = Boolean(body.kicdApproved && (item.kicdApprovalRef || '').trim());
+    }
+    if (typeof body.adType === 'string' && VALID_AD_TYPES.has(body.adType as PublicLibraryAdType)) {
+      item.adType = body.adType as PublicLibraryAdType;
+      item.isSponsored = item.adType !== 'none';
+    } else if (typeof body.isSponsored === 'boolean') {
+      item.isSponsored = body.isSponsored;
+      item.adType = body.isSponsored ? (item.adType && item.adType !== 'none' ? item.adType : 'sponsored') : 'none';
+    }
+    if (typeof body.sponsorLabel === 'string') {
+      item.sponsorLabel = cleanStr(body.sponsorLabel, 60);
+    }
     if (typeof body.gradeLevel === 'string') item.gradeLevel = cleanStr(body.gradeLevel, 60) || 'All Grades';
     if (typeof body.learningArea === 'string') item.learningArea = cleanStr(body.learningArea, 80) || 'General';
+    if (typeof body.term === 'string') item.term = cleanStr(body.term, 30);
+    if (typeof body.academicYear === 'string') item.academicYear = cleanStr(body.academicYear, 12);
+    if (typeof body.contentsSummary === 'string') item.contentsSummary = cleanStr(body.contentsSummary, 2000);
+    if (typeof body.learningOutcomes === 'string') item.learningOutcomes = cleanStr(body.learningOutcomes, 2000);
+    if (
+      typeof body.productType === 'string' &&
+      VALID_PRODUCT_TYPES.has(body.productType as PublicLibraryProductType)
+    ) {
+      item.productType = body.productType as PublicLibraryProductType;
+    }
     if (typeof body.format === 'string') item.format = cleanStr(body.format, 40) || 'PDF';
     if (typeof body.authorOrPublisher === 'string') item.authorOrPublisher = cleanStr(body.authorOrPublisher, 120);
     if (typeof body.copyrightHolder === 'string') item.copyrightHolder = cleanStr(body.copyrightHolder, 120);

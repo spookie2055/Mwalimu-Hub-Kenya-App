@@ -1,15 +1,21 @@
 User-agent: *
 Allow: /
+Allow: /assets/
+Allow: /brand/
 Allow: /library
 Allow: /wafula
 Allow: /results
 Allow: /results-portal
-Allow: /login
 Allow: /support
+Allow: /privacy
+Allow: /terms
 
-# Private authenticated workspaces & backend APIs
+# Private authenticated workspaces & technical paths
+Disallow: /api/
 Disallow: /teach/
 Disallow: /learn/
-Disallow: /api/
+Disallow: /login
+Disallow: /pay/
+Disallow: /change-password
 
 Sitemap: https://www.mwalimuhubtool.online/sitemap.xml

@@ -1,65 +1,46 @@
-interface RouteSeoMeta {
-  title: string;
-  description: string;
-  robots?: string;
+import {
+  CANONICAL_ORIGIN,
+  buildBreadcrumbJsonLd,
+  buildCanonicalUrl,
+  resolveEffectiveMeta,
+  type SeoOverrides,
+} from './seoConfig';
+
+export { CANONICAL_ORIGIN, buildCanonicalUrl };
+
+let cachedOverrides: SeoOverrides | null = null;
+let loadedOnce = false;
+
+export function setSeoOverridesCache(next: SeoOverrides | null): void {
+  cachedOverrides = next;
+  loadedOnce = true;
 }
 
-const DEFAULT_META: RouteSeoMeta = {
-  title: 'Mwalimu Hub Kenya – CBC School Management & AI Platform',
-  description:
-    "Kenya's all-in-one CBC school management platform with exam results, learner analytics, digital library, bulk SMS, and Wafula AI assistant for schools.",
-  robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
-};
+export async function loadPublicSeoOverrides(): Promise<SeoOverrides | null> {
+  if (loadedOnce) return cachedOverrides;
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch('/api/seo/public', { headers: { Accept: 'application/json' } });
+    if (!res.ok) {
+      loadedOnce = true;
+      return null;
+    }
+    const json = (await res.json()) as SeoOverrides;
+    cachedOverrides = json && typeof json === 'object' ? json : null;
+    loadedOnce = true;
+    return cachedOverrides;
+  } catch {
+    loadedOnce = true;
+    return null;
+  }
+}
 
-const ROUTE_SEO_MAP: Array<{ match: (path: string) => boolean; meta: RouteSeoMeta }> = [
-  {
-    match: (p) => p === '/library' || p.startsWith('/library/'),
-    meta: {
-      title: 'Public Learning Library – CBC Notes, Past Papers & Books | Mwalimu Hub',
-      description:
-        'Browse CBC notes, schemes of work, revision papers, and digital textbooks shared by Kenyan educators on Mwalimu Hub Kenya.',
-    },
-  },
-  {
-    match: (p) => p === '/wafula' || p === '/library-assistant',
-    meta: {
-      title: 'Wafula AI – Free Kenyan CBC Study & Teaching Assistant | Mwalimu Hub',
-      description:
-        'Ask Wafula AI for CBC lesson ideas, homework guidance, revision help, and research notes — free for learners, teachers, and parents.',
-    },
-  },
-  {
-    match: (p) =>
-      p === '/results' ||
-      p === '/results-portal' ||
-      p === '/portal' ||
-      p.startsWith('/results/'),
-    meta: {
-      title: 'Official Exam Results Portal | Mwalimu Hub Kenya',
-      description:
-        'Check official Kenyan CBC exam results, performance levels, and downloadable report slips securely with admission number and first name.',
-    },
-  },
-  {
-    match: (p) => p === '/login',
-    meta: {
-      title: 'Sign In – School Staff & Learner Portal | Mwalimu Hub Kenya',
-      description:
-        'Sign in to Mwalimu Hub Kenya to manage classes, enter marks, generate CBC report cards, access your school library, and connect with parents.',
-    },
-  },
-  {
-    match: (p) => p.startsWith('/teach') || p.startsWith('/learn'),
-    meta: {
-      title: 'Mwalimu Hub Kenya – School Workspace',
-      description:
-        "Kenya's all-in-one CBC school management workspace for teachers, school leaders, and learners.",
-      robots: 'noindex, nofollow',
-    },
-  },
-];
-
-function upsertMeta(selector: string, attr: 'name' | 'property', key: string, content: string): void {
+function upsertMeta(
+  selector: string,
+  attr: 'name' | 'property',
+  key: string,
+  content: string
+): void {
   if (typeof document === 'undefined') return;
   let el = document.head.querySelector(selector) as HTMLMetaElement | null;
   if (!el) {
@@ -70,36 +51,92 @@ function upsertMeta(selector: string, attr: 'name' | 'property', key: string, co
   el.setAttribute('content', content);
 }
 
-export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
-
-export function buildCanonicalUrl(pathname: string): string {
-  const raw = (pathname || '/').trim();
-  const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
-  const cleanPath = withSlash === '/' ? '/' : withSlash.replace(/\/+$/, '');
-  return `${CANONICAL_ORIGIN}${cleanPath}`;
+function upsertRouteJsonLd(schema: Record<string, unknown> | null): void {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('mh-route-jsonld');
+  if (!schema) {
+    existing?.remove();
+    return;
+  }
+  const script = existing ?? document.createElement('script');
+  script.id = 'mh-route-jsonld';
+  script.setAttribute('type', 'application/ld+json');
+  script.textContent = JSON.stringify(schema);
+  if (!existing) {
+    document.head.appendChild(script);
+  }
 }
 
 export function applyRouteSeo(pathname: string): void {
   if (typeof document === 'undefined') return;
 
-  const entry = ROUTE_SEO_MAP.find((r) => r.match(pathname));
-  const meta = entry?.meta ?? DEFAULT_META;
-  const canonicalUrl = buildCanonicalUrl(pathname);
+  const resolved = resolveEffectiveMeta(pathname, cachedOverrides);
 
-  document.title = meta.title;
-  upsertMeta('meta[name="description"]', 'name', 'description', meta.description);
-  upsertMeta('meta[name="robots"]', 'name', 'robots', meta.robots ?? DEFAULT_META.robots!);
-  upsertMeta('meta[property="og:title"]', 'property', 'og:title', meta.title);
-  upsertMeta('meta[property="og:description"]', 'property', 'og:description', meta.description);
-  upsertMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
-  upsertMeta('meta[name="twitter:title"]', 'name', 'twitter:title', meta.title);
-  upsertMeta('meta[name="twitter:description"]', 'name', 'twitter:description', meta.description);
+  document.title = resolved.title;
+  upsertMeta('meta[name="description"]', 'name', 'description', resolved.description);
+  upsertMeta('meta[name="robots"]', 'name', 'robots', resolved.robots);
+  upsertMeta('meta[property="og:title"]', 'property', 'og:title', resolved.title);
+  upsertMeta('meta[property="og:description"]', 'property', 'og:description', resolved.description);
+  upsertMeta('meta[property="og:url"]', 'property', 'og:url', resolved.canonicalUrl);
+  upsertMeta('meta[name="twitter:title"]', 'name', 'twitter:title', resolved.title);
+  upsertMeta('meta[name="twitter:description"]', 'name', 'twitter:description', resolved.description);
 
-  let canonical = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-  if (!canonical) {
-    canonical = document.createElement('link');
-    canonical.setAttribute('rel', 'canonical');
+  // Enforce exactly one canonical link tag
+  const existingCanonicals = Array.from(
+    document.head.querySelectorAll('link[rel="canonical"]')
+  ) as HTMLLinkElement[];
+  const canonical = existingCanonicals[0] ?? document.createElement('link');
+  canonical.setAttribute('rel', 'canonical');
+  canonical.setAttribute('href', resolved.canonicalUrl);
+  if (existingCanonicals.length === 0) {
     document.head.appendChild(canonical);
   }
-  canonical.setAttribute('href', canonicalUrl);
+  for (let i = 1; i < existingCanonicals.length; i += 1) {
+    existingCanonicals[i].remove();
+  }
+
+  upsertRouteJsonLd(buildBreadcrumbJsonLd(pathname));
+}
+
+export function applyCustomRouteSeo(opts: {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  robots: string;
+  schemas?: Array<Record<string, unknown>>;
+}): void {
+  if (typeof document === 'undefined') return;
+  document.title = opts.title;
+  upsertMeta('meta[name="description"]', 'name', 'description', opts.description);
+  upsertMeta('meta[name="robots"]', 'name', 'robots', opts.robots);
+  upsertMeta('meta[property="og:title"]', 'property', 'og:title', opts.title);
+  upsertMeta('meta[property="og:description"]', 'property', 'og:description', opts.description);
+  upsertMeta('meta[property="og:url"]', 'property', 'og:url', opts.canonicalUrl);
+  upsertMeta('meta[name="twitter:title"]', 'name', 'twitter:title', opts.title);
+  upsertMeta('meta[name="twitter:description"]', 'name', 'twitter:description', opts.description);
+
+  const existingCanonicals = Array.from(
+    document.head.querySelectorAll('link[rel="canonical"]')
+  ) as HTMLLinkElement[];
+  const canonical = existingCanonicals[0] ?? document.createElement('link');
+  canonical.setAttribute('rel', 'canonical');
+  canonical.setAttribute('href', opts.canonicalUrl);
+  if (existingCanonicals.length === 0) {
+    document.head.appendChild(canonical);
+  }
+  for (let i = 1; i < existingCanonicals.length; i += 1) {
+    existingCanonicals[i].remove();
+  }
+
+  const schemas = opts.schemas?.filter(Boolean) ?? [];
+  if (schemas.length === 0) {
+    upsertRouteJsonLd(null);
+  } else if (schemas.length === 1) {
+    upsertRouteJsonLd(schemas[0]);
+  } else {
+    upsertRouteJsonLd({
+      '@context': 'https://schema.org',
+      '@graph': schemas.map(({ '@context': _ctx, ...rest }) => rest),
+    });
+  }
 }

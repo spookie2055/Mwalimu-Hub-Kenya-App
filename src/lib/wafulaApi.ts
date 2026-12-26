@@ -246,12 +246,35 @@ export interface AppReleaseRecord {
 export type PublicLibraryCategory =
   | 'schemes_of_work'
   | 'lesson_plans'
-  | 'past_papers'
-  | 'learner_revision'
-  | 'digital_textbooks'
+  | 'teaching_notes'
+  | 'records_of_work'
+  | 'teaching_aids'
+  | 'cbc_curriculum'
+  | 'teacher_development'
+  | 'teacher_courses'
+  | 'online_courses'
   | 'teacher_resources'
+  | 'digital_textbooks'
+  | 'set_books'
+  | 'past_papers'
+  | 'examinations'
+  | 'learner_revision'
+  | 'marking_schemes'
+  | 'study_notes'
+  | 'ebooks'
+  | 'learner_courses'
   | 'interactive_learning'
   | 'general_education';
+
+export type PublicLibraryAudience = 'teaching' | 'learning' | 'both';
+
+export type PublicLibraryVerificationStatus =
+  | 'verified'
+  | 'pending'
+  | 'unverified'
+  | 'rejected';
+
+export type PublicLibraryAdType = 'none' | 'sponsored' | 'advertisement';
 
 export type PublicLibraryAccessModel =
   | 'free'
@@ -260,17 +283,29 @@ export type PublicLibraryAccessModel =
   | 'paid_read'
   | 'open_external';
 
+export type PublicLibraryProductType =
+  | 'digital_download'
+  | 'online_course'
+  | 'digital_read';
+
 export interface PublicLibraryItem {
   id: string;
   slug: string;
+  previousSlugs?: string[];
   sellerUserId?: string | null;
   sellerName?: string;
   title: string;
   shortDescription: string;
   fullDescription: string;
   category: PublicLibraryCategory;
+  audience?: PublicLibraryAudience;
   gradeLevel: string;
   learningArea: string;
+  term?: string;
+  academicYear?: string;
+  contentsSummary?: string;
+  learningOutcomes?: string;
+  productType?: PublicLibraryProductType;
   format: string;
   authorOrPublisher: string;
   copyrightHolder: string;
@@ -290,6 +325,13 @@ export interface PublicLibraryItem {
   thumbnailUrl: string;
   isPublished?: boolean;
   isFeatured: boolean;
+  verificationStatus?: PublicLibraryVerificationStatus;
+  verifiedAt?: string | null;
+  kicdApproved?: boolean;
+  kicdApprovalRef?: string;
+  isSponsored?: boolean;
+  adType?: PublicLibraryAdType;
+  sponsorLabel?: string;
   viewCount: number;
   downloadCount: number;
   previewCount: number;
@@ -681,6 +723,9 @@ export const wafulaApi = {
       stats: {
         totalResources: number;
         publishedResources: number;
+        verifiedResources?: number;
+        pendingVerification?: number;
+        sponsoredResources?: number;
         featuredResources: number;
         totalViews: number;
         totalDownloads: number;

@@ -82,6 +82,44 @@ import {
   type SmsSystemExemptCategoryKey,
   type TexinConnectionTestStep,
 } from './src/lib/monetisation.ts';
+import {
+  PUBLIC_SEO_PAGES,
+  buildBreadcrumbJsonLd,
+  buildCanonicalUrl,
+  buildRobotsTxt,
+  buildSitemapXml,
+  isPrivateNoindexPath,
+  resolveEffectiveMeta,
+  type ExtraSitemapUrl,
+  type SeoOverrides,
+} from './src/lib/seoConfig.ts';
+import {
+  buildCategoryFaqJsonLd,
+  buildMarketplaceAudienceBreadcrumbJsonLd,
+  buildMarketplaceAudienceStatus,
+  buildMarketplaceBreadcrumbJsonLd,
+  buildMarketplaceCategoryStatus,
+  buildProductCanonicalUrl,
+  buildProductJsonLd,
+  buildProductPath,
+  buildProductSeoDescription,
+  buildProductSeoTitle,
+  getCategoriesForAudience,
+  getMarketplaceAudienceBySlug,
+  getMarketplaceCategoryById,
+  getMarketplaceCategoryBySlug,
+  isMarketplaceCourse,
+} from './src/lib/marketplaceSeo.ts';
+import {
+  getMarketplaceEventSummary,
+  getPublishedMarketplaceCatalogForSeo,
+  resolvePublishedResourceBySlugOrRedirect,
+} from './server/publicLibrary.ts';
+import {
+  findPublishedGuideBySlug,
+  getPublishedGuidesForSeo,
+  registerGuidesRoutes,
+} from './server/guides.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -881,6 +919,17 @@ async function startServer() {
 
   // [3] Gzip/deflate compression for API JSON payloads and static assets
   app.use(compression());
+
+  // Enforce X-Robots-Tag: noindex, nofollow on private authenticated workspaces, login & APIs
+  app.use((req: Request, res: Response, next) => {
+    const reqPath = (req.path || req.url || '/').split('?')[0];
+    if (isPrivateNoindexPath(reqPath)) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   // Same-origin fallback proxy for Supabase requests when direct browser access is blocked or unstable
   app.use(
@@ -7340,54 +7389,539 @@ async function startServer() {
     });
   });
 
-  // Dynamic SEO endpoints (sitemap.xml & robots.txt matching live host / APP_URL)
-  const resolveSeoOrigin = (_req: Request): string => {
-    const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
-    if (envUrl) return envUrl;
-    return 'https://www.mwalimuhubtool.online';
+  // SEO configuration persistence & validation (.data/seo_config.json)
+  const seoDataDir = path.resolve(__dirname, '.data');
+  const seoConfigFile = path.join(seoDataDir, 'seo_config.json');
+
+  const sanitizeSeoText = (raw: unknown, maxLen: number): string =>
+    String(raw ?? '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+
+  const loadSeoOverrides = (): SeoOverrides => {
+    try {
+      if (!fs.existsSync(seoConfigFile)) return {};
+      const parsed = JSON.parse(fs.readFileSync(seoConfigFile, 'utf8'));
+      if (!parsed || typeof parsed !== 'object') return {};
+      const pages: Record<string, { title?: string; description?: string }> = {};
+      if (parsed.pages && typeof parsed.pages === 'object') {
+        for (const page of PUBLIC_SEO_PAGES) {
+          const entry = (parsed.pages as Record<string, unknown>)[page.path];
+          if (entry && typeof entry === 'object') {
+            const title = sanitizeSeoText((entry as Record<string, unknown>).title, 120);
+            const description = sanitizeSeoText((entry as Record<string, unknown>).description, 260);
+            if (title || description) {
+              pages[page.path] = {
+                ...(title ? { title } : {}),
+                ...(description ? { description } : {}),
+              };
+            }
+          }
+        }
+      }
+      const globalTitle = sanitizeSeoText(parsed.globalTitle, 120);
+      const globalDescription = sanitizeSeoText(parsed.globalDescription, 260);
+      const updatedAt =
+        typeof parsed.updatedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(parsed.updatedAt)
+          ? parsed.updatedAt
+          : undefined;
+      return {
+        ...(globalTitle ? { globalTitle } : {}),
+        ...(globalDescription ? { globalDescription } : {}),
+        ...(Object.keys(pages).length > 0 ? { pages } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+      };
+    } catch {
+      return {};
+    }
   };
 
-  app.get('/sitemap.xml', (req: Request, res: Response) => {
-    const base = resolveSeoOrigin(req);
-    const today = new Date().toISOString().slice(0, 10);
-    const urls = [
-      { loc: '/', changefreq: 'weekly', priority: '1.0' },
-      { loc: '/library', changefreq: 'daily', priority: '0.9' },
-      { loc: '/wafula', changefreq: 'weekly', priority: '0.9' },
-      { loc: '/results', changefreq: 'daily', priority: '0.9' },
-      { loc: '/results-portal', changefreq: 'daily', priority: '0.8' },
-      { loc: '/login', changefreq: 'monthly', priority: '0.7' },
-      { loc: '/support', changefreq: 'monthly', priority: '0.7' },
-    ];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-      .map(
-        (u) =>
-          `  <url>\n    <loc>${base}${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+  const saveSeoOverrides = (next: SeoOverrides): SeoOverrides => {
+    const clean: SeoOverrides = {
+      updatedAt: new Date().toISOString(),
+    };
+    const globalTitle = sanitizeSeoText(next.globalTitle, 120);
+    const globalDescription = sanitizeSeoText(next.globalDescription, 260);
+    if (globalTitle) clean.globalTitle = globalTitle;
+    if (globalDescription) clean.globalDescription = globalDescription;
+
+    const cleanPages: Record<string, { title?: string; description?: string }> = {};
+    if (next.pages && typeof next.pages === 'object') {
+      for (const page of PUBLIC_SEO_PAGES) {
+        const rawEntry = next.pages[page.path];
+        if (!rawEntry || typeof rawEntry !== 'object') continue;
+        const title = sanitizeSeoText(rawEntry.title, 120);
+        const description = sanitizeSeoText(rawEntry.description, 260);
+        if (title || description) {
+          cleanPages[page.path] = {
+            ...(title ? { title } : {}),
+            ...(description ? { description } : {}),
+          };
+        }
+      }
+    }
+    if (Object.keys(cleanPages).length > 0) clean.pages = cleanPages;
+
+    fs.mkdirSync(seoDataDir, { recursive: true });
+    fs.writeFileSync(seoConfigFile, JSON.stringify(clean, null, 2), 'utf8');
+    return clean;
+  };
+
+  const escapeHtmlAttr = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  registerGuidesRoutes(app, async (req) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      return { ok: false, status: 401, message: 'Authentication required.' };
+    }
+    return {
+      ok: true,
+      status: 200,
+      user: {
+        userId: auth.user.userId,
+        role: auth.user.role,
+        schoolId: auth.user.schoolId,
+        isPlatformAdmin: auth.user.isPlatformAdmin,
+      },
+    };
+  });
+
+  const buildDynamicMarketplaceSitemapUrls = (): ExtraSitemapUrl[] => {
+    const extras: ExtraSitemapUrl[] = [];
+    const catalog = getPublishedMarketplaceCatalogForSeo();
+    const audienceStatuses = buildMarketplaceAudienceStatus(catalog);
+    const catStatuses = buildMarketplaceCategoryStatus(catalog);
+
+    // Only include Teaching / Learning audience hubs when populated (>= 1 verified/published item)
+    for (const aud of audienceStatuses) {
+      if (aud.isIndexable) {
+        extras.push({
+          loc: aud.config.path,
+          lastmod: aud.lastmod || undefined,
+        });
+      }
+    }
+
+    // Only include categories that have real published inventory (>= 1 item)
+    for (const cs of catStatuses) {
+      if (cs.isIndexable) {
+        extras.push({
+          loc: cs.config.path,
+          lastmod: cs.lastmod || undefined,
+        });
+      }
+    }
+
+    // Include every active, published individual product
+    for (const item of catalog) {
+      extras.push({
+        loc: buildProductCanonicalUrl(item),
+        lastmod: item.updatedAt ? String(item.updatedAt).slice(0, 10) : undefined,
+      });
+    }
+
+    // Include /guides and published guide articles only when at least 1 is published
+    const guides = getPublishedGuidesForSeo();
+    if (guides.length > 0) {
+      const latestGuide = guides
+        .map((g) => String(g.updatedAt || g.publishedAt || '').slice(0, 10))
+        .filter(Boolean)
+        .sort()
+        .pop();
+      extras.push({ loc: '/guides', lastmod: latestGuide || undefined });
+      for (const art of guides) {
+        extras.push({
+          loc: `/guides/${encodeURIComponent(art.slug)}`,
+          lastmod: String(art.updatedAt || art.publishedAt || '').slice(0, 10) || undefined,
+        });
+      }
+    }
+
+    return extras;
+  };
+
+  const injectRouteSeoHtml = (
+    html: string,
+    pathname: string
+  ): { html: string; status: number; redirectTo?: string } => {
+    const cleanPath = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
+    let status = 200;
+    let title = '';
+    let description = '';
+    let robots = '';
+    let canonicalUrl = '';
+    let schemas: Array<Record<string, unknown>> = [];
+    let ssrFallbackHtml = '';
+
+    const renderResourceFallback = (
+      product: ReturnType<typeof getPublishedMarketplaceCatalogForSeo>[number],
+      parentCatLabel: string
+    ) => {
+      const priceText =
+        product.priceKes > 0 ? `KES ${product.priceKes.toLocaleString('en-KE')}` : 'Free';
+      const metaLine = [
+        parentCatLabel,
+        product.gradeLevel,
+        product.learningArea,
+        product.term,
+        product.academicYear,
+        priceText,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return `<main style="max-width:760px;margin:2rem auto;padding:1rem;font-family:system-ui,sans-serif">
+        <nav aria-label="Breadcrumb"><a href="/">Mwalimu Hub</a> / <a href="/library">Mwalimu Hub Library</a>${
+          parentCatLabel ? ` / ${escapeHtmlAttr(parentCatLabel)}` : ''
+        }</nav>
+        <h1>${escapeHtmlAttr(product.title)}</h1>
+        <p>${escapeHtmlAttr(metaLine)}</p>
+        <p>${escapeHtmlAttr(product.fullDescription || product.shortDescription || '')}</p>
+        ${
+          product.verificationStatus === 'verified'
+            ? '<p>Status: Verified Resource</p>'
+            : ''
+        }
+        <p>Seller / Publisher: ${escapeHtmlAttr(product.sellerName || product.authorOrPublisher || 'Mwalimu Hub')}</p>
+      </main>`;
+    };
+
+    if (cleanPath.startsWith('/library/resource/') || cleanPath.startsWith('/library/course/')) {
+      const isCourseRoute = cleanPath.startsWith('/library/course/');
+      const prefix = isCourseRoute ? '/library/course/' : '/library/resource/';
+      const slug = decodeURIComponent(cleanPath.slice(prefix.length));
+      const resolved = resolvePublishedResourceBySlugOrRedirect(slug);
+      if (resolved.item) {
+        const canonicalPath = buildProductPath(resolved.item);
+        if (
+          resolved.status === 'redirect' ||
+          isMarketplaceCourse(resolved.item) !== isCourseRoute ||
+          cleanPath !== canonicalPath
+        ) {
+          return { html: '', status: 301, redirectTo: canonicalPath };
+        }
+        const product = resolved.item;
+        const parentCat = getMarketplaceCategoryById(product.category);
+        title = buildProductSeoTitle(product);
+        description = buildProductSeoDescription(product);
+        canonicalUrl = buildProductCanonicalUrl(product);
+        robots = 'index, follow, max-image-preview:large, max-snippet:-1';
+        schemas = [
+          buildProductJsonLd(product),
+          buildMarketplaceBreadcrumbJsonLd(parentCat, product),
+        ];
+        ssrFallbackHtml = renderResourceFallback(product, parentCat?.label || product.category);
+      } else {
+        status = 404;
+        title = 'Resource Not Found | Mwalimu Hub Library';
+        description = 'This educational resource is unavailable or has been removed.';
+        canonicalUrl = buildCanonicalUrl('/library');
+        robots = 'noindex, nofollow';
+      }
+    } else if (cleanPath.startsWith('/library/')) {
+      const slug = decodeURIComponent(cleanPath.slice('/library/'.length));
+      const audienceConfig = getMarketplaceAudienceBySlug(slug);
+      const catConfig = getMarketplaceCategoryBySlug(slug);
+      if (audienceConfig) {
+        const catalog = getPublishedMarketplaceCatalogForSeo();
+        const catIds = new Set<string>(getCategoriesForAudience(audienceConfig.id).map((c) => c.id));
+        const matching = catalog.filter(
+          (r) =>
+            r.audience === audienceConfig.id ||
+            r.audience === 'both' ||
+            catIds.has(r.category)
+        );
+        title = audienceConfig.seoTitle;
+        description = audienceConfig.seoDescription;
+        canonicalUrl = buildCanonicalUrl(audienceConfig.path);
+        robots =
+          matching.length > 0
+            ? 'index, follow, max-image-preview:large, max-snippet:-1'
+            : 'noindex, follow';
+        schemas =
+          matching.length > 0
+            ? [
+                buildMarketplaceAudienceBreadcrumbJsonLd(audienceConfig),
+                buildCategoryFaqJsonLd(audienceConfig),
+              ]
+            : [buildMarketplaceAudienceBreadcrumbJsonLd(audienceConfig)];
+        if (matching.length > 0) {
+          const listHtml = matching
+            .slice(0, 30)
+            .map(
+              (m) =>
+                `<li><a href="${escapeHtmlAttr(buildProductPath(m))}">${escapeHtmlAttr(m.title)}</a></li>`
+            )
+            .join('');
+          ssrFallbackHtml = `<main style="max-width:760px;margin:2rem auto;padding:1rem;font-family:system-ui,sans-serif"><h1>${escapeHtmlAttr(audienceConfig.h1)}</h1><p>${escapeHtmlAttr(audienceConfig.intro)}</p><ul>${listHtml}</ul></main>`;
+        }
+      } else if (catConfig) {
+        const catalog = getPublishedMarketplaceCatalogForSeo();
+        const matching = catalog.filter((r) => r.category === catConfig.id);
+        title = catConfig.seoTitle;
+        description = catConfig.seoDescription;
+        canonicalUrl = buildCanonicalUrl(catConfig.path);
+        robots =
+          matching.length > 0
+            ? 'index, follow, max-image-preview:large, max-snippet:-1'
+            : 'noindex, follow';
+        schemas =
+          matching.length > 0
+            ? [buildMarketplaceBreadcrumbJsonLd(catConfig), buildCategoryFaqJsonLd(catConfig)]
+            : [buildMarketplaceBreadcrumbJsonLd(catConfig)];
+        if (matching.length > 0) {
+          const listHtml = matching
+            .slice(0, 30)
+            .map(
+              (m) =>
+                `<li><a href="${escapeHtmlAttr(buildProductPath(m))}">${escapeHtmlAttr(m.title)}</a></li>`
+            )
+            .join('');
+          ssrFallbackHtml = `<main style="max-width:760px;margin:2rem auto;padding:1rem;font-family:system-ui,sans-serif"><h1>${escapeHtmlAttr(catConfig.h1)}</h1><p>${escapeHtmlAttr(catConfig.intro)}</p><ul>${listHtml}</ul></main>`;
+        }
+      } else {
+        // Legacy flat /library/:slug -> 301 redirect to canonical /library/resource/:slug or /library/course/:slug
+        const resolved = resolvePublishedResourceBySlugOrRedirect(slug);
+        if (resolved.item) {
+          return { html: '', status: 301, redirectTo: buildProductPath(resolved.item) };
+        }
+        status = 404;
+        title = 'Resource Not Found | Mwalimu Hub Library';
+        description = 'This educational resource is unavailable or has been removed.';
+        canonicalUrl = buildCanonicalUrl('/library');
+        robots = 'noindex, nofollow';
+      }
+    } else if (cleanPath === '/guides') {
+      const guides = getPublishedGuidesForSeo();
+      title = 'CBC Educational Guides & Teacher Articles | Mwalimu Hub Kenya';
+      description =
+        'Practical Kenyan CBC guides on schemes of work, lesson plans, termly examinations, digital teaching resources, and responsible AI in education.';
+      canonicalUrl = buildCanonicalUrl('/guides');
+      robots = guides.length > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow';
+    } else if (cleanPath.startsWith('/guides/')) {
+      const slug = decodeURIComponent(cleanPath.slice('/guides/'.length));
+      const article = findPublishedGuideBySlug(slug);
+      if (article) {
+        title = article.seoTitle || `${article.title} | Mwalimu Hub Kenya`;
+        description = article.seoDescription || article.excerpt;
+        canonicalUrl = buildCanonicalUrl(`/guides/${encodeURIComponent(article.slug)}`);
+        robots = 'index, follow, max-image-preview:large';
+        schemas = [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: article.title,
+            description,
+            datePublished: article.publishedAt || article.createdAt,
+            dateModified: article.updatedAt,
+            author: { '@type': 'Person', name: article.authorName },
+            publisher: { '@type': 'Organization', name: 'Hart Technologies' },
+            mainEntityOfPage: canonicalUrl,
+          },
+        ];
+      } else {
+        status = 404;
+        title = 'Guide Not Found | Mwalimu Hub Kenya';
+        description = 'This educational guide could not be found.';
+        canonicalUrl = buildCanonicalUrl('/guides');
+        robots = 'noindex, nofollow';
+      }
+    } else {
+      const overrides = loadSeoOverrides();
+      const resolved = resolveEffectiveMeta(cleanPath, overrides);
+      title = resolved.title;
+      description = resolved.description;
+      robots = resolved.robots;
+      canonicalUrl = resolved.canonicalUrl;
+      const bc = buildBreadcrumbJsonLd(cleanPath);
+      if (bc) schemas = [bc];
+    }
+
+    const safeTitle = escapeHtmlAttr(title);
+    const safeDesc = escapeHtmlAttr(description);
+    const safeRobots = escapeHtmlAttr(robots);
+    const safeCanonical = escapeHtmlAttr(canonicalUrl);
+
+    let out = html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+      .replace(
+        /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="description" content="${safeDesc}" />`
       )
-      .join('\n')}\n</urlset>\n`;
+      .replace(
+        /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="robots" content="${safeRobots}" />`
+      )
+      .replace(
+        /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+        `<link rel="canonical" href="${safeCanonical}" />`
+      )
+      .replace(
+        /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:title" content="${safeTitle}" />`
+      )
+      .replace(
+        /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:description" content="${safeDesc}" />`
+      )
+      .replace(
+        /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:url" content="${safeCanonical}" />`
+      )
+      .replace(
+        /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="twitter:title" content="${safeTitle}" />`
+      )
+      .replace(
+        /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="twitter:description" content="${safeDesc}" />`
+      );
+
+    if (schemas.length > 0) {
+      const payload =
+        schemas.length === 1
+          ? schemas[0]
+          : {
+              '@context': 'https://schema.org',
+              '@graph': schemas.map(({ '@context': _ctx, ...rest }) => rest),
+            };
+      const ldTag = `    <script type="application/ld+json" id="mh-route-jsonld">${JSON.stringify(payload)}</script>\n`;
+      out = out.replace('</head>', `${ldTag}  </head>`);
+    }
+    if (ssrFallbackHtml) {
+      out = out.replace(/<div id="root"><\/div>/i, `<div id="root">${ssrFallbackHtml}</div>`);
+    }
+    return { html: out, status };
+  };
+
+  // Public read-only SEO overrides (non-sensitive title/description only)
+  app.get('/api/seo/public', (_req: Request, res: Response) => {
+    const overrides = loadSeoOverrides();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({
+      globalTitle: overrides.globalTitle || '',
+      globalDescription: overrides.globalDescription || '',
+      pages: overrides.pages || {},
+      updatedAt: overrides.updatedAt || null,
+    });
+  });
+
+  // Platform Admin SEO Management API
+  app.get('/api/seo/config', async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (!auth.user.isPlatformAdmin) {
+      return res.status(403).json({ error: 'Platform admin access required.' });
+    }
+
+    const overrides = loadSeoOverrides();
+    const extraUrls = buildDynamicMarketplaceSitemapUrls();
+    const sitemapXml = buildSitemapXml(overrides, extraUrls);
+    const robotsTxt = buildRobotsTxt();
+    const catalog = getPublishedMarketplaceCatalogForSeo();
+    const marketplaceAudiences = buildMarketplaceAudienceStatus(catalog).map((a) => ({
+      slug: a.config.slug,
+      path: a.config.path,
+      label: a.config.label,
+      count: a.count,
+      isIndexable: a.isIndexable,
+      lastmod: a.lastmod,
+    }));
+    const marketplaceCategories = buildMarketplaceCategoryStatus(catalog).map((c) => ({
+      slug: c.config.slug,
+      path: c.config.path,
+      label: c.config.label,
+      audience: c.config.audience,
+      count: c.count,
+      isIndexable: c.isIndexable,
+      lastmod: c.lastmod,
+    }));
+
+    const pages = PUBLIC_SEO_PAGES.map((page) => {
+      const resolved = resolveEffectiveMeta(page.path, overrides);
+      const override = overrides.pages?.[page.path];
+      return {
+        path: page.path,
+        label: page.label,
+        defaultTitle: page.title,
+        defaultDescription: page.description,
+        overrideTitle: override?.title || '',
+        overrideDescription: override?.description || '',
+        effectiveTitle: resolved.title,
+        effectiveDescription: resolved.description,
+        canonicalUrl: buildCanonicalUrl(page.path),
+        includeInSitemap: page.includeInSitemap,
+        isIndexable: resolved.isIndexable,
+        lastmod: override && overrides.updatedAt ? overrides.updatedAt.slice(0, 10) : page.lastmod,
+        hasBreadcrumbSchema: Boolean(buildBreadcrumbJsonLd(page.path)),
+      };
+    });
+
+    const completedPages = pages.filter(
+      (p) => p.effectiveTitle.length >= 20 && p.effectiveDescription.length >= 60 && p.isIndexable
+    ).length;
+    const completenessPct = Math.round((completedPages / Math.max(1, pages.length)) * 100);
+    const latestLastmod = pages
+      .map((p) => p.lastmod)
+      .sort()
+      .pop() || null;
+
+    return res.json({
+      overrides,
+      pages,
+      sitemapXml,
+      robotsTxt,
+      sitemapUrlCount: pages.filter((p) => p.includeInSitemap).length + extraUrls.length,
+      marketplaceProductCount: catalog.length,
+      marketplaceAudiences,
+      marketplaceCategories,
+      marketplaceEvents: getMarketplaceEventSummary(),
+      publishedGuideCount: getPublishedGuidesForSeo().length,
+      lastSitemapUpdate: overrides.updatedAt || latestLastmod,
+      completenessPct,
+      searchConsoleConfigured: Boolean(String(process.env.GOOGLE_SITE_VERIFICATION || '').trim()),
+      structuredDataStatus: {
+        organization: 'Hart Technologies',
+        website: true,
+        softwareApplication: true,
+        productAndCourseSchemas: true,
+        fabricatedPricingRemoved: true,
+        breadcrumbsEnabled: true,
+      },
+    });
+  });
+
+  app.put('/api/seo/config', express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+    const auth = await verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req));
+    if (!auth.ok || !auth.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (!auth.user.isPlatformAdmin) {
+      return res.status(403).json({ error: 'Platform admin access required.' });
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as SeoOverrides) : {};
+    const saved = saveSeoOverrides(body);
+    return res.json({ ok: true, overrides: saved });
+  });
+
+  // Dynamic SEO endpoints (canonical domain: https://www.mwalimuhubtool.online/)
+  app.get('/sitemap.xml', (_req: Request, res: Response) => {
+    const xml = buildSitemapXml(loadSeoOverrides(), buildDynamicMarketplaceSitemapUrls());
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.status(200).send(xml);
   });
 
-  app.get('/robots.txt', (req: Request, res: Response) => {
-    const base = resolveSeoOrigin(req);
-    const txt = [
-      'User-agent: *',
-      'Allow: /',
-      'Allow: /library',
-      'Allow: /wafula',
-      'Allow: /results',
-      'Allow: /results-portal',
-      'Allow: /login',
-      'Allow: /support',
-      'Disallow: /teach/',
-      'Disallow: /learn/',
-      'Disallow: /api/',
-      '',
-      `Sitemap: ${base}/sitemap.xml`,
-      '',
-    ].join('\n');
+  app.get('/robots.txt', (_req: Request, res: Response) => {
+    const txt = buildRobotsTxt();
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.status(200).send(txt);
@@ -7407,11 +7941,20 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        const rawHtml = fs.readFileSync(indexFile, 'utf8');
+        const { html, status, redirectTo } = injectRouteSeoHtml(rawHtml, req.path || '/');
+        if (status === 301 && redirectTo) {
+          return res.redirect(301, redirectTo);
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (isPrivateNoindexPath(req.path || '/') || status === 404) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        res.status(status).send(html);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');
       }

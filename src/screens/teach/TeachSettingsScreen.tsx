@@ -16,7 +16,9 @@ import { SchoolBadge } from '../../components/brand/SchoolBadge';
 import { CurriculumManagementSection } from '../../components/teach/CurriculumManagementSection';
 import { ExamsManagerSection } from '../../components/teach/ExamsManagerSection';
 import { ExtraSchoolSettingsCard } from '../../components/teach/ExtraSchoolSettingsCard';
+import { GuidesAdminSection } from '../../components/teach/GuidesAdminSection';
 import { PromoteLearnersSection } from '../../components/teach/PromoteLearnersSection';
+import { SeoManagementSection } from '../../components/teach/SeoManagementSection';
 import { TermDatesSettingsSection } from '../../components/teach/TermDatesSettingsSection';
 import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { Chip, EmptyState, GlassCard, Pill, SaveButton, Skeleton } from '../../components/ui';
@@ -819,6 +821,10 @@ export function TeachSettingsScreen() {
 
         {/* Promote learners */}
         <PromoteLearnersSection />
+
+        {/* Platform Admin Google SEO & Search Visibility */}
+        {isPlatformAdmin && <SeoManagementSection />}
+        {isPlatformAdmin && <GuidesAdminSection />}
       </div>
     </M3PullToRefresh>
   );

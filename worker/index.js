@@ -513,6 +513,20 @@ export default {
     }
 
     // Serve Vite SPA assets for all non-API routes
-    return env.ASSETS.fetch(request);
+    const assetResponse = await env.ASSETS.fetch(request);
+    const cleanPath = url.pathname.toLowerCase();
+    const isPrivateRoute = ['/login', '/teach', '/learn', '/pay', '/change-password'].some(
+      (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
+    );
+    if (!isPrivateRoute) {
+      return assetResponse;
+    }
+    const headers = new Headers(assetResponse.headers);
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return new Response(assetResponse.body, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
+    });
   },
 };

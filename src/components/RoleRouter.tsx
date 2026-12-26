@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
-import { applyRouteSeo } from '../lib/seo';
+import { applyRouteSeo, loadPublicSeoOverrides } from '../lib/seo';
 import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
 import { NotFoundScreen } from '../screens/NotFoundScreen';
 import { SessionExpiredScreen } from '../screens/SessionExpiredScreen';
@@ -51,6 +51,16 @@ const SupportCentreScreen = lazy(() =>
     default: m.SupportCentreScreen,
   }))
 );
+const PublicInfoScreen = lazy(() =>
+  import('../screens/PublicInfoScreen').then((m) => ({
+    default: m.PublicInfoScreen,
+  }))
+);
+const GuidesScreen = lazy(() =>
+  import('../screens/GuidesScreen').then((m) => ({
+    default: m.GuidesScreen,
+  }))
+);
 const CareerGuidanceScreen = lazy(() =>
   import('../screens/CareerGuidanceScreen').then((m) => ({
     default: m.CareerGuidanceScreen,
@@ -64,6 +74,11 @@ const WafulaLibraryScreen = lazy(() =>
 const PublicLibraryScreen = lazy(() =>
   import('../screens/PublicLibraryScreen').then((m) => ({
     default: m.PublicLibraryScreen,
+  }))
+);
+const PublicResourceDetailScreen = lazy(() =>
+  import('../screens/PublicResourceDetailScreen').then((m) => ({
+    default: m.PublicResourceDetailScreen,
   }))
 );
 const PublicLibraryAdminPanel = lazy(() =>
@@ -333,6 +348,11 @@ export function RoleRouter() {
   }, [location.pathname]);
 
   useEffect(() => {
+    void loadPublicSeoOverrides().then(() => applyRouteSeo(location.pathname));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     if (!session || !profile) return;
     trackAnalyticsEvent({ type: 'page_visit', path: location.pathname });
   }, [session, profile, location.pathname]);
@@ -399,16 +419,23 @@ export function RoleRouter() {
         {!showSplash && (
           <Suspense fallback={<RouteFallback />}>
             <Routes>
-              <Route path="/" element={<Navigate to="/login" replace />} />
+              <Route path="/" element={<SignInScreen />} />
               <Route path="/login" element={<SignInScreen />} />
               <Route path="/wafula" element={<WafulaLibraryScreen />} />
               <Route path="/library" element={<PublicLibraryScreen />} />
+              <Route path="/library/resource/:slug" element={<PublicResourceDetailScreen expectedType="resource" />} />
+              <Route path="/library/course/:slug" element={<PublicResourceDetailScreen expectedType="course" />} />
               <Route path="/library/:idOrSlug" element={<PublicLibraryScreen />} />
               <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
               <Route path="/results-portal" element={<ParentResultsPortalScreen />} />
               <Route path="/portal" element={<ParentResultsPortalScreen />} />
               <Route path="/results" element={<ParentResultsPortalScreen />} />
               <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+              <Route path="/support" element={<PublicInfoScreen page="support" />} />
+              <Route path="/privacy" element={<PublicInfoScreen page="privacy" />} />
+              <Route path="/terms" element={<PublicInfoScreen page="terms" />} />
+              <Route path="/guides" element={<GuidesScreen />} />
+              <Route path="/guides/:slug" element={<GuidesScreen />} />
               <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
               <Route path="/change-password" element={<Navigate to="/login" replace />} />
               <Route path="/teach/*" element={<Navigate to="/login" replace />} />
@@ -471,6 +498,8 @@ export function RoleRouter() {
           <Route path="/login" element={<Navigate to={homePath} replace />} />
           <Route path="/wafula" element={<WafulaLibraryScreen />} />
           <Route path="/library" element={<PublicLibraryScreen />} />
+          <Route path="/library/resource/:slug" element={<PublicResourceDetailScreen expectedType="resource" />} />
+          <Route path="/library/course/:slug" element={<PublicResourceDetailScreen expectedType="course" />} />
           <Route path="/library/:idOrSlug" element={<PublicLibraryScreen />} />
           <Route path="/library-assistant" element={<WafulaLibraryScreen />} />
           <Route path="/change-password" element={<Navigate to={homePath} replace />} />
@@ -478,6 +507,11 @@ export function RoleRouter() {
           <Route path="/portal" element={<ParentResultsPortalScreen />} />
           <Route path="/results" element={<ParentResultsPortalScreen />} />
           <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+          <Route path="/support" element={<PublicInfoScreen page="support" />} />
+          <Route path="/privacy" element={<PublicInfoScreen page="privacy" />} />
+          <Route path="/terms" element={<PublicInfoScreen page="terms" />} />
+          <Route path="/guides" element={<GuidesScreen />} />
+          <Route path="/guides/:slug" element={<GuidesScreen />} />
           <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
 
           {/* Teacher & Admin Workspace */}

@@ -3,43 +3,33 @@
   <url>
     <loc>https://www.mwalimuhubtool.online/</loc>
     <lastmod>2026-12-26</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
   </url>
   <url>
     <loc>https://www.mwalimuhubtool.online/library</loc>
-    <lastmod>2026-12-26</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.95</priority>
+    <lastmod>2026-12-25</lastmod>
   </url>
   <url>
     <loc>https://www.mwalimuhubtool.online/wafula</loc>
-    <lastmod>2026-12-26</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.95</priority>
+    <lastmod>2026-12-25</lastmod>
   </url>
   <url>
     <loc>https://www.mwalimuhubtool.online/results</loc>
-    <lastmod>2026-12-26</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.90</priority>
+    <lastmod>2026-12-25</lastmod>
   </url>
   <url>
     <loc>https://www.mwalimuhubtool.online/results-portal</loc>
-    <lastmod>2026-12-26</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>https://www.mwalimuhubtool.online/login</loc>
-    <lastmod>2026-12-26</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.80</priority>
+    <lastmod>2026-12-25</lastmod>
   </url>
   <url>
     <loc>https://www.mwalimuhubtool.online/support</loc>
     <lastmod>2026-12-26</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.70</priority>
+  </url>
+  <url>
+    <loc>https://www.mwalimuhubtool.online/privacy</loc>
+    <lastmod>2026-12-26</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mwalimuhubtool.online/terms</loc>
+    <lastmod>2026-12-26</lastmod>
   </url>
 </urlset>

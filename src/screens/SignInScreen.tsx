@@ -657,21 +657,21 @@ export function SignInScreen() {
 
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               <Link
-                to="/library?category=schemes_of_work"
+                to="/library/schemes-of-work"
                 className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
               >
                 <ClipboardList className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
                 <span className="text-[10.5px] font-bold text-white leading-tight">Schemes</span>
               </Link>
               <Link
-                to="/library?category=lesson_plans"
+                to="/library/lesson-plans"
                 className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
               >
                 <FileText className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
                 <span className="text-[10.5px] font-bold text-white leading-tight">Lesson Plans</span>
               </Link>
               <Link
-                to="/library?category=past_papers"
+                to="/library/past-papers"
                 className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
               >
                 <FileCheck2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
@@ -700,6 +700,30 @@ export function SignInScreen() {
               Say Hi
             </span>
           </Link>
+
+          <footer
+            aria-label="Mwalimu Hub information"
+            className="pt-2 pb-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-semibold text-white/60"
+          >
+            <Link to="/results" className="hover:text-white transition-colors">
+              Results Portal
+            </Link>
+            <span aria-hidden="true" className="text-white/30">·</span>
+            <Link to="/support" className="hover:text-white transition-colors">
+              Support
+            </Link>
+            <span aria-hidden="true" className="text-white/30">·</span>
+            <Link to="/privacy" className="hover:text-white transition-colors">
+              Privacy
+            </Link>
+            <span aria-hidden="true" className="text-white/30">·</span>
+            <Link to="/terms" className="hover:text-white transition-colors">
+              Terms
+            </Link>
+          </footer>
+          <p className="text-center text-[10.5px] font-medium text-white/45">
+            &copy; {new Date().getFullYear()} Hart Technologies
+          </p>
         </div>
       </main>
     </div>
