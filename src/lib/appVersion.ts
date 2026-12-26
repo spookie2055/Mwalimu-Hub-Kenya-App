@@ -197,6 +197,8 @@ export function isSafeApkUrl(raw: unknown): string | null {
         ? window.location.hostname.toLowerCase()
         : '';
     if (
+      host === 'mwalimuhubtool.online' ||
+      host.endsWith('.mwalimuhubtool.online') ||
       host === 'mwalimuhubkenya.co.ke' ||
       host.endsWith('.mwalimuhubkenya.co.ke') ||
       host === 'github.com' ||

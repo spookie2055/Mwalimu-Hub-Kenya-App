@@ -12,4 +12,4 @@ Disallow: /teach/
 Disallow: /learn/
 Disallow: /api/
 
-Sitemap: https://mwalimuhubkenya.co.ke/sitemap.xml
+Sitemap: https://www.mwalimuhubtool.online/sitemap.xml

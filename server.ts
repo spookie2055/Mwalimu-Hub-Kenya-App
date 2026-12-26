@@ -831,6 +831,8 @@ function isAllowedApkUrlServer(raw: unknown, requestHost?: string): string | nul
     const configuredHost = getConfiguredAppHostnameServer();
     const cleanReqHost = (requestHost || '').split(':')[0]?.toLowerCase() || '';
     if (
+      host === 'mwalimuhubtool.online' ||
+      host.endsWith('.mwalimuhubtool.online') ||
       host === 'mwalimuhubkenya.co.ke' ||
       host.endsWith('.mwalimuhubkenya.co.ke') ||
       host === 'github.com' ||
@@ -7339,12 +7341,10 @@ async function startServer() {
   });
 
   // Dynamic SEO endpoints (sitemap.xml & robots.txt matching live host / APP_URL)
-  const resolveSeoOrigin = (req: Request): string => {
+  const resolveSeoOrigin = (_req: Request): string => {
     const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
     if (envUrl) return envUrl;
-    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-    const host = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000').split(',')[0].trim();
-    return `${proto}://${host}`;
+    return 'https://www.mwalimuhubtool.online';
   };
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {

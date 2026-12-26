@@ -70,12 +70,21 @@ function upsertMeta(selector: string, attr: 'name' | 'property', key: string, co
   el.setAttribute('content', content);
 }
 
+export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
+
+export function buildCanonicalUrl(pathname: string): string {
+  const raw = (pathname || '/').trim();
+  const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
+  const cleanPath = withSlash === '/' ? '/' : withSlash.replace(/\/+$/, '');
+  return `${CANONICAL_ORIGIN}${cleanPath}`;
+}
+
 export function applyRouteSeo(pathname: string): void {
-  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (typeof document === 'undefined') return;
 
   const entry = ROUTE_SEO_MAP.find((r) => r.match(pathname));
   const meta = entry?.meta ?? DEFAULT_META;
-  const canonicalUrl = `${window.location.origin}${pathname}`;
+  const canonicalUrl = buildCanonicalUrl(pathname);
 
   document.title = meta.title;
   upsertMeta('meta[name="description"]', 'name', 'description', meta.description);
