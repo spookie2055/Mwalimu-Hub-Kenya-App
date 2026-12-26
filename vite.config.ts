@@ -40,7 +40,8 @@ export default defineConfig(({ command }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand/logo-stacked.jpg', 'brand/logo-wide.jpg', 'brand/logo-icon.jpg', 'brand/watermark-bw.jpg'],
+        injectRegister: false,
+        includeAssets: ['favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand/logo-stacked.webp', 'brand/logo-wide.webp', 'brand/logo-icon.webp', 'brand/watermark-bw.jpg'],
         manifest: {
           id: '/',
           name: 'Mwalimu Hub',
@@ -78,8 +79,20 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,mjs,css,ico,png,jpg,webp,svg,woff,woff2}'],
-          globIgnores: ['**/index.html', '**/version.json', '**/*.apk', '**/assets/aistudio/**', '**/_headers'],
+          globPatterns: ['**/*.{js,mjs,css,ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/index.html',
+            '**/version.json',
+            '**/*.apk',
+            '**/assets/aistudio/**',
+            '**/_headers',
+            '**/carousel_*',
+            '**/mascot_*',
+            '**/pdf.worker*',
+            '**/pdf-*.js',
+            '**/FirebaseCloudSyncSection-*.js',
+            '**/jszip.min-*.js',
+          ],
           cleanupOutdatedCaches: true,
           navigateFallback: null,
           runtimeCaching: [
@@ -127,7 +140,7 @@ export default defineConfig(({ command }) => {
               },
             },
             {
-              urlPattern: /\.(?:png|jpg|jpeg|webp|svg|gif|ico)$/i,
+              urlPattern: /\.(?:avif|png|jpg|jpeg|webp|svg|gif|ico)$/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'mh-images-cache',
@@ -176,6 +189,31 @@ export default defineConfig(({ command }) => {
             };
             fs.writeFileSync(distVersionFile, `${JSON.stringify(stampedManifest, null, 2)}\n`, 'utf8');
           }
+        },
+      },
+      // Inject LCP preload link for carousel slide 0 AVIF only (no preloading of slides 1 & 2)
+      {
+        name: 'preload-lcp-carousel',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html, ctx) {
+            const bundle = ctx.bundle;
+            if (!bundle) return html;
+            const avifEntries: Array<{ w: number; file: string }> = [];
+            for (const fileName of Object.keys(bundle)) {
+              const m = fileName.match(/carousel_kenya_classroom-(360|600|760)-[^/]+\.avif$/);
+              if (m) {
+                avifEntries.push({ w: Number(m[1]), file: `/${fileName}` });
+              }
+            }
+            if (avifEntries.length === 0) return html;
+            avifEntries.sort((a, b) => a.w - b.w);
+            const srcSet = avifEntries.map((e) => `${e.file} ${e.w}w`).join(', ');
+            const fallbackHref = avifEntries.find((e) => e.w === 600)?.file ?? avifEntries[0].file;
+            const preloadTag = `    <link rel="preload" as="image" type="image/avif" href="${fallbackHref}" imagesrcset="${srcSet}" imagesizes="(max-width: 1023px) calc(100vw - 64px), 300px" fetchpriority="high" />\n`;
+            return html.replace('</head>', `${preloadTag}  </head>`);
+          },
         },
       },
     ],

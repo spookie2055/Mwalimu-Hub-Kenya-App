@@ -10,6 +10,7 @@ export { CANONICAL_ORIGIN, buildCanonicalUrl };
 
 let cachedOverrides: SeoOverrides | null = null;
 let loadedOnce = false;
+let inFlightOverrides: Promise<SeoOverrides | null> | null = null;
 
 export function setSeoOverridesCache(next: SeoOverrides | null): void {
   cachedOverrides = next;
@@ -19,20 +20,26 @@ export function setSeoOverridesCache(next: SeoOverrides | null): void {
 export async function loadPublicSeoOverrides(): Promise<SeoOverrides | null> {
   if (loadedOnce) return cachedOverrides;
   if (typeof window === 'undefined') return null;
-  try {
-    const res = await fetch('/api/seo/public', { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
+  if (inFlightOverrides) return inFlightOverrides;
+  inFlightOverrides = (async () => {
+    try {
+      const res = await fetch('/api/seo/public', { headers: { Accept: 'application/json' } });
+      if (!res.ok) {
+        loadedOnce = true;
+        return null;
+      }
+      const json = (await res.json()) as SeoOverrides;
+      cachedOverrides = json && typeof json === 'object' ? json : null;
+      loadedOnce = true;
+      return cachedOverrides;
+    } catch {
       loadedOnce = true;
       return null;
+    } finally {
+      inFlightOverrides = null;
     }
-    const json = (await res.json()) as SeoOverrides;
-    cachedOverrides = json && typeof json === 'object' ? json : null;
-    loadedOnce = true;
-    return cachedOverrides;
-  } catch {
-    loadedOnce = true;
-    return null;
-  }
+  })();
+  return inFlightOverrides;
 }
 
 function upsertMeta(

@@ -3,42 +3,92 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/AuthContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
 import { applyRouteSeo, loadPublicSeoOverrides } from '../lib/seo';
-import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
 import { NotFoundScreen } from '../screens/NotFoundScreen';
-import { SessionExpiredScreen } from '../screens/SessionExpiredScreen';
 import { SignInScreen } from '../screens/SignInScreen';
-import { LearnAccountScreen } from '../screens/learn/LearnAccountScreen';
-import { LearnMoreScreen } from '../screens/learn/LearnMoreScreen';
-import { LearnOverviewScreen } from '../screens/learn/LearnOverviewScreen';
-import { LearnTimetableScreen } from '../screens/learn/LearnTimetableScreen';
-import { TeachAccountScreen } from '../screens/teach/TeachAccountScreen';
-import { TeachBoardingScreen } from '../screens/teach/TeachBoardingScreen';
-import { TeachCalendarScreen } from '../screens/teach/TeachCalendarScreen';
-import { TeachExamsScreen } from '../screens/teach/TeachExamsScreen';
-import { TeachHelpScreen } from '../screens/teach/TeachHelpScreen';
-import { TeachLearnersScreen } from '../screens/teach/TeachLearnersScreen';
-import { TeachMarksScreen } from '../screens/teach/TeachMarksScreen';
-import { TeachMoreScreen } from '../screens/teach/TeachMoreScreen';
-import { TeachOverviewScreen } from '../screens/teach/TeachOverviewScreen';
-import { TeachSchemeDetailScreen } from '../screens/teach/TeachSchemeDetailScreen';
-import { TeachSchemesScreen } from '../screens/teach/TeachSchemesScreen';
-import { TeachSettingsScreen } from '../screens/teach/TeachSettingsScreen';
-import { TeachTeachersScreen } from '../screens/teach/TeachTeachersScreen';
-import { TeachTimetableScreen } from '../screens/teach/TeachTimetableScreen';
-import { AppShell } from './AppShell';
-import {
-  ProfileCompletionGate,
-} from './ProfileCompletionGate';
 import {
   clearProfileOnboardingFlags,
   isProfileOnboardingDismissed,
 } from '../lib/profileCompletion';
-import { StaffEmailPrompt } from './StaffEmailPrompt';
-import { WafulaAssistantWidget } from './WafulaAssistantWidget';
-import { WafulaTour } from './WafulaTour';
-import { WhatsNewModal } from './WhatsNewModal';
 import { ProductLogo } from './brand/ProductLogo';
 import { FriendlyLoader, GlassCard, Skeleton } from './ui';
+
+// Lazy-load shell, onboarding gates, overlays, and authenticated screens so / stays tiny on mobile
+const AppShell = lazy(() => import('./AppShell').then((m) => ({ default: m.AppShell })));
+const ProfileCompletionGate = lazy(() =>
+  import('./ProfileCompletionGate').then((m) => ({ default: m.ProfileCompletionGate }))
+);
+const StaffEmailPrompt = lazy(() =>
+  import('./StaffEmailPrompt').then((m) => ({ default: m.StaffEmailPrompt }))
+);
+const WafulaAssistantWidget = lazy(() =>
+  import('./WafulaAssistantWidget').then((m) => ({ default: m.WafulaAssistantWidget }))
+);
+const WafulaTour = lazy(() => import('./WafulaTour').then((m) => ({ default: m.WafulaTour })));
+const WhatsNewModal = lazy(() =>
+  import('./WhatsNewModal').then((m) => ({ default: m.WhatsNewModal }))
+);
+const ChangePasswordScreen = lazy(() =>
+  import('../screens/ChangePasswordScreen').then((m) => ({ default: m.ChangePasswordScreen }))
+);
+const SessionExpiredScreen = lazy(() =>
+  import('../screens/SessionExpiredScreen').then((m) => ({ default: m.SessionExpiredScreen }))
+);
+const LearnAccountScreen = lazy(() =>
+  import('../screens/learn/LearnAccountScreen').then((m) => ({ default: m.LearnAccountScreen }))
+);
+const LearnMoreScreen = lazy(() =>
+  import('../screens/learn/LearnMoreScreen').then((m) => ({ default: m.LearnMoreScreen }))
+);
+const LearnOverviewScreen = lazy(() =>
+  import('../screens/learn/LearnOverviewScreen').then((m) => ({ default: m.LearnOverviewScreen }))
+);
+const LearnTimetableScreen = lazy(() =>
+  import('../screens/learn/LearnTimetableScreen').then((m) => ({ default: m.LearnTimetableScreen }))
+);
+const TeachAccountScreen = lazy(() =>
+  import('../screens/teach/TeachAccountScreen').then((m) => ({ default: m.TeachAccountScreen }))
+);
+const TeachBoardingScreen = lazy(() =>
+  import('../screens/teach/TeachBoardingScreen').then((m) => ({ default: m.TeachBoardingScreen }))
+);
+const TeachCalendarScreen = lazy(() =>
+  import('../screens/teach/TeachCalendarScreen').then((m) => ({ default: m.TeachCalendarScreen }))
+);
+const TeachExamsScreen = lazy(() =>
+  import('../screens/teach/TeachExamsScreen').then((m) => ({ default: m.TeachExamsScreen }))
+);
+const TeachHelpScreen = lazy(() =>
+  import('../screens/teach/TeachHelpScreen').then((m) => ({ default: m.TeachHelpScreen }))
+);
+const TeachLearnersScreen = lazy(() =>
+  import('../screens/teach/TeachLearnersScreen').then((m) => ({ default: m.TeachLearnersScreen }))
+);
+const TeachMarksScreen = lazy(() =>
+  import('../screens/teach/TeachMarksScreen').then((m) => ({ default: m.TeachMarksScreen }))
+);
+const TeachMoreScreen = lazy(() =>
+  import('../screens/teach/TeachMoreScreen').then((m) => ({ default: m.TeachMoreScreen }))
+);
+const TeachOverviewScreen = lazy(() =>
+  import('../screens/teach/TeachOverviewScreen').then((m) => ({ default: m.TeachOverviewScreen }))
+);
+const TeachSchemeDetailScreen = lazy(() =>
+  import('../screens/teach/TeachSchemeDetailScreen').then((m) => ({
+    default: m.TeachSchemeDetailScreen,
+  }))
+);
+const TeachSchemesScreen = lazy(() =>
+  import('../screens/teach/TeachSchemesScreen').then((m) => ({ default: m.TeachSchemesScreen }))
+);
+const TeachSettingsScreen = lazy(() =>
+  import('../screens/teach/TeachSettingsScreen').then((m) => ({ default: m.TeachSettingsScreen }))
+);
+const TeachTeachersScreen = lazy(() =>
+  import('../screens/teach/TeachTeachersScreen').then((m) => ({ default: m.TeachTeachersScreen }))
+);
+const TeachTimetableScreen = lazy(() =>
+  import('../screens/teach/TeachTimetableScreen').then((m) => ({ default: m.TeachTimetableScreen }))
+);
 
 // [3] Low data use: lazy-load heavy modules (PDF, OCR, charts, analytics, live class, forms) only when visited
 const ParentResultsPortalScreen = lazy(() =>
@@ -347,8 +397,54 @@ export function RoleRouter() {
     applyRouteSeo(location.pathname);
   }, [location.pathname]);
 
+  // Defer floating assistant mount until idle so initial paint/LCP stays uncontended
+  const [mountAssistant, setMountAssistant] = useState(false);
   useEffect(() => {
-    void loadPublicSeoOverrides().then(() => applyRouteSeo(location.pathname));
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | undefined;
+    let idleId: number | undefined;
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      idleId = idleApi.requestIdleCallback(() => setMountAssistant(true), { timeout: 2200 });
+    } else {
+      timerId = window.setTimeout(() => setMountAssistant(true), 1200);
+    }
+    return () => {
+      if (idleId !== undefined && typeof idleApi.cancelIdleCallback === 'function') {
+        idleApi.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isHome = location.pathname === '/' || location.pathname === '/login';
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | undefined;
+    let idleId: number | undefined;
+    const load = () => {
+      void loadPublicSeoOverrides().then(() => applyRouteSeo(location.pathname));
+    };
+    if (isHome) {
+      if (typeof idleApi.requestIdleCallback === 'function') {
+        idleId = idleApi.requestIdleCallback(load, { timeout: 4000 });
+      } else {
+        timerId = window.setTimeout(load, 2500);
+      }
+    } else {
+      load();
+    }
+    return () => {
+      if (idleId !== undefined && typeof idleApi.cancelIdleCallback === 'function') {
+        idleApi.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -374,7 +470,9 @@ export function RoleRouter() {
     return (
       <>
         <SplashOverlay visible={showSplash} />
-        <SessionExpiredScreen />
+        <Suspense fallback={<RouteFallback />}>
+          <SessionExpiredScreen />
+        </Suspense>
       </>
     );
   }
@@ -447,7 +545,11 @@ export function RoleRouter() {
             </Routes>
           </Suspense>
         )}
-        {!showSplash && <WafulaAssistantWidget />}
+        {!showSplash && mountAssistant && (
+          <Suspense fallback={null}>
+            <WafulaAssistantWidget />
+          </Suspense>
+        )}
       </>
     );
   }
@@ -457,10 +559,12 @@ export function RoleRouter() {
     return (
       <>
         <SplashOverlay visible={showSplash} />
-        <Routes>
-          <Route path="/change-password" element={<ChangePasswordScreen />} />
-          <Route path="*" element={<Navigate to="/change-password" replace />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/change-password" element={<ChangePasswordScreen />} />
+            <Route path="*" element={<Navigate to="/change-password" replace />} />
+          </Routes>
+        </Suspense>
       </>
     );
   }
@@ -471,13 +575,15 @@ export function RoleRouter() {
     return (
       <>
         <SplashOverlay visible={showSplash} />
-        <ProfileCompletionGate
-          manuallyOpened={onboardingManualOpen}
-          onUnlocked={() => {
-            setOnboardingManualOpen(false);
-            setOnboardingUnlocked(true);
-          }}
-        />
+        <Suspense fallback={<RouteFallback />}>
+          <ProfileCompletionGate
+            manuallyOpened={onboardingManualOpen}
+            onUnlocked={() => {
+              setOnboardingManualOpen(false);
+              setOnboardingUnlocked(true);
+            }}
+          />
+        </Suspense>
       </>
     );
   }
@@ -489,9 +595,11 @@ export function RoleRouter() {
     <>
       <SplashOverlay visible={showSplash} />
       {/* Wafula Guided Tour (first visit only; replayable via More > Guide) */}
-      <WafulaTour isDos={isDosUser} />
-      <WhatsNewModal />
-      <StaffEmailPrompt />
+      <Suspense fallback={null}>
+        <WafulaTour isDos={isDosUser} />
+        <WhatsNewModal />
+        <StaffEmailPrompt />
+      </Suspense>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Navigate to={homePath} replace />} />
@@ -598,7 +706,11 @@ export function RoleRouter() {
           />
         </Routes>
       </Suspense>
-      <WafulaAssistantWidget />
+      {mountAssistant && (
+        <Suspense fallback={null}>
+          <WafulaAssistantWidget />
+        </Suspense>
+      )}
     </>
   );
 }

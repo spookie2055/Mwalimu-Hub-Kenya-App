@@ -18,9 +18,27 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Link } from 'react-router';
-import classroomSlide from '../assets/images/carousel_kenya_classroom_1798294631185.jpg';
-import studyMaterialsSlide from '../assets/images/carousel_study_materials_1798294630767.jpg';
-import digitalLearningSlide from '../assets/images/carousel_digital_learning_1798294630583.jpg';
+import classroomAvif360 from '../assets/images/opt/carousel_kenya_classroom-360.avif';
+import classroomAvif600 from '../assets/images/opt/carousel_kenya_classroom-600.avif';
+import classroomAvif760 from '../assets/images/opt/carousel_kenya_classroom-760.avif';
+import classroomWebp360 from '../assets/images/opt/carousel_kenya_classroom-360.webp';
+import classroomWebp600 from '../assets/images/opt/carousel_kenya_classroom-600.webp';
+import classroomWebp760 from '../assets/images/opt/carousel_kenya_classroom-760.webp';
+import classroomJpg600 from '../assets/images/opt/carousel_kenya_classroom-600.jpg';
+import studyMaterialsAvif360 from '../assets/images/opt/carousel_study_materials-360.avif';
+import studyMaterialsAvif600 from '../assets/images/opt/carousel_study_materials-600.avif';
+import studyMaterialsAvif760 from '../assets/images/opt/carousel_study_materials-760.avif';
+import studyMaterialsWebp360 from '../assets/images/opt/carousel_study_materials-360.webp';
+import studyMaterialsWebp600 from '../assets/images/opt/carousel_study_materials-600.webp';
+import studyMaterialsWebp760 from '../assets/images/opt/carousel_study_materials-760.webp';
+import studyMaterialsJpg600 from '../assets/images/opt/carousel_study_materials-600.jpg';
+import digitalLearningAvif360 from '../assets/images/opt/carousel_digital_learning-360.avif';
+import digitalLearningAvif600 from '../assets/images/opt/carousel_digital_learning-600.avif';
+import digitalLearningAvif760 from '../assets/images/opt/carousel_digital_learning-760.avif';
+import digitalLearningWebp360 from '../assets/images/opt/carousel_digital_learning-360.webp';
+import digitalLearningWebp600 from '../assets/images/opt/carousel_digital_learning-600.webp';
+import digitalLearningWebp760 from '../assets/images/opt/carousel_digital_learning-760.webp';
+import digitalLearningJpg600 from '../assets/images/opt/carousel_digital_learning-600.jpg';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -30,8 +48,14 @@ import {
 } from '../lib/otpAuth';
 import { isSupabaseConfigured } from '../lib/supabase';
 
+const CAROUSEL_SIZES = '(max-width: 1023px) calc(100vw - 64px), 300px';
+
 interface CarouselSlide {
-  src: string;
+  avifSrcSet: string;
+  webpSrcSet: string;
+  fallbackSrc: string;
+  width: number;
+  height: number;
   alt: string;
   lead: string;
   brand: string;
@@ -40,21 +64,33 @@ interface CarouselSlide {
 
 const CAROUSEL_SLIDES: readonly CarouselSlide[] = [
   {
-    src: classroomSlide,
+    avifSrcSet: `${classroomAvif360} 360w, ${classroomAvif600} 600w, ${classroomAvif760} 760w`,
+    webpSrcSet: `${classroomWebp360} 360w, ${classroomWebp600} 600w, ${classroomWebp760} 760w`,
+    fallbackSrc: classroomJpg600,
+    width: 600,
+    height: 800,
     alt: 'Kenyan primary school teacher guiding learners in a sunlit classroom',
     lead: 'Bring every Kenyan school\ntogether with',
     brand: 'Mwalimu Hub',
     fallbackGradient: 'linear-gradient(165deg, #2d425c 0%, #7d5f29 55%, #d9a441 100%)',
   },
   {
-    src: studyMaterialsSlide,
+    avifSrcSet: `${studyMaterialsAvif360} 360w, ${studyMaterialsAvif600} 600w, ${studyMaterialsAvif760} 760w`,
+    webpSrcSet: `${studyMaterialsWebp360} 360w, ${studyMaterialsWebp600} 600w, ${studyMaterialsWebp760} 760w`,
+    fallbackSrc: studyMaterialsJpg600,
+    width: 600,
+    height: 800,
     alt: 'Open CBC curriculum textbooks and neatly arranged lesson plan notebooks on a sunlit desk',
     lead: 'Verified schemes, lesson plans\n& past papers in',
     brand: 'Public Library',
     fallbackGradient: 'linear-gradient(165deg, #3c3a2d 0%, #8a6c34 55%, #d9a441 100%)',
   },
   {
-    src: digitalLearningSlide,
+    avifSrcSet: `${digitalLearningAvif360} 360w, ${digitalLearningAvif600} 600w, ${digitalLearningAvif760} 760w`,
+    webpSrcSet: `${digitalLearningWebp360} 360w, ${digitalLearningWebp600} 600w, ${digitalLearningWebp760} 760w`,
+    fallbackSrc: digitalLearningJpg600,
+    width: 600,
+    height: 800,
     alt: 'Kenyan secondary school students collaborating over a tablet outdoors at golden hour',
     lead: 'Your warm CBC study\n& teaching buddy',
     brand: 'Wafula AI',
@@ -169,9 +205,13 @@ export function SignInScreen() {
   const [showOtpPassword, setShowOtpPassword] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Carousel state
+  // Carousel state — defer slides 1 & 2 until shortly before transition or user click
   const [slideIndex, setSlideIndex] = useState(0);
+  const [mountedSlides, setMountedSlides] = useState<number[]>([0]);
   const [carouselPaused, setCarouselPaused] = useState(false);
+  const [tabHidden, setTabHidden] = useState(
+    typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
+  );
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -188,12 +228,30 @@ export function SignInScreen() {
   }, []);
 
   useEffect(() => {
-    if (carouselPaused || reducedMotion) return;
-    const id = window.setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % CAROUSEL_SLIDES.length);
+    const onVisibility = () => setTabHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const ensureSlideMounted = useCallback((idx: number) => {
+    setMountedSlides((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+  }, []);
+
+  useEffect(() => {
+    if (carouselPaused || reducedMotion || tabHidden) return;
+    const nextIdx = (slideIndex + 1) % CAROUSEL_SLIDES.length;
+    const prefetchTimer = window.setTimeout(() => {
+      ensureSlideMounted(nextIdx);
+    }, 3400);
+    const advanceTimer = window.setTimeout(() => {
+      ensureSlideMounted(nextIdx);
+      setSlideIndex(nextIdx);
     }, 5000);
-    return () => window.clearInterval(id);
-  }, [carouselPaused, reducedMotion]);
+    return () => {
+      window.clearTimeout(prefetchTimer);
+      window.clearTimeout(advanceTimer);
+    };
+  }, [slideIndex, carouselPaused, reducedMotion, tabHidden, ensureSlideMounted]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -429,28 +487,39 @@ export function SignInScreen() {
         >
           {CAROUSEL_SLIDES.map((slide, idx) => {
             const isActive = idx === slideIndex;
+            const isLcpSlide = idx === 0;
+            const shouldMount = isLcpSlide || isActive || mountedSlides.includes(idx);
             const hasFailed = Boolean(failedSlides[idx]);
             return (
               <div
                 key={slide.brand}
                 aria-hidden={!isActive}
-                className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-out ${
+                className={`absolute inset-0 will-change-[opacity,transform] transition-[opacity,transform] duration-700 ease-out ${
                   isActive ? 'opacity-100 scale-100 z-[1]' : 'opacity-0 scale-[1.05] z-0 pointer-events-none'
                 }`}
               >
-                {!hasFailed ? (
-                  <img
-                    src={slide.src}
-                    alt={slide.alt}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedSlides((prev) => ({
-                        ...prev,
-                        [idx]: true,
-                      }))
-                    }
-                    className="w-full h-full object-cover object-center block"
-                  />
+                {shouldMount && !hasFailed ? (
+                  <picture className="block w-full h-full">
+                    <source type="image/avif" srcSet={slide.avifSrcSet} sizes={CAROUSEL_SIZES} />
+                    <source type="image/webp" srcSet={slide.webpSrcSet} sizes={CAROUSEL_SIZES} />
+                    <img
+                      src={slide.fallbackSrc}
+                      alt={slide.alt}
+                      width={slide.width}
+                      height={slide.height}
+                      loading={isLcpSlide ? 'eager' : 'lazy'}
+                      decoding={isLcpSlide ? 'sync' : 'async'}
+                      fetchPriority={isLcpSlide ? 'high' : 'low'}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedSlides((prev) => ({
+                          ...prev,
+                          [idx]: true,
+                        }))
+                      }
+                      className="w-full h-full object-cover object-center block"
+                    />
+                  </picture>
                 ) : (
                   <div className="w-full h-full" style={{ background: slide.fallbackGradient }} />
                 )}
@@ -468,7 +537,7 @@ export function SignInScreen() {
             </p>
           </div>
 
-          {/* Slide dot indicators */}
+          {/* Slide dot indicators — compositor-only transform/opacity animation */}
           <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-[3] flex items-center gap-1.5">
             {CAROUSEL_SLIDES.map((slide, idx) => {
               const isActive = idx === slideIndex;
@@ -476,16 +545,23 @@ export function SignInScreen() {
                 <button
                   key={slide.brand}
                   type="button"
-                  onClick={() => setSlideIndex(idx)}
+                  onMouseEnter={() => ensureSlideMounted(idx)}
+                  onFocus={() => ensureSlideMounted(idx)}
+                  onClick={() => {
+                    ensureSlideMounted(idx);
+                    setSlideIndex(idx);
+                  }}
                   aria-label={`Slide ${idx + 1}: ${slide.brand}`}
                   aria-current={isActive ? 'true' : undefined}
-                  className={`!min-h-[24px] px-0.5 flex items-center justify-center bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-1 rounded-full`}
+                  className="!min-h-[24px] w-[20px] flex items-center justify-center bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-1 rounded-full"
                 >
-                  <span
-                    className={`block h-[6px] rounded-full transition-[width,background-color] duration-300 ${
-                      isActive ? 'w-[18px] bg-white' : 'w-[6px] bg-white/55 hover:bg-white/80'
-                    }`}
-                  />
+                  <span className="relative block w-[18px] h-[6px] rounded-full overflow-hidden">
+                    <span
+                      className={`block w-full h-full rounded-full bg-white origin-center transition-[transform,opacity] duration-300 ease-out will-change-transform ${
+                        isActive ? 'scale-x-100 opacity-100' : 'scale-x-[0.333] opacity-55 hover:opacity-80'
+                      }`}
+                    />
+                  </span>
                 </button>
               );
             })}

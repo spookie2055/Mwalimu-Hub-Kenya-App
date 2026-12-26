@@ -7,28 +7,116 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store',
 };
 
-function jsonResponse(payload, status = 200) {
+const GEMINI_TIMEOUT_MS = 25_000;
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://www.mwalimuhubtool.online',
+  'https://mwalimuhubtool.online',
+]);
+
+function corsHeadersFor(request) {
+  const origin = request.headers.get('Origin') || '';
+  if (!ALLOWED_CORS_ORIGINS.has(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, x-wafula-ticket',
+    Vary: 'Origin',
+  };
+}
+
+function jsonResponse(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: JSON_HEADERS,
+    headers: { ...JSON_HEADERS, ...extraHeaders },
   });
 }
 
-function redactSecret(text) {
-  return String(text || '')
+function redactSecret(text, secret = '') {
+  let out = String(text || '');
+  if (secret && secret.length >= 8) {
+    out = out.split(secret).join('[redacted]');
+  }
+  return out
     .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[redacted]')
     .slice(0, 240);
 }
 
-function resolveApiKey(env) {
-  const candidates = [env?.GEMINI_API_KEY, env?.GOOGLE_API_KEY];
-  for (const raw of candidates) {
-    const val = typeof raw === 'string' ? raw.trim() : '';
+function stripSurroundingQuotes(raw) {
+  const trimmed = String(raw || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function resolveApiKeyInfo(env) {
+  const candidates = [
+    ['GEMINI_API_KEY', env?.GEMINI_API_KEY],
+    ['GOOGLE_API_KEY', env?.GOOGLE_API_KEY],
+    ['GOOGLE_GEMINI_API_KEY', env?.GOOGLE_GEMINI_API_KEY],
+    ['GEMINI_KEY', env?.GEMINI_KEY],
+  ];
+  for (const [source, raw] of candidates) {
+    if (typeof raw !== 'string') continue;
+    const val = stripSurroundingQuotes(raw);
     if (!val || val.length < 10) continue;
     if (/^(your[_-]|replace[_-]|placeholder|changeme|example|<.*>)/i.test(val)) continue;
-    return val;
+    return { apiKey: val, source };
   }
-  return '';
+  return { apiKey: '', source: 'none' };
+}
+
+function resolveApiKey(env) {
+  return resolveApiKeyInfo(env).apiKey;
+}
+
+function diagnoseUpstreamError(status, rawText, secret = '') {
+  let msg = rawText || '';
+  try {
+    const errJson = JSON.parse(rawText);
+    msg = errJson?.error?.message || rawText;
+  } catch {
+    /* keep rawText */
+  }
+  const lower = String(msg).toLowerCase();
+  if (
+    status === 401 ||
+    status === 403 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied')
+  ) {
+    return {
+      status: 502,
+      code: 'api_key_invalid',
+      error:
+        'Your Gemini API key was rejected by Google. Check GEMINI_API_KEY in Cloudflare Workers → Settings → Variables and Secrets (Production) and verify it is active.',
+    };
+  }
+  if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    return {
+      status: 429,
+      code: 'rate_limited',
+      error:
+        'Gemini rate limit or quota reached momentarily. Please wait a moment and try again.',
+    };
+  }
+  if (status === 404 && lower.includes('model')) {
+    return {
+      status: 502,
+      code: 'model_error',
+      error: `Requested Gemini model was not found. Defaulting to ${DEFAULT_GEMINI_MODEL} is recommended.`,
+    };
+  }
+  return {
+    status: status >= 400 ? status : 502,
+    code: 'upstream_error',
+    error: redactSecret(msg, secret) || 'Gemini request failed.',
+  };
 }
 
 function extractInteractionText(interaction) {
@@ -110,7 +198,8 @@ function buildInputPayload(history, question) {
         .map((turn) => {
           if (!turn || typeof turn !== 'object') return null;
           const role = turn.role === 'assistant' ? 'assistant' : turn.role === 'user' ? 'user' : null;
-          const text = typeof turn.content === 'string' ? turn.content.trim().slice(0, 1800) : '';
+          const rawText = typeof turn.content === 'string' ? turn.content : typeof turn.text === 'string' ? turn.text : '';
+          const text = rawText.trim().slice(0, 1800);
           return role && text ? { role, text } : null;
         })
         .filter(Boolean)
@@ -158,16 +247,23 @@ async function readJsonBody(request) {
   }
 }
 
-async function callGeminiInteractions(apiKey, payload) {
-  return fetch(GEMINI_INTERACTIONS_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-      'User-Agent': 'aistudio-build',
-    },
-    body: JSON.stringify(payload),
-  });
+async function callGeminiInteractions(apiKey, payload, timeoutMs = GEMINI_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(GEMINI_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'User-Agent': 'aistudio-build',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function handleGeminiProxy(request, env) {
@@ -216,8 +312,9 @@ async function handleGeminiProxy(request, env) {
     ...(wantStream ? { stream: true } : {}),
   };
 
+  const cors = corsHeadersFor(request);
   try {
-    const response = await callGeminiInteractions(apiKey, upstreamPayload);
+    const response = await callGeminiInteractions(apiKey, upstreamPayload, wantStream ? 45_000 : GEMINI_TIMEOUT_MS);
     if (wantStream && response.ok) {
       return new Response(response.body, {
         status: response.status,
@@ -225,30 +322,32 @@ async function handleGeminiProxy(request, env) {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
+          ...cors,
         },
       });
     }
 
     const rawText = await response.text();
     if (!response.ok) {
-      let msg = rawText;
-      try {
-        const errJson = JSON.parse(rawText);
-        msg = errJson?.error?.message || rawText;
-      } catch {
-        /* keep rawText */
-      }
-      return jsonResponse({ error: redactSecret(msg) || 'Gemini request failed.' }, response.status);
+      const diagnosed = diagnoseUpstreamError(response.status, rawText, apiKey);
+      return jsonResponse({ error: diagnosed.error, code: diagnosed.code }, diagnosed.status, cors);
     }
 
     return new Response(rawText, {
       status: response.status,
-      headers: JSON_HEADERS,
+      headers: { ...JSON_HEADERS, ...cors },
     });
   } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return jsonResponse(
-      { error: redactSecret(err instanceof Error ? err.message : 'Failed to reach Gemini API.') },
-      502
+      {
+        error: isAbort
+          ? 'Gemini took too long to respond. Please try again.'
+          : redactSecret(err instanceof Error ? err.message : 'Failed to reach Gemini API.', apiKey),
+        code: isAbort ? 'timeout' : 'upstream_error',
+      },
+      isAbort ? 504 : 502,
+      cors
     );
   }
 }
@@ -280,6 +379,7 @@ async function handleWafulaChat(request, env) {
   const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 60) : '';
   const language = body.language === 'sw' ? 'sw' : 'en';
 
+  const cors = corsHeadersFor(request);
   try {
     const response = await callGeminiInteractions(apiKey, {
       model: DEFAULT_GEMINI_MODEL,
@@ -290,37 +390,44 @@ async function handleWafulaChat(request, env) {
     });
     const rawText = await response.text();
     if (!response.ok) {
-      let msg = rawText;
-      try {
-        const errJson = JSON.parse(rawText);
-        msg = errJson?.error?.message || rawText;
-      } catch {
-        /* keep rawText */
-      }
+      const diagnosed = diagnoseUpstreamError(response.status, rawText, apiKey);
       return jsonResponse(
-        { error: redactSecret(msg) || 'Wafula could not respond right now.', quota: buildQuotaSnapshot() },
-        response.status >= 400 ? response.status : 502
+        { error: diagnosed.error, code: diagnosed.code, quota: buildQuotaSnapshot() },
+        diagnosed.status,
+        cors
       );
     }
 
     const interaction = JSON.parse(rawText);
     const reply = extractInteractionText(interaction);
     if (!reply) {
-      return jsonResponse({ error: 'Wafula returned an empty response. Please try again.' }, 502);
+      return jsonResponse({ error: 'Wafula returned an empty response. Please try again.' }, 502, cors);
     }
 
-    return jsonResponse({
-      ok: true,
-      reply,
-      assistant: 'Wafula',
-      model: DEFAULT_GEMINI_MODEL,
-      mode,
-      quota: buildQuotaSnapshot(),
-    });
-  } catch (err) {
     return jsonResponse(
-      { error: redactSecret(err instanceof Error ? err.message : 'Failed to reach Gemini API.') },
-      502
+      {
+        ok: true,
+        reply,
+        assistant: 'Wafula',
+        model: DEFAULT_GEMINI_MODEL,
+        mode,
+        quota: buildQuotaSnapshot(),
+      },
+      200,
+      cors
+    );
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return jsonResponse(
+      {
+        error: isAbort
+          ? 'Wafula took too long to respond. Please try again.'
+          : redactSecret(err instanceof Error ? err.message : 'Failed to reach Gemini API.', apiKey),
+        code: isAbort ? 'timeout' : 'upstream_error',
+        quota: buildQuotaSnapshot(),
+      },
+      isAbort ? 504 : 502,
+      cors
     );
   }
 }
@@ -366,18 +473,23 @@ async function handleWafulaStream(request, env) {
       });
 
       try {
-        const upstream = await callGeminiInteractions(apiKey, {
-          model: DEFAULT_GEMINI_MODEL,
-          input: buildInputPayload(body.history, message),
-          system_instruction: buildWafulaSystemPrompt(mode, grade, subject, language),
-          generation_config: { thinking_level: 'minimal' },
-          stream: true,
-          store: false,
-        });
+        const upstream = await callGeminiInteractions(
+          apiKey,
+          {
+            model: DEFAULT_GEMINI_MODEL,
+            input: buildInputPayload(body.history, message),
+            system_instruction: buildWafulaSystemPrompt(mode, grade, subject, language),
+            generation_config: { thinking_level: 'minimal' },
+            stream: true,
+            store: false,
+          },
+          45_000
+        );
 
         if (!upstream.ok || !upstream.body) {
           const errText = await upstream.text().catch(() => '');
-          send('error', { error: redactSecret(errText) || 'Gemini stream failed.' });
+          const diagnosed = diagnoseUpstreamError(upstream.status, errText, apiKey);
+          send('error', { error: diagnosed.error, code: diagnosed.code });
           controller.close();
           return;
         }
@@ -387,30 +499,34 @@ async function handleWafulaStream(request, env) {
         let buffer = '';
         let fullReply = '';
 
+        const processBlock = (block) => {
+          const lines = block.split(/\r?\n/);
+          let dataStr = '';
+          for (const line of lines) {
+            if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+          }
+          if (!dataStr || dataStr === '[DONE]') return;
+          try {
+            const evt = JSON.parse(dataStr);
+            if (evt?.event_type === 'step.delta' && evt?.delta?.type === 'text' && evt.delta.text) {
+              fullReply += evt.delta.text;
+              send('delta', { text: evt.delta.text });
+            }
+          } catch {
+            /* ignore malformed upstream SSE chunk */
+          }
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split('\n\n');
+          const parts = buffer.split(/\r?\n\r?\n/);
           buffer = parts.pop() || '';
-
-          for (const block of parts) {
-            const lines = block.split('\n');
-            let dataStr = '';
-            for (const line of lines) {
-              if (line.startsWith('data:')) dataStr += line.slice(5).trim();
-            }
-            if (!dataStr || dataStr === '[DONE]') continue;
-            try {
-              const evt = JSON.parse(dataStr);
-              if (evt?.event_type === 'step.delta' && evt?.delta?.type === 'text' && evt.delta.text) {
-                fullReply += evt.delta.text;
-                send('delta', { text: evt.delta.text });
-              }
-            } catch {
-              /* ignore malformed upstream SSE chunk */
-            }
-          }
+          for (const block of parts) processBlock(block);
+        }
+        if (buffer.trim()) {
+          processBlock(buffer);
         }
 
         send('done', {
@@ -426,7 +542,10 @@ async function handleWafulaStream(request, env) {
         });
       } catch (err) {
         send('error', {
-          error: redactSecret(err instanceof Error ? err.message : 'Wafula stream interrupted.'),
+          error: redactSecret(
+            err instanceof Error ? err.message : 'Wafula stream interrupted.',
+            apiKey
+          ),
         });
       } finally {
         controller.close();
@@ -440,6 +559,7 @@ async function handleWafulaStream(request, env) {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      ...corsHeadersFor(request),
     },
   });
 }
@@ -579,10 +699,18 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // Handle same-domain CORS preflight cleanly for Gemini / Wafula endpoints
+    if (
+      request.method === 'OPTIONS' &&
+      (url.pathname === '/api/gemini' || url.pathname.startsWith('/api/wafula/'))
+    ) {
+      return new Response(null, { status: 204, headers: corsHeadersFor(request) });
+    }
+
     // Handle /api/gemini directly on the Worker
     if (url.pathname === '/api/gemini') {
       if (request.method !== 'POST') {
-        return jsonResponse({ error: 'Method not allowed. Use POST.' }, 405);
+        return jsonResponse({ error: 'Method not allowed. Use POST.' }, 405, corsHeadersFor(request));
       }
       return handleGeminiProxy(request, env);
     }
@@ -593,14 +721,20 @@ export default {
       if (proxied) return proxied;
 
       if (url.pathname === '/api/wafula/status' && request.method === 'GET') {
-        return jsonResponse({
-          ok: true,
-          assistant: 'Wafula',
-          model: DEFAULT_GEMINI_MODEL,
-          configured: Boolean(resolveApiKey(env)),
-          requiresLogin: false,
-          quota: buildQuotaSnapshot(),
-        });
+        const keyInfo = resolveApiKeyInfo(env);
+        return jsonResponse(
+          {
+            ok: true,
+            assistant: 'Wafula',
+            model: DEFAULT_GEMINI_MODEL,
+            configured: Boolean(keyInfo.apiKey),
+            keySource: keyInfo.source,
+            requiresLogin: false,
+            quota: buildQuotaSnapshot(),
+          },
+          200,
+          corsHeadersFor(request)
+        );
       }
 
       if (url.pathname === '/api/wafula/chat' && request.method === 'POST') {

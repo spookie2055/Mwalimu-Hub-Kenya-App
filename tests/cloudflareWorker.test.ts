@@ -227,3 +227,87 @@ test('worker serves valid discovery files with clean headers and blocks HTML fal
   assert.equal(unknown.status, 404);
   assert.ok((unknown.headers.get('content-type') || '').includes('application/json'));
 });
+
+test('worker detects quoted and aliased Gemini keys without leaking them', async () => {
+  const assets = createMockAssets();
+  const statusAlias = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/wafula/status', { method: 'GET' }),
+    { ASSETS: assets, GOOGLE_GEMINI_API_KEY: '  "AIzaSyQuotedTestKey123456789"  ' }
+  );
+  assert.equal(statusAlias.status, 200);
+  const body = await statusAlias.text();
+  assert.ok(!body.includes('AIzaSyQuotedTestKey123456789'), 'must never leak key');
+  const json = JSON.parse(body) as { configured: boolean; keySource: string };
+  assert.equal(json.configured, true);
+  assert.equal(json.keySource, 'GOOGLE_GEMINI_API_KEY');
+});
+
+test('worker diagnoses invalid key errors, redacts secrets, handles OPTIONS preflight, and flushes trailing CRLF SSE chunk', async () => {
+  const preflight = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/wafula/chat', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://mwalimuhubtool.online' },
+    }),
+    { ASSETS: createMockAssets() }
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://mwalimuhubtool.online');
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ error: { message: 'API key not valid: AIzaSyBadKey1234567890' } }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+  try {
+    const res = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/wafula/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: 'Hi',
+          history: [{ role: 'user', text: 'Previous note' }],
+        }),
+      }),
+      { ASSETS: createMockAssets(), GEMINI_API_KEY: 'AIzaSyBadKey1234567890' }
+    );
+    assert.equal(res.status, 502);
+    const json = (await res.json()) as { code: string; error: string };
+    assert.equal(json.code, 'api_key_invalid');
+    assert.ok(!json.error.includes('AIzaSyBadKey1234567890'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // CRLF stream with trailing chunk missing final blank line
+  globalThis.fetch = (async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"event_type":"step.delta","delta":{"type":"text","text":"Sawa "}}\r\n\r\n' +
+              'data: {"event_type":"step.delta","delta":{"type":"text","text":"rafiki!"}}'
+          )
+        );
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    const streamRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/wafula/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Hi' }),
+      }),
+      { ASSETS: createMockAssets(), GEMINI_API_KEY: 'AIzaSyStreamTestKey123456' }
+    );
+    const sse = await streamRes.text();
+    assert.ok(sse.includes('Sawa '));
+    assert.ok(sse.includes('rafiki!'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

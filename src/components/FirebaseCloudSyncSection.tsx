@@ -12,7 +12,7 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useFirebase } from '../context/FirebaseContext';
+import { FirebaseProvider, useFirebase } from '../context/FirebaseContext';
 import { useLowData } from '../context/LowDataContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
@@ -33,6 +33,14 @@ const CATEGORY_LABELS: Record<NoteCategory, string> = {
 };
 
 export function FirebaseCloudSyncSection() {
+  return (
+    <FirebaseProvider>
+      <FirebaseCloudSyncSectionInner />
+    </FirebaseProvider>
+  );
+}
+
+function FirebaseCloudSyncSectionInner() {
   const { profile, activeSchoolId } = useAuth();
   const {
     authReady,

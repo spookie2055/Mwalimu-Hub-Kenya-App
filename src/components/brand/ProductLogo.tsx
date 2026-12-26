@@ -18,6 +18,18 @@ const VARIANT_SRC: Record<ProductLogoVariant, string> = {
   icon: BRAND_ASSETS.logoIcon,
 };
 
+const VARIANT_WEBP: Record<ProductLogoVariant, string> = {
+  stacked: '/brand/logo-stacked.webp',
+  wide: '/brand/logo-wide.webp',
+  icon: '/brand/logo-icon.webp',
+};
+
+const VARIANT_DIMS: Record<ProductLogoVariant, { width: number; height: number }> = {
+  stacked: { width: 338, height: 251 },
+  wide: { width: 558, height: 131 },
+  icon: { width: 198, height: 174 },
+};
+
 const DEFAULT_WRAPPER: Record<ProductLogoVariant, string> = {
   stacked:
     'rounded-[22px] bg-white p-3.5 border-[1.5px] border-[var(--mh-line)] shadow-[var(--mh-shadow)] inline-flex items-center justify-center',
@@ -55,6 +67,7 @@ export function ProductLogo({
     customIcon !== BRAND_ASSETS.logoIcon;
 
   const src = useCustomBrandIcon ? customIcon : VARIANT_SRC[variant];
+  const dims = VARIANT_DIMS[variant];
   const resolvedAlt =
     alt ||
     (useCustomBrandIcon && themeCtx?.schoolName ? themeCtx.schoolName : PRODUCT_NAME);
@@ -71,12 +84,30 @@ export function ProductLogo({
     <span
       className={`${DEFAULT_WRAPPER[variant]} ${pulse ? 'animate-[pulse_2.2s_ease-in-out_infinite]' : ''} ${className}`.trim()}
     >
-      <img
-        src={src}
-        alt={resolvedAlt}
-        referrerPolicy="no-referrer"
-        className={`${DEFAULT_IMG[variant]} ${imgClassName} ${customImgClasses}`.trim()}
-      />
+      {useCustomBrandIcon ? (
+        <img
+          src={src}
+          alt={resolvedAlt}
+          width={variant === 'stacked' ? 80 : variant === 'wide' ? 36 : 24}
+          height={variant === 'stacked' ? 80 : variant === 'wide' ? 36 : 24}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className={`${DEFAULT_IMG[variant]} ${imgClassName} ${customImgClasses}`.trim()}
+        />
+      ) : (
+        <picture className="inline-flex items-center">
+          <source srcSet={VARIANT_WEBP[variant]} type="image/webp" />
+          <img
+            src={src}
+            alt={resolvedAlt}
+            width={dims.width}
+            height={dims.height}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className={`${DEFAULT_IMG[variant]} ${imgClassName}`.trim()}
+          />
+        </picture>
+      )}
       {useCustomBrandIcon && variant !== 'icon' && themeCtx?.schoolName && (
         <span className="ml-2.5 pr-1 font-[var(--font-head)] font-extrabold text-sm text-[#0d1b5e] max-w-[160px] truncate">
           {themeCtx.schoolName}

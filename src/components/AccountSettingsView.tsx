@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Gauge,
@@ -37,9 +37,14 @@ import {
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
 import { AppUpdateButton } from './PWAInstallButton';
 import { BrandCustomizerSection } from './BrandCustomizerSection';
-import { FirebaseCloudSyncSection } from './FirebaseCloudSyncSection';
 import { SignatoryPadSection } from './teach/SignatoryPadSection';
 import { Chip, GlassCard, Pill, SaveButton } from './ui';
+
+const FirebaseCloudSyncSection = lazy(() =>
+  import('./FirebaseCloudSyncSection').then((m) => ({
+    default: m.FirebaseCloudSyncSection,
+  }))
+);
 
 const SECURITY_QUESTION_SUGGESTIONS = [
   'What is the name of the primary school you attended?',
@@ -1096,8 +1101,18 @@ export function AccountSettingsView() {
         </div>
       </GlassCard>
 
-      {/* Firebase Cloud Sync & Notes */}
-      <FirebaseCloudSyncSection />
+      {/* Firebase Cloud Sync & Notes (lazy-loaded on Account Settings only) */}
+      <Suspense
+        fallback={
+          <GlassCard as="section" padding="md">
+            <p className="text-xs font-semibold text-[var(--mh-muted)]">
+              Loading cloud sync options…
+            </p>
+          </GlassCard>
+        }
+      >
+        <FirebaseCloudSyncSection />
+      </Suspense>
 
       {/* Appearance, Install, Always-Visible Update Now & Sign Out */}
       <GlassCard as="section" padding="md" className="space-y-4">

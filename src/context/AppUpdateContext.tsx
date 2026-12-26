@@ -252,39 +252,49 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const isNativeBundledHost =
     typeof window !== 'undefined' && window.location?.hostname === 'app.mwalimuhub.hub';
 
+  const platformApprovalInFlightRef = useRef<Promise<void> | null>(null);
+
   const loadPlatformApproval = useCallback(async () => {
     if (isNativeBundledHost) return;
-    try {
-      const res = await fetch('/api/app/release-approval', {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!res.ok || !contentType.includes('application/json')) return;
-      const body = (await res.json()) as AppReleaseGovernanceDoc;
-      setPlatformApproval({
-        githubRepo: typeof body.githubRepo === 'string' ? body.githubRepo : '',
-        customApkUrl: typeof body.customApkUrl === 'string' ? body.customApkUrl : '',
-        approvedVersion: typeof body.approvedVersion === 'string' ? body.approvedVersion : '',
-        approvedTag: typeof body.approvedTag === 'string' ? body.approvedTag : '',
-        approvedApkUrl: typeof body.approvedApkUrl === 'string' ? body.approvedApkUrl : '',
-        approvedNotes: typeof body.approvedNotes === 'string' ? body.approvedNotes : '',
-        approvedBy: typeof body.approvedBy === 'string' ? body.approvedBy : '',
-        approvedById: typeof body.approvedById === 'string' ? body.approvedById : '',
-        approvedAt: typeof body.approvedAt === 'number' ? body.approvedAt : undefined,
-        requireAdminApproval: body.requireAdminApproval === true,
-      });
-    } catch {
-      // Fall back to school doc governance if offline
+    if (platformApprovalInFlightRef.current) {
+      return platformApprovalInFlightRef.current;
     }
+    const task = (async () => {
+      try {
+        const res = await fetch('/api/app/release-approval', {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !contentType.includes('application/json')) return;
+        const body = (await res.json()) as AppReleaseGovernanceDoc;
+        setPlatformApproval({
+          githubRepo: typeof body.githubRepo === 'string' ? body.githubRepo : '',
+          customApkUrl: typeof body.customApkUrl === 'string' ? body.customApkUrl : '',
+          approvedVersion: typeof body.approvedVersion === 'string' ? body.approvedVersion : '',
+          approvedTag: typeof body.approvedTag === 'string' ? body.approvedTag : '',
+          approvedApkUrl: typeof body.approvedApkUrl === 'string' ? body.approvedApkUrl : '',
+          approvedNotes: typeof body.approvedNotes === 'string' ? body.approvedNotes : '',
+          approvedBy: typeof body.approvedBy === 'string' ? body.approvedBy : '',
+          approvedById: typeof body.approvedById === 'string' ? body.approvedById : '',
+          approvedAt: typeof body.approvedAt === 'number' ? body.approvedAt : undefined,
+          requireAdminApproval: body.requireAdminApproval === true,
+        });
+      } catch {
+        // Fall back to school doc governance if offline
+      } finally {
+        platformApprovalInFlightRef.current = null;
+      }
+    })();
+    platformApprovalInFlightRef.current = task;
+    return task;
   }, [isNativeBundledHost]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       saveLiveServerOrigin(window.location.origin);
     }
-    void loadPlatformApproval();
-  }, [loadPlatformApproval]);
+  }, []);
 
   const governance = useMemo<AppReleaseGovernanceDoc>(() => {
     const doc = schoolDocs.find((d) => d.path === RELEASE_DOC_PATH);
@@ -370,7 +380,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Register Service Worker in automatic update mode — skip inside bundled native Android APK
+  // Register Service Worker after initial load/idle so SW install never contends with LCP
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
@@ -380,24 +390,60 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     ) {
       return;
     }
-    const updateSW = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        setSwUpdateReady(true);
-      },
-      onRegisteredSW(_swUrl, registration) {
-        swRegistrationRef.current = registration;
-        if (registration?.waiting) {
+    let cancelled = false;
+    let swIntervalId: number | undefined;
+    let idleId: number | undefined;
+    let timerId: number | undefined;
+
+    const doRegister = () => {
+      if (cancelled) return;
+      const updateSW = registerSW({
+        immediate: false,
+        onNeedRefresh() {
           setSwUpdateReady(true);
-        }
-        if (registration) {
-          window.setInterval(() => {
-            void registration.update().catch(() => {});
-          }, VERSION_CHECK_INTERVAL_MS);
-        }
-      },
-    });
-    updateSwRef.current = updateSW;
+        },
+        onRegisteredSW(_swUrl, registration) {
+          swRegistrationRef.current = registration;
+          if (registration?.waiting) {
+            setSwUpdateReady(true);
+          }
+          if (registration) {
+            swIntervalId = window.setInterval(() => {
+              void registration.update().catch(() => {});
+            }, VERSION_CHECK_INTERVAL_MS);
+          }
+        },
+      });
+      updateSwRef.current = updateSW;
+    };
+
+    const scheduleIdle = () => {
+      const idleApi = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      };
+      if (typeof idleApi.requestIdleCallback === 'function') {
+        idleId = idleApi.requestIdleCallback(doRegister, { timeout: 3500 });
+      } else {
+        timerId = window.setTimeout(doRegister, 1800);
+      }
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleIdle();
+    } else {
+      window.addEventListener('load', scheduleIdle, { once: true });
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('load', scheduleIdle);
+      const idleApi = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId !== undefined && typeof idleApi.cancelIdleCallback === 'function') {
+        idleApi.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      if (swIntervalId !== undefined) window.clearInterval(swIntervalId);
+    };
   }, [isNativeBundledHost]);
 
   const checkGithubUpdates = useCallback(
@@ -572,12 +618,27 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       runChecks();
     };
 
-    runChecks();
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let initialIdleId: number | undefined;
+    let initialTimerId: number | undefined;
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      initialIdleId = idleApi.requestIdleCallback(runChecks, { timeout: 3500 });
+    } else {
+      initialTimerId = window.setTimeout(runChecks, 2200);
+    }
+
     const timerId = window.setInterval(runChecks, VERSION_CHECK_INTERVAL_MS);
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', handleFocus);
     return () => {
       active = false;
+      if (initialIdleId !== undefined && typeof idleApi.cancelIdleCallback === 'function') {
+        idleApi.cancelIdleCallback(initialIdleId);
+      }
+      if (initialTimerId !== undefined) window.clearTimeout(initialTimerId);
       window.clearInterval(timerId);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', handleFocus);
