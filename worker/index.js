@@ -466,6 +466,115 @@ async function proxyToBackendOrigin(request, env, url) {
   return fetch(targetUrl, init);
 }
 
+const DISCOVERY_ROUTES = {
+  '/sitemap.xml': { contentType: 'application/xml; charset=utf-8', kind: 'xml' },
+  '/robots.txt': { contentType: 'text/plain; charset=utf-8', kind: 'text' },
+  '/llms.txt': { contentType: 'text/plain; charset=utf-8', kind: 'markdown' },
+  '/.well-known/ard.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
+  '/.well-known/ai-catalog.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
+};
+
+function isValidDiscoveryPayload(kind, bodyText, contentTypeHeader) {
+  const lowerType = String(contentTypeHeader || '').toLowerCase();
+  if (lowerType.includes('text/html')) return false;
+  const trimmed = String(bodyText || '').trimStart();
+  if (!trimmed) return false;
+  if (/^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) return false;
+  if (kind === 'xml') {
+    return trimmed.startsWith('<?xml') && trimmed.includes('<urlset');
+  }
+  if (kind === 'markdown') {
+    return /^#\s+\S/m.test(trimmed);
+  }
+  if (kind === 'json') {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Boolean(parsed && typeof parsed === 'object' && Array.isArray(parsed.entries));
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildDiscoveryResponse(body, contentType, status = 200) {
+  return new Response(body, {
+    status,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    },
+  });
+}
+
+async function handleDiscoveryFile(request, env, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      status: 405,
+      headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+
+  const spec = DISCOVERY_ROUTES[url.pathname];
+  if (!spec) {
+    // Never let unknown /.well-known/* fall back to the HTML SPA shell
+    const assetRes = await env.ASSETS.fetch(request);
+    const assetType = (assetRes.headers.get('content-type') || '').toLowerCase();
+    if (assetRes.ok && !assetType.includes('text/html')) {
+      const headers = new Headers(assetRes.headers);
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(assetRes.body, { status: assetRes.status, headers });
+    }
+    return new Response(JSON.stringify({ error: 'Not found' }), {
+      status: 404,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  // Prefer dynamic backend sitemap when BACKEND_ORIGIN is configured and returns valid XML
+  if (url.pathname === '/sitemap.xml' && env?.BACKEND_ORIGIN) {
+    try {
+      const upstream = await proxyToBackendOrigin(request, env, url);
+      if (upstream && upstream.ok) {
+        const text = await upstream.text();
+        if (isValidDiscoveryPayload('xml', text, upstream.headers.get('content-type'))) {
+          return buildDiscoveryResponse(request.method === 'HEAD' ? null : text, spec.contentType, 200);
+        }
+      }
+    } catch {
+      // Fall through to bundled static sitemap.xml
+    }
+  }
+
+  const assetRes = await env.ASSETS.fetch(request);
+  if (assetRes.ok) {
+    const text = await assetRes.text();
+    if (isValidDiscoveryPayload(spec.kind, text, assetRes.headers.get('content-type'))) {
+      return buildDiscoveryResponse(request.method === 'HEAD' ? null : text, spec.contentType, 200);
+    }
+  }
+
+  return new Response(
+    spec.kind === 'json'
+      ? JSON.stringify({ error: 'Discovery manifest unavailable' })
+      : 'Discovery resource unavailable',
+    {
+      status: 404,
+      headers: {
+        'Content-Type': spec.kind === 'json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }
+  );
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -510,6 +619,11 @@ export default {
         },
         501
       );
+    }
+
+    // Serve crawler/agent discovery endpoints explicitly before SPA fallback
+    if (DISCOVERY_ROUTES[url.pathname] || url.pathname.startsWith('/.well-known/')) {
+      return handleDiscoveryFile(request, env, url);
     }
 
     // Serve Vite SPA assets for all non-API routes

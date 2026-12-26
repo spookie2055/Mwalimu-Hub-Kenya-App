@@ -96,6 +96,10 @@ export default defineConfig(({ command }) => {
                 request.mode === 'navigate' &&
                 !url.pathname.startsWith('/api/') &&
                 !url.pathname.startsWith('/ws/') &&
+                !url.pathname.startsWith('/.well-known/') &&
+                url.pathname !== '/sitemap.xml' &&
+                url.pathname !== '/robots.txt' &&
+                url.pathname !== '/llms.txt' &&
                 !url.pathname.endsWith('/version.json') &&
                 !/\.apk$/i.test(url.pathname),
               handler: 'NetworkFirst',

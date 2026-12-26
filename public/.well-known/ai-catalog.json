@@ -1,0 +1,143 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Mwalimu Hub Kenya",
+    "identifier": "did:web:www.mwalimuhubtool.online",
+    "documentationUrl": "https://www.mwalimuhubtool.online/support",
+    "logoUrl": "https://www.mwalimuhubtool.online/icon-512.png"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:ard:manifest",
+      "displayName": "Mwalimu Hub Agentic Resource Discovery Manifest",
+      "type": "application/ai-catalog+json",
+      "url": "https://www.mwalimuhubtool.online/.well-known/ard.json",
+      "description": "Primary Agentic Resource Discovery (ARD 1.0) manifest published by Mwalimu Hub Kenya.",
+      "tags": [
+        "ard",
+        "catalog",
+        "discovery"
+      ],
+      "representativeQueries": [
+        "Retrieve the primary ARD manifest for Mwalimu Hub Kenya",
+        "Discover public capabilities on mwalimuhubtool.online"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:llms-guide:documentation",
+      "displayName": "Mwalimu Hub Overview (llms.txt)",
+      "type": "text/markdown",
+      "url": "https://www.mwalimuhubtool.online/llms.txt",
+      "description": "Concise Markdown overview of Mwalimu Hub Kenya by Hart Technologies, covering public platform routes, Library categories, and access boundaries.",
+      "tags": [
+        "education",
+        "kenya",
+        "cbc",
+        "overview",
+        "documentation"
+      ],
+      "representativeQueries": [
+        "What is Mwalimu Hub Kenya and who develops it?",
+        "List the public pages and features of Mwalimu Hub",
+        "What educational resources are on Mwalimu Hub Library?"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:library:catalog",
+      "displayName": "Mwalimu Hub Library — Verified Teaching & Learning Resources",
+      "type": "text/html",
+      "url": "https://www.mwalimuhubtool.online/library",
+      "description": "Public marketplace for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, set books, past papers, termly examinations, revision materials, and teacher e-courses.",
+      "tags": [
+        "marketplace",
+        "cbc",
+        "schemes-of-work",
+        "lesson-plans",
+        "past-papers"
+      ],
+      "representativeQueries": [
+        "Find Kenyan CBC schemes of work and lesson plans",
+        "Browse past papers and revision materials on Mwalimu Hub Library",
+        "Discover verified teaching notes and teacher e-courses in Kenya"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:wafula:assistant",
+      "displayName": "Wafula AI — Kenyan CBC Study & Teaching Assistant",
+      "type": "text/html",
+      "url": "https://www.mwalimuhubtool.online/wafula",
+      "description": "Public web interface for Wafula AI, supporting Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance.",
+      "tags": [
+        "ai-assistant",
+        "cbc",
+        "study-help",
+        "lesson-preparation"
+      ],
+      "representativeQueries": [
+        "Get Kenyan CBC study and revision help from Wafula AI",
+        "Prepare a CBC lesson explanation or practice quiz",
+        "Open the Wafula AI assistant on Mwalimu Hub"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:results-portal:web",
+      "displayName": "Mwalimu Hub Online Exam Results Portal",
+      "type": "text/html",
+      "url": "https://www.mwalimuhubtool.online/results",
+      "description": "Public entry page where parents and guardians verify learner details to access school-published CBC examination results and report cards.",
+      "tags": [
+        "exam-results",
+        "parents",
+        "report-cards",
+        "cbc"
+      ],
+      "representativeQueries": [
+        "Check school CBC exam results on Mwalimu Hub",
+        "Find the Mwalimu Hub parent results portal",
+        "How do parents view published report cards on Mwalimu Hub?"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:support:documentation",
+      "displayName": "Mwalimu Hub Support & School Onboarding",
+      "type": "text/html",
+      "url": "https://www.mwalimuhubtool.online/support",
+      "description": "Public support and school onboarding guidance for Mwalimu Hub Kenya, operated by Hart Technologies.",
+      "tags": [
+        "support",
+        "onboarding",
+        "schools",
+        "contact"
+      ],
+      "representativeQueries": [
+        "How do Kenyan schools contact Mwalimu Hub support?",
+        "Get onboarding help for Mwalimu Hub Kenya",
+        "Who operates and supports Mwalimu Hub?"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:www.mwalimuhubtool.online:sitemap:index",
+      "displayName": "Mwalimu Hub XML Sitemap",
+      "type": "application/xml",
+      "url": "https://www.mwalimuhubtool.online/sitemap.xml",
+      "description": "Canonical XML sitemap listing publicly accessible, indexable pages of Mwalimu Hub Kenya.",
+      "tags": [
+        "sitemap",
+        "xml",
+        "discovery",
+        "seo"
+      ],
+      "representativeQueries": [
+        "Fetch the Mwalimu Hub XML sitemap",
+        "List canonical public URLs on mwalimuhubtool.online"
+      ],
+      "updatedAt": "2026-12-26T00:00:00Z"
+    }
+  ]
+}

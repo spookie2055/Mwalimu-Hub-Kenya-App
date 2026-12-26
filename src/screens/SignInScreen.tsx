@@ -1,23 +1,71 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, BookOpen, ClipboardList, Eye, EyeOff, FileCheck2, FileText, KeyRound, Lock, Mail, RefreshCw, ShieldCheck, User } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { Link } from 'react-router';
-import { WafulaAvatar } from '../components/ui/WafulaAvatar';
+import classroomSlide from '../assets/images/carousel_kenya_classroom_1798294631185.jpg';
+import studyMaterialsSlide from '../assets/images/carousel_study_materials_1798294630767.jpg';
+import digitalLearningSlide from '../assets/images/carousel_digital_learning_1798294630583.jpg';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { PRODUCT_POWERED_BY } from '../lib/brand';
 import {
   EMAIL_OTP_ELIGIBLE_SUMMARY,
   detectAndSendForgotPasswordOtp,
   verifyOtpAndResetPassword,
 } from '../lib/otpAuth';
-import { initScrollMotion } from '../lib/scrollMotion';
 import { isSupabaseConfigured } from '../lib/supabase';
 
+interface CarouselSlide {
+  src: string;
+  alt: string;
+  lead: string;
+  brand: string;
+  fallbackGradient: string;
+}
+
+const CAROUSEL_SLIDES: readonly CarouselSlide[] = [
+  {
+    src: classroomSlide,
+    alt: 'Kenyan primary school teacher guiding learners in a sunlit classroom',
+    lead: 'Bring every Kenyan school\ntogether with',
+    brand: 'Mwalimu Hub',
+    fallbackGradient: 'linear-gradient(165deg, #2d425c 0%, #7d5f29 55%, #d9a441 100%)',
+  },
+  {
+    src: studyMaterialsSlide,
+    alt: 'Open CBC curriculum textbooks and neatly arranged lesson plan notebooks on a sunlit desk',
+    lead: 'Verified schemes, lesson plans\n& past papers in',
+    brand: 'Public Library',
+    fallbackGradient: 'linear-gradient(165deg, #3c3a2d 0%, #8a6c34 55%, #d9a441 100%)',
+  },
+  {
+    src: digitalLearningSlide,
+    alt: 'Kenyan secondary school students collaborating over a tablet outdoors at golden hour',
+    lead: 'Your warm CBC study\n& teaching buddy',
+    brand: 'Wafula AI',
+    fallbackGradient: 'linear-gradient(165deg, #214034 0%, #5c7542 55%, #c99a3e 100%)',
+  },
+];
+
 /**
- * Transparent-background Mwalimu Hub monogram mark for dark surfaces.
- * Matches the official geometric MH emblem with zero white box or padding.
+ * Geometric Mwalimu Hub emblem crafted for the warm cream authentication card.
  */
-function MwalimuTransparentLogo({ className = 'h-12 w-auto' }: { className?: string }) {
+function MwalimuCreamLogo({ className = 'h-7 w-auto' }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 120 96"
@@ -27,15 +75,66 @@ function MwalimuTransparentLogo({ className = 'h-12 w-auto' }: { className?: str
       aria-label="Mwalimu Hub logo"
       className={className}
     >
-      {/* Left vertical + diagonal (M left wing — crisp ice-white on dark teal) */}
-      <path d="M4 4L50 42V60L18 33V92H4V4Z" fill="#FFFFFF" />
-      {/* Center gold interlocking chevron */}
-      <path d="M36 92V47L90 4V23L50 55V92H36Z" fill="#F0B429" />
-      {/* Right cobalt/sky H leg */}
-      <path d="M102 4H116V92H102V54H72V92H58V54L74 41H102V4Z" fill="#3B82F6" />
+      <path d="M4 4L50 42V60L18 33V92H4V4Z" fill="#181510" />
+      <path d="M36 92V47L90 4V23L50 55V92H36Z" fill="#f2a93b" />
+      <path d="M102 4H116V92H102V54H72V92H58V54L74 41H102V4Z" fill="#0038c7" />
     </svg>
   );
 }
+
+/**
+ * Subtle geometric constellation line-art backdrop matching the reference aesthetic.
+ */
+function ConstellationBackdrop() {
+  return (
+    <svg
+      className="fixed inset-0 w-full h-full z-0 pointer-events-none select-none"
+      viewBox="0 0 1440 900"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <g stroke="#d9d2c2" strokeWidth="1" fill="none" opacity="0.9">
+        <path d="M60 240 L220 90 L340 180 L520 60" />
+        <path d="M980 70 L1160 150 L1330 60 L1420 210" />
+        <path d="M40 620 L180 760 L360 700 L470 850" />
+        <path d="M1020 800 L1180 700 L1360 780" />
+        <path d="M720 30 L660 160 L820 120" />
+        <path d="M90 420 L30 560" />
+        <path d="M1400 420 L1300 520 L1420 620" />
+      </g>
+      <g fill="#c4bca9">
+        <circle cx="60" cy="240" r="3" />
+        <circle cx="220" cy="90" r="3" />
+        <circle cx="340" cy="180" r="2.5" />
+        <circle cx="520" cy="60" r="3" />
+        <circle cx="980" cy="70" r="3" />
+        <circle cx="1160" cy="150" r="2.5" />
+        <circle cx="1330" cy="60" r="3" />
+        <circle cx="1420" cy="210" r="2.5" />
+        <circle cx="40" cy="620" r="3" />
+        <circle cx="180" cy="760" r="2.5" />
+        <circle cx="360" cy="700" r="3" />
+        <circle cx="470" cy="850" r="2.5" />
+        <circle cx="1020" cy="800" r="3" />
+        <circle cx="1180" cy="700" r="2.5" />
+        <circle cx="1360" cy="780" r="3" />
+        <circle cx="720" cy="30" r="2.5" />
+        <circle cx="660" cy="160" r="3" />
+        <circle cx="820" cy="120" r="2.5" />
+        <circle cx="90" cy="420" r="2.5" />
+        <circle cx="30" cy="560" r="3" />
+        <circle cx="1400" cy="420" r="2.5" />
+        <circle cx="1300" cy="520" r="3" />
+        <circle cx="1420" cy="620" r="2.5" />
+      </g>
+    </svg>
+  );
+}
+
+const INPUT_CLASS =
+  'w-full !h-[44px] !min-h-[44px] !rounded-full !border !border-[#e7e1d2] !bg-transparent dark:!bg-transparent hover:!border-[#d6cebc] focus:!border-[#c9c2ae] focus:!bg-white/70 dark:focus:!bg-white/70 !text-[#181510] dark:!text-[#181510] placeholder:!text-[#a69f8f] dark:placeholder:!text-[#a69f8f] !text-[13.5px] !font-medium !px-[18px] !shadow-none focus-visible:!outline-none focus-visible:!ring-4 focus-visible:!ring-[#141414]/5 transition-[border-color,box-shadow,background-color] duration-200';
+
+const LABEL_CLASS = 'block text-[12.5px] font-bold text-[#2a2620] mb-1.5';
 
 export function SignInScreen() {
   const { signIn, requestPasswordReset, returnToPath } = useAuth();
@@ -47,13 +146,18 @@ export function SignInScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [contactHeadNotice, setContactHeadNotice] = useState<string | null>(null);
-  const [contactHeadTarget, setContactHeadTarget] = useState<{ username: string; roleLabel: string } | null>(null);
+  const [contactHeadTarget, setContactHeadTarget] = useState<{
+    username: string;
+    roleLabel: string;
+  } | null>(null);
   const [headRequestSent, setHeadRequestSent] = useState(false);
   const [sendingHeadRequest, setSendingHeadRequest] = useState(false);
   const [otpResetNotice, setOtpResetNotice] = useState<string | null>(null);
 
-  // Email / Username OTP state (always validated server-side for eligible leadership roles)
+  // Email / Username OTP state (validated server-side for eligible leadership roles)
   const [otpFlow, setOtpFlow] = useState<'username' | 'email'>('email');
   const [otpEmail, setOtpEmail] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
@@ -65,9 +169,31 @@ export function SignInScreen() {
   const [showOtpPassword, setShowOtpPassword] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  // Carousel state
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+  const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  // Height-lock state prevents vertical jump when switching Sign In <-> Reset Password
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [lockedMinHeight, setLockedMinHeight] = useState<number | undefined>(undefined);
+
   useEffect(() => {
-    return initScrollMotion();
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
   }, []);
+
+  useEffect(() => {
+    if (carouselPaused || reducedMotion) return;
+    const id = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % CAROUSEL_SLIDES.length);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [carouselPaused, reducedMotion]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -77,15 +203,54 @@ export function SignInScreen() {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
+  const measureHeight = useCallback(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    // Grow-only lock keeps the card height steady across Sign In <-> Reset toggles on desktop
+    if (window.innerWidth < 1024) {
+      setLockedMinHeight(undefined);
+      return;
+    }
+    const natural = el.scrollHeight;
+    setLockedMinHeight((prev) => (prev === undefined || natural > prev ? natural : prev));
+  }, []);
+
+  useLayoutEffect(() => {
+    measureHeight();
+  }, [measureHeight, mode, otpSent, contactHeadNotice]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const handleResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (window.innerWidth < 1024) {
+          setLockedMinHeight(undefined);
+        } else {
+          setLockedMinHeight(undefined);
+          window.requestAnimationFrame(measureHeight);
+        }
+      }, 150);
+    };
+    window.addEventListener('resize', handleResize);
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(measureHeight).catch(() => {});
+    }
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [measureHeight]);
+
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setOtpResetNotice(null);
-
-    if (!username.trim() || !password) {
-      setFormError('Enter both your username and password.');
-      return;
-    }
+    const missingUser = !username.trim();
+    const missingPass = !password;
+    setUsernameError(missingUser ? 'Enter your username.' : null);
+    setPasswordError(missingPass ? 'Enter your password.' : null);
+    if (missingUser || missingPass) return;
 
     setSubmitting(true);
     try {
@@ -118,8 +283,6 @@ export function SignInScreen() {
 
     setSubmitting(true);
     try {
-      // Always check eligibility on the server first so only Head Teacher, DOS,
-      // Platform Admin, Manager, Director, and other leadership roles receive an Email OTP.
       const res = await detectAndSendForgotPasswordOtp(ident);
       if (res.username) {
         setUsername(res.username);
@@ -138,8 +301,7 @@ export function SignInScreen() {
           roleLabel: res.roleLabel || 'User',
         });
         setContactHeadNotice(
-          res.message ||
-            'Please request a password reset through your Head Teacher account.'
+          res.message || 'Please request a password reset through your Head Teacher account.'
         );
       }
     } catch (err) {
@@ -228,8 +390,11 @@ export function SignInScreen() {
   };
 
   const switchMode = (next: 'signin' | 'forgot') => {
+    if (next === mode) return;
     setMode(next);
     setFormError(null);
+    setUsernameError(null);
+    setPasswordError(null);
     setContactHeadNotice(null);
     setContactHeadTarget(null);
     setHeadRequestSent(false);
@@ -241,32 +406,201 @@ export function SignInScreen() {
     }
   };
 
+  const activeSlide = CAROUSEL_SLIDES[slideIndex] ?? CAROUSEL_SLIDES[0];
+
   return (
-    <div className="min-h-dvh w-full flex items-center justify-center px-4 py-6 bg-[#071117] text-white">
-      <main className="w-full max-w-[390px] sm:max-w-[400px] rise">
-        {/* Compact Dark-Teal Diagonal Split Login Card matching reference */}
+    <div className="min-h-dvh w-full flex items-center justify-center p-4 sm:p-7 bg-[#f6f1e6] text-[#181510] relative overflow-x-hidden font-[var(--font-display)]">
+      <ConstellationBackdrop />
+
+      <main
+        ref={cardRef}
+        style={lockedMinHeight ? { minHeight: `${lockedMinHeight}px` } : undefined}
+        className="relative z-10 w-full max-w-[560px] lg:max-w-[880px] bg-[#fcfaf5] rounded-[28px] grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6 lg:gap-11 p-5 sm:p-9 shadow-[0_30px_70px_-25px_rgba(90,80,50,0.35)] rise"
+      >
+        {/* Left column: height-matched media carousel */}
         <section
-          className="relative w-full rounded-[22px] px-6 py-7 sm:px-9 sm:py-9 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] border border-white/10"
-          style={{
-            background: 'linear-gradient(135deg, #00312d 0%, #00312d 50%, #002133 50%, #002133 100%)',
-          }}
+          aria-label="Mwalimu Hub highlights"
+          onMouseEnter={() => setCarouselPaused(true)}
+          onMouseLeave={() => setCarouselPaused(false)}
+          onFocus={() => setCarouselPaused(true)}
+          onBlur={() => setCarouselPaused(false)}
+          className="relative rounded-[24px] overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[460px] h-full"
+          style={{ background: activeSlide.fallbackGradient }}
         >
-          {/* Transparent-background Mwalimu Hub logo */}
-          <div className="flex flex-col items-center gap-2 mb-5">
-            <MwalimuTransparentLogo className="h-11 sm:h-12 w-auto select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.35)]" />
-            {mode === 'signin' ? (
-              <h1 className="font-[var(--font-head)] text-[22px] sm:text-[26px] font-extrabold tracking-wide text-white text-center leading-tight">
-                USER LOGIN
-              </h1>
-            ) : (
-              <h1 className="font-[var(--font-head)] text-[20px] sm:text-[22px] font-extrabold tracking-wide text-white text-center leading-tight">
-                RESET PASSWORD
-              </h1>
-            )}
+          {CAROUSEL_SLIDES.map((slide, idx) => {
+            const isActive = idx === slideIndex;
+            const hasFailed = Boolean(failedSlides[idx]);
+            return (
+              <div
+                key={slide.brand}
+                aria-hidden={!isActive}
+                className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-out ${
+                  isActive ? 'opacity-100 scale-100 z-[1]' : 'opacity-0 scale-[1.05] z-0 pointer-events-none'
+                }`}
+              >
+                {!hasFailed ? (
+                  <img
+                    src={slide.src}
+                    alt={slide.alt}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedSlides((prev) => ({
+                        ...prev,
+                        [idx]: true,
+                      }))
+                    }
+                    className="w-full h-full object-cover object-center block"
+                  />
+                ) : (
+                  <div className="w-full h-full" style={{ background: slide.fallbackGradient }} />
+                )}
+              </div>
+            );
+          })}
+
+          {/* Measured bottom contrast scrim */}
+          <div className="absolute inset-0 z-[2] flex flex-col justify-end p-[22px] pb-[42px] bg-gradient-to-t from-[#161006]/82 via-[#161006]/28 to-transparent text-white">
+            <p className="text-[15px] font-medium leading-[1.35] text-white/95 whitespace-pre-line">
+              {activeSlide.lead}
+            </p>
+            <p className="text-[27px] font-extrabold tracking-[0.2px] leading-tight text-[#f2a93b] mt-2">
+              {activeSlide.brand}
+            </p>
           </div>
 
+          {/* Slide dot indicators */}
+          <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-[3] flex items-center gap-1.5">
+            {CAROUSEL_SLIDES.map((slide, idx) => {
+              const isActive = idx === slideIndex;
+              return (
+                <button
+                  key={slide.brand}
+                  type="button"
+                  onClick={() => setSlideIndex(idx)}
+                  aria-label={`Slide ${idx + 1}: ${slide.brand}`}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={`!min-h-[24px] px-0.5 flex items-center justify-center bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-1 rounded-full`}
+                >
+                  <span
+                    className={`block h-[6px] rounded-full transition-[width,background-color] duration-300 ${
+                      isActive ? 'w-[18px] bg-white' : 'w-[6px] bg-white/55 hover:bg-white/80'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Right column: height-locked authentication & public-access panel */}
+        <section className="flex flex-col justify-center py-1 lg:py-2 lg:pr-3 max-w-[500px] w-full mx-auto">
+          {/* Brand wordmark */}
+          <div className="flex items-center justify-center gap-2.5">
+            <MwalimuCreamLogo className="h-7 w-auto shrink-0 select-none" />
+            <span className="text-[15.5px] font-extrabold tracking-tight text-[#181510]">
+              Mwalimu Hub
+            </span>
+          </div>
+
+          {/* Segmented mode switcher */}
+          <div
+            role="tablist"
+            aria-label="Account access mode"
+            className="mt-5 mx-auto w-max flex items-center gap-1 p-1 border border-[#e7e1d2] rounded-full bg-[#fcfaf5]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signin'}
+              onClick={() => switchMode('signin')}
+              className={`!min-h-[36px] h-[36px] px-5 sm:px-6 rounded-full border-0 text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+                mode === 'signin'
+                  ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
+                  : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'forgot'}
+              onClick={() => switchMode('forgot')}
+              className={`!min-h-[36px] h-[36px] px-5 sm:px-6 rounded-full border-0 text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+                mode === 'forgot'
+                  ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
+                  : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
+              }`}
+            >
+              Reset Password
+            </button>
+          </div>
+
+          <h1 className="text-center text-[15.5px] font-bold text-[#181510] mt-5 mb-5 [text-wrap:balance]">
+            {mode === 'signin'
+              ? 'CBC school workspace, resources & Wafula AI'
+              : 'Reset your school account password'}
+          </h1>
+
+          {/* Public access quick row (mirrors reference rounded icon-badge buttons) */}
+          <p className="text-[12.5px] font-bold text-[#181510] mb-2.5">
+            Explore without school login
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <Link
+              to="/library"
+              className="flex-1 min-w-0 !min-h-[46px] h-[46px] flex items-center justify-center gap-2.5 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[12px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+            >
+              <span
+                aria-hidden="true"
+                className="w-[26px] h-[26px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </span>
+              <span>Public Library</span>
+            </Link>
+            <Link
+              to="/wafula"
+              className="flex-1 min-w-0 !min-h-[46px] h-[46px] flex items-center justify-center gap-2.5 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[12px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+            >
+              <span
+                aria-hidden="true"
+                className="w-[26px] h-[26px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+              </span>
+              <span>Wafula AI</span>
+            </Link>
+          </div>
+
+          {/* Unboxed teacher store quick links (separate from school login) */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] font-semibold text-[#6e675a]">
+            <Link to="/library/schemes-of-work" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+              Schemes of Work
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/library/lesson-plans" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+              Lesson Plans
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/library/past-papers" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+              Past Papers
+            </Link>
+          </div>
+          <p className="text-center text-[10.5px] font-medium text-[#7b7466] mt-0.5">
+            Public Library uses email sign-in with M-Pesa / SMS — separate from school login.
+          </p>
+
+          {/* Hairline OR divider */}
+          <div className="relative border-t border-[#e7e1d2] my-5" role="separator">
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-[#fcfaf5] px-3 text-[10.5px] font-bold tracking-[0.6px] text-[#5e584c] uppercase">
+              Or school account
+            </span>
+          </div>
+
+          {/* Status banners */}
           {!isSupabaseConfigured && (
-            <div className="mb-4 rounded-xl bg-amber-400/15 border border-amber-300/30 px-3 py-2 text-xs font-semibold text-amber-100 text-center">
+            <div className="mb-3.5 rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-semibold text-amber-900 text-center">
               Set <code className="font-bold">VITE_SUPABASE_ANON_KEY</code> to connect to the live server.
             </div>
           )}
@@ -274,7 +608,7 @@ export function SignInScreen() {
           {returnToPath && mode === 'signin' && (
             <div
               role="status"
-              className="mb-4 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white/90 text-center"
+              className="mb-3.5 rounded-2xl bg-[#f1ebde] border border-[#e2dac8] px-3.5 py-2 text-xs font-semibold text-[#2a2620] text-center"
             >
               Sign in again to return to your previous page.
             </div>
@@ -283,22 +617,19 @@ export function SignInScreen() {
           {otpResetNotice && mode === 'signin' && (
             <div
               role="status"
-              className="mb-4 rounded-xl bg-emerald-400/20 border border-emerald-300/35 px-3 py-2 text-xs font-bold text-emerald-100 text-center"
+              className="mb-3.5 rounded-2xl bg-[#eaf6ef] border border-[#b9dfc6] px-3.5 py-2 text-xs font-bold text-[#1f6b3e] text-center"
             >
               {otpResetNotice}
             </div>
           )}
 
+          {/* Height-locked form area */}
           {mode === 'signin' ? (
-            <form onSubmit={handleSignIn} className="space-y-4" noValidate>
-              {/* Username pill input with overlapping white circle badge on the LEFT */}
-              <div className="relative flex items-center h-[48px] sm:h-[52px]">
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 z-10 h-[52px] w-[52px] sm:h-[56px] sm:w-[56px] rounded-full bg-white text-[#002831] flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.3)] pointer-events-none"
-                >
-                  <User className="h-5 w-5 sm:h-6 sm:w-6 stroke-[2]" />
-                </span>
+            <form onSubmit={handleSignIn} className="space-y-3.5" noValidate>
+              <div>
+                <label htmlFor="signin-username" className={LABEL_CLASS}>
+                  Username
+                </label>
                 <input
                   id="signin-username"
                   type="text"
@@ -306,84 +637,99 @@ export function SignInScreen() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  aria-label="Username"
+                  aria-invalid={Boolean(usernameError)}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Username"
-                  className="w-full h-full !rounded-full !border-0 !bg-white/25 hover:!bg-white/30 focus:!bg-white/32 !text-white placeholder:!text-[#06181e]/75 !font-semibold !text-sm sm:!text-[15px] !pl-[64px] sm:!pl-[68px] !pr-5 !shadow-none focus:!ring-2 focus:!ring-white/55 transition-colors"
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (usernameError) setUsernameError(null);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="Enter your school username"
+                  className={`${INPUT_CLASS} ${usernameError ? '!border-[#d64545]' : ''}`}
                 />
+                {usernameError && (
+                  <p role="alert" className="text-[11.5px] font-semibold text-[#d64545] mt-1 ml-2">
+                    {usernameError}
+                  </p>
+                )}
               </div>
 
-              {/* Password pill input with overlapping white circle badge on the RIGHT */}
-              <div className="relative flex items-center h-[48px] sm:h-[52px]">
-                <input
-                  id="signin-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  aria-label="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
-                  className="w-full h-full !rounded-full !border-0 !bg-white/25 hover:!bg-white/30 focus:!bg-white/32 !text-white placeholder:!text-[#06181e]/75 !font-semibold !text-sm sm:!text-[15px] !pl-5 !pr-[92px] sm:!pr-[96px] !shadow-none focus:!ring-2 focus:!ring-white/55 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-[54px] sm:right-[58px] z-10 h-9 w-9 rounded-full inline-flex items-center justify-center text-white/80 hover:text-white transition-colors"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
-                <span
-                  aria-hidden="true"
-                  className="absolute right-0 z-10 h-[52px] w-[52px] sm:h-[56px] sm:w-[56px] rounded-full bg-white text-[#002831] flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.3)] pointer-events-none"
-                >
-                  <Lock className="h-5 w-5 sm:h-6 sm:w-6 stroke-[2]" />
-                </span>
+              <div>
+                <label htmlFor="signin-password" className={LABEL_CLASS}>
+                  Password
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="signin-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    aria-invalid={Boolean(passwordError)}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError(null);
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder="Enter your password"
+                    className={`${INPUT_CLASS} !pr-11 ${passwordError ? '!border-[#d64545]' : ''}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute right-1 !min-h-[38px] !w-[38px] !h-[38px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#141414]"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                {passwordError && (
+                  <p role="alert" className="text-[11.5px] font-semibold text-[#d64545] mt-1 ml-2">
+                    {passwordError}
+                  </p>
+                )}
               </div>
 
               {formError && (
-                <p role="alert" className="text-xs sm:text-sm text-rose-200 font-bold text-center px-2">
+                <p role="alert" className="text-xs font-bold text-[#d64545] text-center px-2">
                   {formError}
                 </p>
               )}
 
-              <div className="pt-2">
+              <div className="pt-1 flex flex-col items-center gap-2">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-[48px] sm:h-[52px] rounded-full bg-white hover:bg-slate-100 active:scale-[0.98] disabled:opacity-70 text-[#002831] font-[var(--font-head)] font-extrabold text-sm sm:text-base tracking-wider shadow-[0_10px_28px_rgba(0,0,0,0.35)] transition-all"
+                  className="w-[168px] !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)] disabled:opacity-70 disabled:hover:translate-y-0 text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color,opacity] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
                 >
-                  {submitting ? 'SIGNING IN...' : 'LOGIN'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => switchMode('forgot')}
-                  className="text-xs font-semibold text-white/75 hover:text-white underline-offset-4 hover:underline min-h-[36px] px-3"
-                >
-                  Forgot password?
+                  {submitting && (
+                    <span
+                      aria-hidden="true"
+                      className="w-4 h-4 border-2 border-white/35 border-t-white rounded-full animate-spin"
+                    />
+                  )}
+                  <span>{submitting ? 'Signing in...' : 'Login'}</span>
                 </button>
               </div>
             </form>
           ) : (
-            <div className="space-y-4">
-              <button
-                type="button"
-                onClick={() => switchMode('signin')}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-white/80 hover:text-white min-h-[36px]"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Back to login</span>
-              </button>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="!min-h-[32px] h-[32px] inline-flex items-center gap-1.5 text-xs font-bold text-[#5e584c] hover:text-[#181510] bg-transparent border-0 cursor-pointer px-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Back to login</span>
+                </button>
+              </div>
 
-              <p className="text-xs font-medium text-white/75 leading-relaxed">
+              <p className="text-[11.5px] font-medium text-[#6e675a] leading-relaxed">
                 {otpSent || otpChallengeId
                   ? 'Enter the 6-digit OTP code sent to your recovery email.'
                   : EMAIL_OTP_ELIGIBLE_SUMMARY}
@@ -393,11 +739,11 @@ export function SignInScreen() {
                 <div className="space-y-3">
                   <div
                     role="status"
-                    className="rounded-xl bg-white/15 px-3.5 py-3 text-xs text-white font-semibold leading-relaxed space-y-1.5"
+                    className="rounded-2xl bg-[#f1ebde] border border-[#e2dac8] px-3.5 py-3 text-xs text-[#2a2620] font-semibold leading-relaxed space-y-1"
                   >
                     <p>{contactHeadNotice}</p>
                     {contactHeadTarget?.username && (
-                      <p className="text-white/75 text-[11px]">
+                      <p className="text-[#6e675a] text-[11px]">
                         Account: @{contactHeadTarget.username} ({contactHeadTarget.roleLabel})
                       </p>
                     )}
@@ -406,7 +752,7 @@ export function SignInScreen() {
                   {headRequestSent ? (
                     <div
                       role="status"
-                      className="rounded-xl bg-emerald-400/20 border border-emerald-300/35 px-3.5 py-2.5 text-xs font-bold text-emerald-100 text-center"
+                      className="rounded-2xl bg-[#eaf6ef] border border-[#b9dfc6] px-3.5 py-2.5 text-xs font-bold text-[#1f6b3e] text-center"
                     >
                       Request sent! Your Head Teacher can approve it and share your temporary password.
                     </div>
@@ -415,16 +761,14 @@ export function SignInScreen() {
                       type="button"
                       disabled={sendingHeadRequest}
                       onClick={() => void handleRequestHeadTeacherReset()}
-                      className="w-full h-11 rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] text-xs font-extrabold"
+                      className="w-full !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-xs font-bold cursor-pointer"
                     >
-                      {sendingHeadRequest
-                        ? 'Sending request...'
-                        : 'Request reset from Head Teacher'}
+                      {sendingHeadRequest ? 'Sending request...' : 'Request reset from Head Teacher'}
                     </button>
                   )}
 
                   {formError && (
-                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
+                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
                       {formError}
                     </p>
                   )}
@@ -438,33 +782,33 @@ export function SignInScreen() {
                         setHeadRequestSent(false);
                         setFormError(null);
                       }}
-                      className="flex-1 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                      className="flex-1 !min-h-[40px] h-[40px] rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-xs font-bold cursor-pointer"
                     >
                       Try another account
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('signin')}
-                      className="flex-1 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-extrabold"
+                      className="flex-1 !min-h-[40px] h-[40px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] text-white text-xs font-bold cursor-pointer"
                     >
                       Back to Login
                     </button>
                   </div>
                 </div>
               ) : !otpSent && !otpChallengeId ? (
-                <form onSubmit={handleUnifiedForgotDetect} className="space-y-3.5" noValidate>
-                  <div className="grid grid-cols-2 gap-1 rounded-full bg-black/25 p-1">
+                <form onSubmit={handleUnifiedForgotDetect} className="space-y-3" noValidate>
+                  <div className="grid grid-cols-2 gap-1 rounded-full bg-[#f1ebde] p-1">
                     <button
                       type="button"
                       onClick={() => {
                         setOtpFlow('email');
                         setFormError(null);
                       }}
-                      className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        otpFlow === 'email' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
+                      className={`!min-h-[34px] h-[34px] rounded-full border-0 text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        otpFlow === 'email' ? 'bg-[#141414] text-white' : 'bg-transparent text-[#5e584c] hover:text-[#181510]'
                       }`}
                     >
-                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Mail className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Email OTP</span>
                     </button>
                     <button
@@ -473,76 +817,86 @@ export function SignInScreen() {
                         setOtpFlow('username');
                         setFormError(null);
                       }}
-                      className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        otpFlow === 'username' ? 'bg-white text-[#002831]' : 'text-white/75 hover:text-white'
+                      className={`!min-h-[34px] h-[34px] rounded-full border-0 text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        otpFlow === 'username' ? 'bg-[#141414] text-white' : 'bg-transparent text-[#5e584c] hover:text-[#181510]'
                       }`}
                     >
-                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Username</span>
                     </button>
                   </div>
 
-                  {otpFlow === 'email' ? (
-                    <input
-                      id="reset-email"
-                      type="email"
-                      autoComplete="email"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={otpEmail}
-                      onChange={(e) => setOtpEmail(e.target.value)}
-                      placeholder="name@school.ac.ke"
-                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
-                    />
-                  ) : (
-                    <input
-                      id="reset-username"
-                      type="text"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="e.g. wanjiku.m"
-                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
-                    />
-                  )}
+                  <div>
+                    <label
+                      htmlFor={otpFlow === 'email' ? 'reset-email' : 'reset-username'}
+                      className={LABEL_CLASS}
+                    >
+                      {otpFlow === 'email' ? 'Recovery Email' : 'School Username'}
+                    </label>
+                    {otpFlow === 'email' ? (
+                      <input
+                        id="reset-email"
+                        type="email"
+                        autoComplete="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={otpEmail}
+                        onChange={(e) => setOtpEmail(e.target.value)}
+                        placeholder="name@school.ac.ke"
+                        className={INPUT_CLASS}
+                      />
+                    ) : (
+                      <input
+                        id="reset-username"
+                        type="text"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="e.g. wanjiku.m"
+                        className={INPUT_CLASS}
+                      />
+                    )}
+                  </div>
 
                   {formError && (
-                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
+                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
                       {formError}
                     </p>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full h-[46px] rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] font-extrabold text-xs tracking-wide uppercase"
-                  >
-                    {submitting
-                      ? 'Checking account...'
-                      : otpFlow === 'email'
-                        ? 'Send 6-digit OTP'
-                        : 'Continue'}
-                  </button>
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="min-w-[180px] px-6 !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color] duration-200"
+                    >
+                      {submitting
+                        ? 'Checking account...'
+                        : otpFlow === 'email'
+                          ? 'Send 6-digit OTP'
+                          : 'Continue'}
+                    </button>
+                  </div>
 
-                  <p className="text-[11px] font-medium text-white/60 text-center leading-snug">
-                    Learners, teachers, and regular staff: enter your username above to request a reset through your Head Teacher.
+                  <p className="text-[10.5px] font-medium text-[#7b7466] text-center leading-snug">
+                    Learners, teachers, and staff: enter your username above to request a reset through your Head Teacher.
                   </p>
                 </form>
               ) : (
                 <form onSubmit={handleVerifyOtpReset} className="space-y-3" noValidate>
-                  <div className="rounded-xl bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90 flex items-center justify-between gap-2">
+                  <div className="rounded-2xl bg-[#f1ebde] px-3.5 py-2 text-[11px] font-semibold text-[#2a2620] flex items-center justify-between gap-2">
                     <span className="truncate">Code sent to {otpMaskedEmail}</span>
                     <button
                       type="button"
                       disabled={submitting || resendCooldown > 0}
                       onClick={() => void handleUnifiedForgotDetect()}
-                      className="underline font-bold shrink-0 inline-flex items-center gap-1 disabled:opacity-50"
+                      className="!min-h-[28px] underline font-bold shrink-0 inline-flex items-center gap-1 disabled:opacity-50 bg-transparent border-0 cursor-pointer text-[#181510]"
                     >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
                       <span>{resendCooldown > 0 ? `${resendCooldown}s` : 'Resend'}</span>
                     </button>
                   </div>
@@ -556,7 +910,7 @@ export function SignInScreen() {
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="123456"
-                    className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/50 text-center tracking-[0.35em] !font-extrabold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                    className={`${INPUT_CLASS} text-center tracking-[0.35em] !font-extrabold`}
                   />
 
                   <div className="relative flex items-center">
@@ -567,15 +921,15 @@ export function SignInScreen() {
                       value={otpNewPassword}
                       onChange={(e) => setOtpNewPassword(e.target.value)}
                       placeholder="New password (min 6 chars)"
-                      className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !pl-5 !pr-11 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                      className={`${INPUT_CLASS} !pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowOtpPassword((p) => !p)}
                       aria-label={showOtpPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 h-9 w-9 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white"
+                      className="absolute right-1 !min-h-[38px] !w-[38px] !h-[38px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer"
                     >
-                      {showOtpPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showOtpPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
 
@@ -586,11 +940,11 @@ export function SignInScreen() {
                     value={otpConfirmPassword}
                     onChange={(e) => setOtpConfirmPassword(e.target.value)}
                     placeholder="Confirm new password"
-                    className="w-full h-[46px] !rounded-full !border-0 !bg-white/20 !text-white placeholder:!text-white/60 !px-5 !text-sm !font-semibold !shadow-none focus:!ring-2 focus:!ring-white/50"
+                    className={INPUT_CLASS}
                   />
 
                   {formError && (
-                    <p role="alert" className="text-xs text-rose-200 font-bold text-center">
+                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
                       {formError}
                     </p>
                   )}
@@ -606,16 +960,16 @@ export function SignInScreen() {
                         setFormError(null);
                         setResendCooldown(0);
                       }}
-                      className="h-[44px] px-4 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                      className="!min-h-[42px] h-[42px] px-4 rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-xs font-bold cursor-pointer"
                     >
                       Change
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex-1 h-[44px] rounded-full bg-white hover:bg-slate-100 disabled:opacity-70 text-[#002831] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                      className="flex-1 !min-h-[42px] h-[42px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                       <span>{submitting ? 'Resetting...' : 'Verify & reset'}</span>
                     </button>
                   </div>
@@ -624,107 +978,33 @@ export function SignInScreen() {
             </div>
           )}
 
-          <p className="mt-6 text-center text-[11px] font-semibold text-white/50">
-            {PRODUCT_POWERED_BY}
-          </p>
-        </section>
-
-        {/* Organized Public Resources & Companion Links (clearly separate from School Login) */}
-        <div className="mt-4 w-full space-y-2.5">
-          {/* Public Library & Monetized Teacher Store */}
-          <div className="w-full rounded-[22px] bg-white/10 border border-white/15 p-3.5 text-left backdrop-blur-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-xl bg-sky-400/20 border border-sky-300/30 text-sky-200 flex items-center justify-center shrink-0">
-                  <BookOpen className="h-4.5 w-4.5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-white truncate">
-                    Public Library &amp; Teacher Store
-                  </p>
-                  <p className="text-[11px] font-medium text-white/70 truncate">
-                    Not school login · Email sign-in · M-Pesa / SMS
-                  </p>
-                </div>
-              </div>
-              <Link
-                to="/library"
-                className="shrink-0 rounded-full bg-sky-400 hover:bg-sky-300 text-[#002831] px-3 py-1.5 text-[11px] font-extrabold transition-colors"
-              >
-                Browse
-              </Link>
-            </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-1.5">
-              <Link
-                to="/library/schemes-of-work"
-                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
-              >
-                <ClipboardList className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                <span className="text-[10.5px] font-bold text-white leading-tight">Schemes</span>
-              </Link>
-              <Link
-                to="/library/lesson-plans"
-                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
-              >
-                <FileText className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                <span className="text-[10.5px] font-bold text-white leading-tight">Lesson Plans</span>
-              </Link>
-              <Link
-                to="/library/past-papers"
-                className="flex flex-col items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 px-2 py-2 text-center transition-colors"
-              >
-                <FileCheck2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                <span className="text-[10.5px] font-bold text-white leading-tight">Past Papers</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* Warm Companion Access to Wafula */}
-          <Link
-            to="/wafula"
-            className="w-full rounded-[20px] bg-white/8 hover:bg-white/15 border border-white/12 px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-all mh-bounce-tap"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <WafulaAvatar size={36} pose="wave" />
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-white truncate">
-                  Chat with Wafula
-                </p>
-                <p className="text-[11px] font-medium text-white/70 truncate">
-                  Your warm study &amp; teaching buddy · Free, no login
-                </p>
-              </div>
-            </div>
-            <span className="shrink-0 rounded-full bg-white text-[#002831] px-3 py-1.5 text-[11px] font-extrabold">
-              Say Hi
-            </span>
-          </Link>
-
+          {/* Quiet legal & utility footer */}
           <footer
             aria-label="Mwalimu Hub information"
-            className="pt-2 pb-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-semibold text-white/60"
+            className="mt-5 text-center text-[10.5px] font-medium text-[#7b7466] leading-relaxed"
           >
-            <Link to="/results" className="hover:text-white transition-colors">
-              Results Portal
-            </Link>
-            <span aria-hidden="true" className="text-white/30">·</span>
-            <Link to="/support" className="hover:text-white transition-colors">
-              Support
-            </Link>
-            <span aria-hidden="true" className="text-white/30">·</span>
-            <Link to="/privacy" className="hover:text-white transition-colors">
-              Privacy
-            </Link>
-            <span aria-hidden="true" className="text-white/30">·</span>
-            <Link to="/terms" className="hover:text-white transition-colors">
-              Terms
-            </Link>
+            <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+              <Link to="/results" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                Results Portal
+              </Link>
+              <span aria-hidden="true">·</span>
+              <Link to="/support" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                Support
+              </Link>
+              <span aria-hidden="true">·</span>
+              <Link to="/privacy" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                Privacy Policy
+              </Link>
+              <span aria-hidden="true">·</span>
+              <Link to="/terms" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                Terms
+              </Link>
+            </p>
+            <p className="mt-0.5 text-[#8d867a]">
+              &copy; {new Date().getFullYear()} Hart Technologies
+            </p>
           </footer>
-          <p className="text-center text-[10.5px] font-medium text-white/45">
-            &copy; {new Date().getFullYear()} Hart Technologies
-          </p>
-        </div>
+        </section>
       </main>
     </div>
   );

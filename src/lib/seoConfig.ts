@@ -320,6 +320,219 @@ export function buildRobotsTxt(): string {
   ].join('\n');
 }
 
+export function buildLlmsTxt(): string {
+  return [
+    '# Mwalimu Hub',
+    '',
+    '> Mwalimu Hub is a Kenyan education technology platform developed by Hart Technologies. It provides school management tools, teaching and learning resources, educational technology services and AI-supported learning experiences.',
+    '',
+    '## Main Platform',
+    '',
+    `- Homepage: ${CANONICAL_ORIGIN}/`,
+    `- Library: ${CANONICAL_ORIGIN}/library`,
+    `- Wafula AI: ${CANONICAL_ORIGIN}/wafula`,
+    `- Results information: ${CANONICAL_ORIGIN}/results`,
+    `- Parent results portal: ${CANONICAL_ORIGIN}/results-portal`,
+    `- Support: ${CANONICAL_ORIGIN}/support`,
+    `- Privacy Policy: ${CANONICAL_ORIGIN}/privacy`,
+    `- Terms & Conditions: ${CANONICAL_ORIGIN}/terms`,
+    '',
+    '## Educational Resources',
+    '',
+    'Mwalimu Hub Library is a verified teaching and learning resources marketplace for eligible Mwalimu Hub users.',
+    '',
+    'It includes resources such as:',
+    '- CBC schemes of work.',
+    '- Lesson plans.',
+    '- Teaching notes.',
+    '- Textbooks and set books.',
+    '- Past papers.',
+    '- Termly examinations.',
+    '- Revision materials.',
+    '- Educational e-courses.',
+    '',
+    'Resources may be free or paid, depending on the seller. Sponsored listings are clearly identified.',
+    '',
+    '## Platform Features',
+    '',
+    '- School management.',
+    '- Learner records and assessment.',
+    '- Academic performance reporting.',
+    '- Timetables and school calendars.',
+    '- Teaching and learning resources.',
+    '- AI-supported educational assistance.',
+    '',
+    '## Publisher',
+    '',
+    'Hart Technologies.',
+    '',
+    '## Important Access Information',
+    '',
+    'Public descriptions and information pages are discoverable. Private school records, user accounts, payment information, protected downloads and authenticated workspaces are not public resources.',
+    '',
+  ].join('\n');
+}
+
+export interface ArdCatalogEntry {
+  identifier: string;
+  displayName: string;
+  type: string;
+  url: string;
+  description: string;
+  tags: string[];
+  representativeQueries: string[];
+  updatedAt: string;
+}
+
+export interface ArdCatalogManifest {
+  specVersion: '1.0';
+  host: {
+    displayName: string;
+    identifier: string;
+    documentationUrl: string;
+    logoUrl: string;
+  };
+  entries: ArdCatalogEntry[];
+}
+
+const DISCOVERY_UPDATED_AT = '2026-12-26T00:00:00Z';
+
+function buildSharedCatalogEntries(): ArdCatalogEntry[] {
+  return [
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:llms-guide:documentation',
+      displayName: 'Mwalimu Hub Overview (llms.txt)',
+      type: 'text/markdown',
+      url: `${CANONICAL_ORIGIN}/llms.txt`,
+      description:
+        'Concise Markdown overview of Mwalimu Hub Kenya by Hart Technologies, covering public platform routes, Library categories, and access boundaries.',
+      tags: ['education', 'kenya', 'cbc', 'overview', 'documentation'],
+      representativeQueries: [
+        'What is Mwalimu Hub Kenya and who develops it?',
+        'List the public pages and features of Mwalimu Hub',
+        'What educational resources are on Mwalimu Hub Library?',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:library:catalog',
+      displayName: 'Mwalimu Hub Library — Verified Teaching & Learning Resources',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/library`,
+      description:
+        'Public marketplace for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, set books, past papers, termly examinations, revision materials, and teacher e-courses.',
+      tags: ['marketplace', 'cbc', 'schemes-of-work', 'lesson-plans', 'past-papers'],
+      representativeQueries: [
+        'Find Kenyan CBC schemes of work and lesson plans',
+        'Browse past papers and revision materials on Mwalimu Hub Library',
+        'Discover verified teaching notes and teacher e-courses in Kenya',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:wafula:assistant',
+      displayName: 'Wafula AI — Kenyan CBC Study & Teaching Assistant',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/wafula`,
+      description:
+        'Public web interface for Wafula AI, supporting Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance.',
+      tags: ['ai-assistant', 'cbc', 'study-help', 'lesson-preparation'],
+      representativeQueries: [
+        'Get Kenyan CBC study and revision help from Wafula AI',
+        'Prepare a CBC lesson explanation or practice quiz',
+        'Open the Wafula AI assistant on Mwalimu Hub',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:results-portal:web',
+      displayName: 'Mwalimu Hub Online Exam Results Portal',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/results`,
+      description:
+        'Public entry page where parents and guardians verify learner details to access school-published CBC examination results and report cards.',
+      tags: ['exam-results', 'parents', 'report-cards', 'cbc'],
+      representativeQueries: [
+        'Check school CBC exam results on Mwalimu Hub',
+        'Find the Mwalimu Hub parent results portal',
+        'How do parents view published report cards on Mwalimu Hub?',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:support:documentation',
+      displayName: 'Mwalimu Hub Support & School Onboarding',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/support`,
+      description:
+        'Public support and school onboarding guidance for Mwalimu Hub Kenya, operated by Hart Technologies.',
+      tags: ['support', 'onboarding', 'schools', 'contact'],
+      representativeQueries: [
+        'How do Kenyan schools contact Mwalimu Hub support?',
+        'Get onboarding help for Mwalimu Hub Kenya',
+        'Who operates and supports Mwalimu Hub?',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:www.mwalimuhubtool.online:sitemap:index',
+      displayName: 'Mwalimu Hub XML Sitemap',
+      type: 'application/xml',
+      url: `${CANONICAL_ORIGIN}/sitemap.xml`,
+      description:
+        'Canonical XML sitemap listing publicly accessible, indexable pages of Mwalimu Hub Kenya.',
+      tags: ['sitemap', 'xml', 'discovery', 'seo'],
+      representativeQueries: [
+        'Fetch the Mwalimu Hub XML sitemap',
+        'List canonical public URLs on mwalimuhubtool.online',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+  ];
+}
+
+export function buildArdManifest(): ArdCatalogManifest {
+  return {
+    specVersion: '1.0',
+    host: {
+      displayName: BRAND_SITE_NAME,
+      identifier: 'did:web:www.mwalimuhubtool.online',
+      documentationUrl: `${CANONICAL_ORIGIN}/llms.txt`,
+      logoUrl: DEFAULT_OG_IMAGE,
+    },
+    entries: buildSharedCatalogEntries(),
+  };
+}
+
+export function buildAiCatalogManifest(): ArdCatalogManifest {
+  return {
+    specVersion: '1.0',
+    host: {
+      displayName: BRAND_SITE_NAME,
+      identifier: 'did:web:www.mwalimuhubtool.online',
+      documentationUrl: `${CANONICAL_ORIGIN}/support`,
+      logoUrl: DEFAULT_OG_IMAGE,
+    },
+    entries: [
+      {
+        identifier: 'urn:air:www.mwalimuhubtool.online:ard:manifest',
+        displayName: 'Mwalimu Hub Agentic Resource Discovery Manifest',
+        type: 'application/ai-catalog+json',
+        url: `${CANONICAL_ORIGIN}/.well-known/ard.json`,
+        description:
+          'Primary Agentic Resource Discovery (ARD 1.0) manifest published by Mwalimu Hub Kenya.',
+        tags: ['ard', 'catalog', 'discovery'],
+        representativeQueries: [
+          'Retrieve the primary ARD manifest for Mwalimu Hub Kenya',
+          'Discover public capabilities on mwalimuhubtool.online',
+        ],
+        updatedAt: DISCOVERY_UPDATED_AT,
+      },
+      ...buildSharedCatalogEntries(),
+    ],
+  };
+}
+
 export function buildBaseGraphJsonLd(): Record<string, unknown> {
   return {
     '@context': 'https://schema.org',

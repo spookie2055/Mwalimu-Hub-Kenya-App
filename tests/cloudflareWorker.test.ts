@@ -157,3 +157,73 @@ test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API
   assert.equal(apiRes.status, 501);
   assert.ok((apiRes.headers.get('content-type') || '').includes('application/json'));
 });
+
+test('worker serves valid discovery files with clean headers and blocks HTML fallback', async () => {
+  const files: Record<string, { body: string; type: string }> = {
+    '/sitemap.xml': {
+      body: '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.mwalimuhubtool.online/</loc></url></urlset>',
+      type: 'application/xml',
+    },
+    '/robots.txt': {
+      body: 'User-agent: *\nAllow: /\nSitemap: https://www.mwalimuhubtool.online/sitemap.xml\n',
+      type: 'text/plain',
+    },
+    '/llms.txt': {
+      body: '# Mwalimu Hub\n\n> Kenyan education platform.\n',
+      type: 'text/plain',
+    },
+    '/.well-known/ard.json': {
+      body: JSON.stringify({ specVersion: '1.0', entries: [] }),
+      type: 'application/json',
+    },
+    '/.well-known/ai-catalog.json': {
+      body: JSON.stringify({ specVersion: '1.0', entries: [] }),
+      type: 'application/json',
+    },
+  };
+
+  const assets = {
+    async fetch(req: Request) {
+      const p = new URL(req.url).pathname;
+      if (files[p]) {
+        return new Response(files[p].body, {
+          status: 200,
+          headers: {
+            'Content-Type': files[p].type,
+            'Cache-Control': 'no-cache, no-store, must-revalidate, public, max-age=3600',
+          },
+        });
+      }
+      return new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    },
+  };
+
+  for (const [pathname, expectedType] of [
+    ['/sitemap.xml', 'application/xml; charset=utf-8'],
+    ['/robots.txt', 'text/plain; charset=utf-8'],
+    ['/llms.txt', 'text/plain; charset=utf-8'],
+    ['/.well-known/ard.json', 'application/json; charset=utf-8'],
+    ['/.well-known/ai-catalog.json', 'application/json; charset=utf-8'],
+  ] as const) {
+    const res = await worker.fetch(
+      new Request(`https://www.mwalimuhubtool.online${pathname}`),
+      { ASSETS: assets }
+    );
+    assert.equal(res.status, 200, `${pathname} should return 200`);
+    assert.equal(res.headers.get('content-type'), expectedType, `${pathname} content-type`);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=3600', `${pathname} clean cache-control`);
+    const body = await res.text();
+    assert.ok(!/<!doctype\s+html/i.test(body), `${pathname} must not return HTML`);
+  }
+
+  // Unknown .well-known file must return 404 JSON instead of HTML SPA shell
+  const unknown = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/.well-known/missing.json'),
+    { ASSETS: assets }
+  );
+  assert.equal(unknown.status, 404);
+  assert.ok((unknown.headers.get('content-type') || '').includes('application/json'));
+});

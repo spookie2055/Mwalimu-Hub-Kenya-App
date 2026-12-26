@@ -1,0 +1,47 @@
+# Mwalimu Hub
+
+> Mwalimu Hub is a Kenyan education technology platform developed by Hart Technologies. It provides school management tools, teaching and learning resources, educational technology services and AI-supported learning experiences.
+
+## Main Platform
+
+- Homepage: https://www.mwalimuhubtool.online/
+- Library: https://www.mwalimuhubtool.online/library
+- Wafula AI: https://www.mwalimuhubtool.online/wafula
+- Results information: https://www.mwalimuhubtool.online/results
+- Parent results portal: https://www.mwalimuhubtool.online/results-portal
+- Support: https://www.mwalimuhubtool.online/support
+- Privacy Policy: https://www.mwalimuhubtool.online/privacy
+- Terms & Conditions: https://www.mwalimuhubtool.online/terms
+
+## Educational Resources
+
+Mwalimu Hub Library is a verified teaching and learning resources marketplace for eligible Mwalimu Hub users.
+
+It includes resources such as:
+- CBC schemes of work.
+- Lesson plans.
+- Teaching notes.
+- Textbooks and set books.
+- Past papers.
+- Termly examinations.
+- Revision materials.
+- Educational e-courses.
+
+Resources may be free or paid, depending on the seller. Sponsored listings are clearly identified.
+
+## Platform Features
+
+- School management.
+- Learner records and assessment.
+- Academic performance reporting.
+- Timetables and school calendars.
+- Teaching and learning resources.
+- AI-supported educational assistance.
+
+## Publisher
+
+Hart Technologies.
+
+## Important Access Information
+
+Public descriptions and information pages are discoverable. Private school records, user accounts, payment information, protected downloads and authenticated workspaces are not public resources.

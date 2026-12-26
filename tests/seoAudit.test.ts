@@ -5,8 +5,11 @@ import test from 'node:test';
 import {
   CANONICAL_ORIGIN,
   PUBLIC_SEO_PAGES,
+  buildAiCatalogManifest,
+  buildArdManifest,
   buildBaseGraphJsonLd,
   buildBreadcrumbJsonLd,
+  buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapXml,
   isPrivateNoindexPath,
@@ -14,6 +17,49 @@ import {
 } from '../src/lib/seoConfig.ts';
 
 const rootDir = path.resolve(process.cwd());
+
+const URN_AIR_RE =
+  /^urn:air:[a-zA-Z0-9.-]+:(?:[a-zA-Z0-9._~!$&'()*+,;=@/-]|%[0-9a-fA-F]{2})+(:(?:[a-zA-Z0-9._~!$&'()*+,;=@/-]|%[0-9a-fA-F]{2})+)?$/;
+const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function assertValidAiCatalogManifest(manifest: Record<string, unknown>, label: string) {
+  const allowedRoot = new Set(['specVersion', 'host', 'entries']);
+  for (const key of Object.keys(manifest)) {
+    assert.ok(allowedRoot.has(key), `${label}: unexpected root property "${key}"`);
+  }
+  assert.equal(manifest.specVersion, '1.0', `${label}: specVersion must be "1.0"`);
+
+  const host = manifest.host as Record<string, unknown>;
+  assert.ok(host && typeof host === 'object', `${label}: host must be an object`);
+  const allowedHost = new Set(['displayName', 'identifier', 'documentationUrl', 'logoUrl', 'trustManifest']);
+  for (const key of Object.keys(host)) {
+    assert.ok(allowedHost.has(key), `${label}: unexpected host property "${key}"`);
+  }
+  assert.equal(typeof host.displayName, 'string', `${label}: host.displayName required`);
+
+  const entries = manifest.entries as Array<Record<string, unknown>>;
+  assert.ok(Array.isArray(entries) && entries.length > 0, `${label}: entries must be non-empty array`);
+  const seenIds = new Set<string>();
+  for (const entry of entries) {
+    assert.equal(typeof entry.identifier, 'string');
+    assert.match(entry.identifier as string, URN_AIR_RE, `${label}: invalid urn:air identifier ${entry.identifier}`);
+    assert.ok(!seenIds.has(entry.identifier as string), `${label}: duplicate identifier ${entry.identifier}`);
+    seenIds.add(entry.identifier as string);
+    assert.equal(typeof entry.displayName, 'string');
+    assert.equal(typeof entry.type, 'string');
+    assert.match(entry.type as string, /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i, `${label}: invalid media type ${entry.type}`);
+    const hasUrl = typeof entry.url === 'string' && entry.url.length > 0;
+    const hasData = 'data' in entry && entry.data !== undefined;
+    assert.ok(hasUrl !== hasData, `${label}: entry ${entry.identifier} must set url XOR data`);
+    if (hasUrl) {
+      assert.ok((entry.url as string).startsWith(`${CANONICAL_ORIGIN}/`), `${label}: non-canonical URL ${entry.url}`);
+      assert.ok(!isPrivateNoindexPath((entry.url as string).replace(CANONICAL_ORIGIN, '')), `${label}: private URL leaked ${entry.url}`);
+    }
+    const queries = entry.representativeQueries as string[];
+    assert.ok(Array.isArray(queries) && queries.length >= 2 && queries.length <= 5, `${label}: representativeQueries must have 2-5 items`);
+    assert.match(String(entry.updatedAt || ''), RFC3339_RE, `${label}: updatedAt must be RFC 3339`);
+  }
+}
 
 test('public/sitemap.xml matches generator and only includes canonical public URLs', () => {
   const xml = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
@@ -49,17 +95,60 @@ test('public/robots.txt matches generator and points to .online sitemap', () => 
   assert.ok(txt.includes('Disallow: /change-password'));
 });
 
-test('public/_headers enforces X-Robots-Tag noindex, nofollow on private paths', () => {
+test('public/llms.txt matches generator and contains valid Markdown overview', () => {
+  const md = fs.readFileSync(path.join(rootDir, 'public/llms.txt'), 'utf8');
+  assert.equal(md.trim(), buildLlmsTxt().trim());
+  assert.match(md, /^# Mwalimu Hub\b/);
+  assert.ok(!/<html|<!doctype/i.test(md), 'llms.txt must not be HTML');
+  assert.ok(!md.includes('mwalimuhubkenya.co.ke'), 'llms.txt must use canonical .online domain');
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/library`));
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/wafula`));
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/results`));
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/support`));
+});
+
+test('ARD and legacy AI Catalog manifests strictly conform to official schema', () => {
+  const ardRaw = fs.readFileSync(path.join(rootDir, 'public/.well-known/ard.json'), 'utf8');
+  const ard = JSON.parse(ardRaw) as Record<string, unknown>;
+  assert.deepEqual(ard, buildArdManifest());
+  assertValidAiCatalogManifest(ard, 'ard.json');
+
+  const catalogRaw = fs.readFileSync(path.join(rootDir, 'public/.well-known/ai-catalog.json'), 'utf8');
+  const catalog = JSON.parse(catalogRaw) as Record<string, unknown>;
+  assert.deepEqual(catalog, buildAiCatalogManifest());
+  assertValidAiCatalogManifest(catalog, 'ai-catalog.json');
+  assert.ok(
+    (catalog.entries as Array<{ url?: string }>).some((e) => e.url === `${CANONICAL_ORIGIN}/.well-known/ard.json`),
+    'ai-catalog.json should reference primary ard.json'
+  );
+});
+
+test('public/_headers and wrangler.jsonc protect discovery files cleanly', () => {
   const headers = fs.readFileSync(path.join(rootDir, 'public/_headers'), 'utf8');
   for (const route of ['/login', '/teach/*', '/learn/*', '/api/*', '/pay/*', '/change-password']) {
     assert.ok(headers.includes(route), `missing header rule for ${route}`);
   }
+  for (const route of ['/sitemap.xml', '/robots.txt', '/llms.txt', '/.well-known/ard.json', '/.well-known/ai-catalog.json']) {
+    assert.ok(headers.includes(route), `missing header rule for ${route}`);
+  }
+  assert.ok(headers.includes('! Cache-Control'), 'discovery rules should detach inherited Cache-Control');
   assert.ok(headers.includes('X-Robots-Tag: noindex, nofollow'));
+
+  const wrangler = JSON.parse(fs.readFileSync(path.join(rootDir, 'wrangler.jsonc'), 'utf8')) as {
+    assets?: { run_worker_first?: string[] };
+  };
+  const rwf = wrangler.assets?.run_worker_first || [];
+  for (const pattern of ['/api/*', '/sitemap.xml', '/robots.txt', '/llms.txt', '/.well-known/*']) {
+    assert.ok(rwf.includes(pattern), `wrangler.jsonc run_worker_first missing ${pattern}`);
+  }
 });
 
-test('index.html has canonical URL, truthful JSON-LD without fake offers, and noscript links', () => {
+test('index.html has canonical URL, discovery links, truthful JSON-LD without fake offers, and noscript links', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   assert.ok(html.includes(`<link rel="canonical" href="${CANONICAL_ORIGIN}/" />`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/llms.txt"`));
+  assert.ok(html.includes(`<link rel="ard" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ard.json" />`));
+  assert.ok(html.includes(`<link rel="ai-catalog" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ai-catalog.json" />`));
   assert.ok(html.includes('<noscript>'), 'index.html should include noscript fallback HTML');
   assert.ok(html.includes('href="https://www.mwalimuhubtool.online/library"'));
   assert.ok(html.includes('href="https://www.mwalimuhubtool.online/support"'));

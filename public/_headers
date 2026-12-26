@@ -7,10 +7,24 @@
 /index.html
   Cache-Control: no-cache, no-store, must-revalidate
 /sitemap.xml
+  ! Cache-Control
   Content-Type: application/xml; charset=utf-8
   Cache-Control: public, max-age=3600
 /robots.txt
+  ! Cache-Control
   Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+/llms.txt
+  ! Cache-Control
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+/.well-known/ard.json
+  ! Cache-Control
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+/.well-known/ai-catalog.json
+  ! Cache-Control
+  Content-Type: application/json; charset=utf-8
   Cache-Control: public, max-age=3600
 /login
   X-Robots-Tag: noindex, nofollow

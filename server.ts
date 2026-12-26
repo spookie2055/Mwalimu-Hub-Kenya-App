@@ -84,8 +84,11 @@ import {
 } from './src/lib/monetisation.ts';
 import {
   PUBLIC_SEO_PAGES,
+  buildAiCatalogManifest,
+  buildArdManifest,
   buildBreadcrumbJsonLd,
   buildCanonicalUrl,
+  buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapXml,
   isPrivateNoindexPath,
@@ -7925,6 +7928,34 @@ async function startServer() {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.status(200).send(txt);
+  });
+
+  app.get('/llms.txt', (_req: Request, res: Response) => {
+    const md = buildLlmsTxt();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(md);
+  });
+
+  app.get('/.well-known/ard.json', (_req: Request, res: Response) => {
+    const manifest = buildArdManifest();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(JSON.stringify(manifest, null, 2));
+  });
+
+  app.get('/.well-known/ai-catalog.json', (_req: Request, res: Response) => {
+    const manifest = buildAiCatalogManifest();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(JSON.stringify(manifest, null, 2));
+  });
+
+  // Never serve the SPA HTML shell for unknown /.well-known/* probes
+  app.use('/.well-known', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({ error: 'Not found' });
   });
 
   if (process.env.NODE_ENV !== 'production') {
