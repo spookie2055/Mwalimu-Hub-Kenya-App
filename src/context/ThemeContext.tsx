@@ -23,6 +23,7 @@ interface SchoolBrandContextSync {
   brandTheme?: BrandThemeConfig | null;
   schoolBadgeUrl?: string | null;
   schoolName?: string | null;
+  schoolLocked?: boolean;
 }
 
 interface ThemeContextValue {
@@ -34,6 +35,7 @@ interface ThemeContextValue {
   effectiveBrandConfig: BrandThemeConfig;
   schoolBrandConfig: BrandThemeConfig;
   userBrandOverride: BrandThemeConfig | null;
+  schoolLocked: boolean;
   effectiveAppIconUrl: string;
   schoolBadgeUrl: string | null;
   schoolName: string;
@@ -85,15 +87,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     readUserBrandOverride(null)
   );
   const [schoolBrandConfig, setSchoolBrandConfig] = useState<BrandThemeConfig>(DEFAULT_BRAND_THEME);
+  const [schoolLocked, setSchoolLocked] = useState(false);
   const [schoolBadgeUrl, setSchoolBadgeUrl] = useState<string | null>(null);
   const [schoolName, setSchoolName] = useState<string>('Mwalimu Hub');
 
+  // Inside a school workspace, the Head Teacher / Admin school theme applies to ALL school accounts.
   const effectiveBrandConfig = useMemo<BrandThemeConfig>(() => {
-    if (userBrandOverride) {
-      return userBrandOverride;
+    if (schoolLocked) {
+      return schoolBrandConfig;
     }
-    return schoolBrandConfig;
-  }, [userBrandOverride, schoolBrandConfig]);
+    return DEFAULT_BRAND_THEME;
+  }, [schoolLocked, schoolBrandConfig]);
 
   const effectiveAppIconUrl = useMemo(
     () => resolveEffectiveAppIconUrl(effectiveBrandConfig, schoolBadgeUrl),
@@ -175,6 +179,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (next.schoolName !== undefined) {
       setSchoolName(next.schoolName?.trim() || 'Mwalimu Hub');
     }
+    if (next.schoolLocked !== undefined) {
+      setSchoolLocked(Boolean(next.schoolLocked));
+    }
   }, []);
 
   // No-op dark-mode setters kept for API compatibility
@@ -204,6 +211,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       effectiveBrandConfig,
       schoolBrandConfig,
       userBrandOverride,
+      schoolLocked,
       effectiveAppIconUrl,
       schoolBadgeUrl,
       schoolName,
@@ -221,6 +229,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       effectiveBrandConfig,
       schoolBrandConfig,
       userBrandOverride,
+      schoolLocked,
       effectiveAppIconUrl,
       schoolBadgeUrl,
       schoolName,

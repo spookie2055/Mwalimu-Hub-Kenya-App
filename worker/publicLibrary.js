@@ -83,7 +83,7 @@ const LEARNING_CATEGORIES = new Set([
 const VALID_AUDIENCES = new Set(['teaching', 'learning', 'both']);
 const VALID_VERIFICATION_STATUSES = new Set(['verified', 'pending', 'unverified', 'rejected']);
 const VALID_AD_TYPES = new Set(['none', 'sponsored', 'advertisement']);
-const VALID_PRODUCT_TYPES = new Set(['digital_download', 'online_course', 'digital_read']);
+const VALID_PRODUCT_TYPES = new Set(['online_course', 'digital_read']);
 const VALID_ACCESS_MODELS = new Set([
   'free',
   'free_preview_paid',
@@ -580,11 +580,11 @@ function mapResourceToCatalogItem(r) {
     priceKes: free ? 0 : priceKes,
     isDownloadable: false,
     previewText: r.preview_text || '',
-    hasFile: Boolean(r.file_storage_name),
+    hasFile: Boolean(r.file_storage_path),
     hasTextContent: Boolean(r.full_content_text),
     hasVideoEmbed: Boolean(extractYouTubeEmbedUrl(r.external_url || '')),
     fileName: r.file_name || '',
-    fileMimeType: r.file_mime_type || guessMimeType(r.file_name || r.file_storage_name || ''),
+    fileMimeType: r.file_mime_type || guessMimeType(r.file_name || r.file_storage_path || ''),
     externalUrl: '',
     thumbnailUrl: r.thumbnail_url || '',
     isFeatured: Boolean(r.is_featured),
@@ -864,7 +864,7 @@ async function recordEvent(sb, eventType, extra = {}) {
       body: JSON.stringify({
         event_type: eventType,
         category: extra.category || null,
-        resource_id: extra.resourceId || null,
+        resource_id: extra.resourceId && isUuid(extra.resourceId) ? extra.resourceId : null,
         query_len: typeof extra.queryLen === 'number' ? Math.min(200, Math.max(0, extra.queryLen)) : null,
       }),
     });
@@ -873,12 +873,21 @@ async function recordEvent(sb, eventType, extra = {}) {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value) {
+  return UUID_RE.test(String(value || '').trim());
+}
+
 async function findVisibleResourceByIdOrSlug(sb, key) {
   const safeKey = cleanStr(key, 140);
   if (!safeKey) return { row: null, redirectedFromSlug: '' };
+  const filter = isUuid(safeKey)
+    ? `or=(id.eq.${encodeURIComponent(safeKey)},slug.eq.${encodeURIComponent(safeKey)})`
+    : `slug=eq.${encodeURIComponent(safeKey)}`;
   const rows = await sbRestJson(
     sb,
-    `public_library_resources?or=(id.eq.${encodeURIComponent(safeKey)},slug.eq.${encodeURIComponent(safeKey)})&limit=1`
+    `public_library_resources?${filter}&limit=1`
   );
   const hit = Array.isArray(rows) ? rows[0] : null;
   if (hit && isVisibleRow(hit)) return { row: hit, redirectedFromSlug: '' };
@@ -1030,7 +1039,15 @@ async function getDarajaAccessToken(daraja) {
 }
 
 async function creditSaleAtomically(sb, purchase, resourceRow) {
-  const split = computeTaxSplit(purchase.amount_kes, purchase.tax_percent);
+  const computed = computeTaxSplit(purchase.amount_kes, purchase.tax_percent);
+  const storedTax = Number(purchase.tax_amount_kes) || 0;
+  const storedNet = Number(purchase.net_seller_amount_kes) || 0;
+  const useStored = computed.grossAmountKes > 0 && (storedTax > 0 || storedNet > 0);
+  const grossKes = computed.grossAmountKes;
+  const taxPct = computed.taxPercent;
+  const taxKes = useStored ? roundMoney(storedTax) : computed.taxAmountKes;
+  const netKes = useStored ? roundMoney(storedNet) : computed.netSellerAmountKes;
+
   const sellerUserId = purchase.seller_user_id ?? resourceRow?.seller_user_id ?? null;
   const sellerName =
     resourceRow?.seller_name || resourceRow?.author_or_publisher || 'Mwalimu Hub Educator';
@@ -1045,10 +1062,10 @@ async function creditSaleAtomically(sb, purchase, resourceRow) {
       p_seller_user_id: sellerUserId,
       p_seller_name: sellerName,
       p_buyer_phone_masked: purchase.buyer_phone_masked || '',
-      p_gross_kes: split.grossAmountKes,
-      p_tax_pct: split.taxPercent,
-      p_tax_kes: split.taxAmountKes,
-      p_net_kes: split.netSellerAmountKes,
+      p_gross_kes: grossKes,
+      p_tax_pct: taxPct,
+      p_tax_kes: taxKes,
+      p_net_kes: netKes,
     }),
   });
   await recordEvent(sb, 'purchase_completed', {
@@ -1754,7 +1771,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         const qs = new URLSearchParams();
         if (accessToken) qs.set('token', accessToken);
         else if (access.pubSession) qs.set('pubSession', access.pubSession);
-        const fileUrl = item.file_storage_name
+        const fileUrl = item.file_storage_path
           ? `/api/public-library/resources/${encodeURIComponent(item.id)}/stream${qs.toString() ? `?${qs.toString()}` : ''}`
           : '';
         return jsonResp(
@@ -1765,7 +1782,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
             authorOrPublisher: item.author_or_publisher,
             copyrightHolder: item.copyright_holder,
             fileName: item.file_name || '',
-            fileMimeType: item.file_mime_type || guessMimeType(item.file_name || item.file_storage_name || ''),
+            fileMimeType: item.file_mime_type || guessMimeType(item.file_name || item.file_storage_path || ''),
             fileUrl,
             videoEmbedUrl: extractYouTubeEmbedUrl(item.external_url || ''),
             contentText: item.full_content_text || item.preview_text || item.full_description || '',
@@ -1784,7 +1801,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
             return jsonResp({ error: 'Verified in-app payment is required to view this resource.' }, 402, corsHeaders);
           }
         }
-        const safeName = sanitizeStorageName(item.file_storage_name);
+        const safeName = sanitizeStorageName(item.file_storage_path);
         if (!safeName) {
           return jsonResp({ error: 'File is not available for inline viewing.' }, 404, corsHeaders);
         }
@@ -1871,7 +1888,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
 
         const split = computeTaxSplit(amount, taxConfig.taxPercent);
         const rawAccessToken = randomHex(24);
-        const purchaseId = `pubp_${Date.now()}_${randomHex(3)}`;
+        const purchaseId = crypto.randomUUID();
         await sbRestJson(sb, 'public_library_purchases', {
           method: 'POST',
           headers: { Prefer: 'return=minimal' },
@@ -1989,7 +2006,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         const amount = Math.max(1, Math.ceil(Number(item.price_kes)));
         const split = computeTaxSplit(amount, taxConfig.taxPercent);
         const rawAccessToken = randomHex(24);
-        const purchaseId = `pubsms_${Date.now()}_${randomHex(3)}`;
+        const purchaseId = crypto.randomUUID();
         await sbRestJson(sb, 'public_library_purchases', {
           method: 'POST',
           headers: { Prefer: 'return=minimal' },
@@ -2549,7 +2566,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
           ...(externalUrl ? { external_url: externalUrl } : {}),
           ...(uploadedFile
             ? {
-                file_storage_name: uploadedFile.storageName,
+                file_storage_path: uploadedFile.storageName,
                 file_name: uploadedFile.fileName,
                 file_mime_type: uploadedFile.mimeType,
               }
@@ -2573,7 +2590,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         );
       }
 
-      const id = `pl_${Date.now()}_${randomHex(3)}`;
+      const id = crypto.randomUUID();
       const slug = await ensureUniqueSlug(sb, cleanStr(body.slug, 100) || title);
       const row = {
         id,
@@ -2600,7 +2617,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         is_downloadable: false,
         preview_text: previewText,
         full_content_text: fullContentText,
-        file_storage_name: uploadedFile?.storageName || '',
+        file_storage_path: uploadedFile?.storageName || '',
         file_name: uploadedFile?.fileName || '',
         file_mime_type: uploadedFile?.mimeType || '',
         external_url: externalUrl,
@@ -2721,7 +2738,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       const isPublished = Boolean(body.isPublished);
       const isCourse =
         category === 'online_courses' || category === 'teacher_courses' || category === 'learner_courses';
-      const id = `pl_${Date.now()}_${randomHex(3)}`;
+      const id = crypto.randomUUID();
       const slug = await ensureUniqueSlug(sb, cleanStr(body.slug, 100) || title);
       const row = {
         id,
@@ -2756,7 +2773,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         is_downloadable: false,
         preview_text: cleanStr(body.previewText, 4000),
         full_content_text: cleanStr(body.fullContentText, 40000),
-        file_storage_name: fileStorageName,
+        file_storage_path: fileStorageName,
         file_name: fileName,
         file_mime_type: fileMimeType,
         external_url: externalUrl,
@@ -2790,12 +2807,13 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         return jsonResp({ error: 'Authorised administrator access required.' }, 403, corsHeaders);
       }
       const id = cleanStr(decodeURIComponent(adminResMatch[1]), 100);
+      if (!isUuid(id)) return jsonResp({ error: 'Resource not found.' }, 404, corsHeaders);
       const rows = await sbRestJson(sb, `public_library_resources?id=eq.${encodeURIComponent(id)}&limit=1`);
       const item = Array.isArray(rows) ? rows[0] : null;
       if (!item) return jsonResp({ error: 'Resource not found.' }, 404, corsHeaders);
 
       if (method === 'DELETE') {
-        if (item.file_storage_name) await deleteFromStorage(sb, item.file_storage_name);
+        if (item.file_storage_path) await deleteFromStorage(sb, item.file_storage_path);
         await sbRestJson(sb, `public_library_resources?id=eq.${encodeURIComponent(id)}`, {
           method: 'DELETE',
           headers: { Prefer: 'return=minimal' },
@@ -2925,6 +2943,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         return jsonResp({ error: 'Authorised administrator access required.' }, 403, corsHeaders);
       }
       const purchaseId = cleanStr(decodeURIComponent(smsReviewMatch[1]), 120);
+      if (!isUuid(purchaseId)) return jsonResp({ error: 'Verification record not found.' }, 404, corsHeaders);
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return jsonResp({ error: parsed.error }, parsed.status, corsHeaders);
       const decision = cleanStr(parsed.data.decision, 20).toLowerCase();

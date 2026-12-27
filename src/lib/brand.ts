@@ -15,7 +15,7 @@ export const BRAND_ASSETS = {
 
 export const BRAND_COLORS = {
   navy: '#0d1b5e',
-  royalBlue: '#0029b7',
+  royalBlue: '#0038c7',
   gold: '#d9a21b',
   lightBg: '#f2f4f8',
 } as const;

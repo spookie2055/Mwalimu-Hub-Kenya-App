@@ -21,7 +21,7 @@ function createFakeSupabase() {
   const state = {
     resources: [
       {
-        id: 'pl_free_1',
+        id: '11111111-1111-4111-8111-111111111111',
         slug: 'grade-7-maths-term-1',
         previous_slugs: ['old-grade-7-maths'],
         seller_user_id: 'teacher_1',
@@ -44,7 +44,7 @@ function createFakeSupabase() {
         is_downloadable: false,
         preview_text: 'Week 1: Whole numbers',
         full_content_text: 'Week 1 to 12 full scheme',
-        file_storage_name: 'pub_test_1.pdf',
+        file_storage_path: 'pub_test_1.pdf',
         file_name: 'grade-7-maths.pdf',
         file_mime_type: 'application/pdf',
         external_url: '',
@@ -65,7 +65,7 @@ function createFakeSupabase() {
         updated_at: '2026-12-01T10:00:00.000Z',
       },
       {
-        id: 'pl_paid_1',
+        id: '22222222-2222-4222-8222-222222222222',
         slug: 'kcse-biology-revision-2026',
         previous_slugs: [],
         seller_user_id: 'teacher_1',
@@ -88,7 +88,7 @@ function createFakeSupabase() {
         is_downloadable: false,
         preview_text: 'Sample ecology question',
         full_content_text: 'Full KCSE Biology revision bank',
-        file_storage_name: 'pub_test_paid.pdf',
+        file_storage_path: 'pub_test_paid.pdf',
         file_name: 'kcse-bio.pdf',
         file_mime_type: 'application/pdf',
         external_url: '',
@@ -143,7 +143,12 @@ function createFakeSupabase() {
         out = out.filter((r) =>
           parts.some((expr) => {
             const mEq = expr.match(/^([^.]+)\.eq\.(.+)$/);
-            if (mEq) return String(r[mEq[1]] ?? '') === mEq[2];
+            if (mEq) {
+              if (mEq[1] === 'id' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(mEq[2])) {
+                throw new Error(`invalid input syntax for type uuid: "${mEq[2]}"`);
+              }
+              return String(r[mEq[1]] ?? '') === mEq[2];
+            }
             const mIlike = expr.match(/^([^.]+)\.ilike\.(.+)$/);
             if (mIlike) {
               const target = mIlike[2].replace(/^\*|\*$/g, '').toLowerCase();
@@ -408,7 +413,7 @@ test('Worker ignores bare supabase.co URL mistakenly configured as BACKEND_ORIGI
 
 test('Download endpoint permanently returns 403 and payment instructions return honest status', async () => {
   const dl = await worker.fetch(
-    new Request('https://www.mwalimuhubtool.online/api/public-library/resources/pl_free_1/download'),
+    new Request('https://www.mwalimuhubtool.online/api/public-library/resources/11111111-1111-4111-8111-111111111111/download'),
     { ASSETS: MOCK_ENV.ASSETS }
   );
   assert.equal(dl.status, 403);
@@ -436,7 +441,7 @@ test('Public catalogue supports filters, slug redirect, inline viewer, and 402 p
     );
     assert.equal(listRes.status, 200);
     const listBody = (await listRes.json()) as { resources: Array<{ id: string }>; sponsored: Array<{ id: string }> };
-    assert.deepEqual(listBody.resources.map((r) => r.id), ['pl_free_1']);
+    assert.deepEqual(listBody.resources.map((r) => r.id), ['11111111-1111-4111-8111-111111111111']);
     assert.equal(listBody.sponsored.length, 1);
 
     // Previous slug redirects cleanly
@@ -451,7 +456,7 @@ test('Public catalogue supports filters, slug redirect, inline viewer, and 402 p
 
     // Free resource streams inline with strict headers
     const streamRes = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/pl_free_1/stream'),
+      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/11111111-1111-4111-8111-111111111111/stream'),
       MOCK_ENV
     );
     assert.equal(streamRes.status, 200);
@@ -461,7 +466,7 @@ test('Public catalogue supports filters, slug redirect, inline viewer, and 402 p
 
     // Paid resource returns 402 without purchase token
     const lockedRes = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/pl_paid_1/viewer'),
+      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/22222222-2222-4222-8222-222222222222/viewer'),
       MOCK_ENV
     );
     assert.equal(lockedRes.status, 402);
@@ -526,7 +531,7 @@ test('Manual SMS verification, admin approval, atomic sale credit, and paid unlo
   try {
     // STK Push without Daraja secrets returns honest 503
     const stk = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/pl_paid_1/checkout', {
+      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/22222222-2222-4222-8222-222222222222/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: '0712345678' }),
@@ -537,7 +542,7 @@ test('Manual SMS verification, admin approval, atomic sale credit, and paid unlo
 
     // Submit SMS confirmation code
     const sms = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/pl_paid_1/verify-sms-code', {
+      new Request('https://www.mwalimuhubtool.online/api/public-library/resources/22222222-2222-4222-8222-222222222222/verify-sms-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: '0712345678', mpesaCode: 'TJG8X2K9LM' }),
@@ -573,7 +578,7 @@ test('Manual SMS verification, admin approval, atomic sale credit, and paid unlo
 
     // Buyer now unlocks paid resource viewer
     const unlocked = await worker.fetch(
-      new Request(`https://www.mwalimuhubtool.online/api/public-library/resources/pl_paid_1/viewer?token=${encodeURIComponent(smsBody.accessToken)}`),
+      new Request(`https://www.mwalimuhubtool.online/api/public-library/resources/22222222-2222-4222-8222-222222222222/viewer?token=${encodeURIComponent(smsBody.accessToken)}`),
       MOCK_ENV
     );
     assert.equal(unlocked.status, 200);
@@ -695,8 +700,8 @@ test('Payment instructions default to Buy Goods Till 4374216', async () => {
 test('Delayed payment lookup protects verified access and admin search enforces RBAC', async () => {
   const { state, fakeFetch } = createFakeSupabase();
   state.purchases.push({
-    id: 'pubp_verified_lookup',
-    resource_id: 'pl_paid_1',
+    id: '33333333-3333-4333-8333-333333333333',
+    resource_id: '22222222-2222-4222-8222-222222222222',
     resource_title: 'KCSE Biology Revision Notes 2026',
     seller_user_id: 'teacher_1',
     buyer_email: 'buyer@example.com',
@@ -717,7 +722,7 @@ test('Delayed payment lookup protects verified access and admin search enforces 
   try {
     // Unknown code
     const missRes = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=ZZZ1234567&resourceId=pl_paid_1'),
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=ZZZ1234567&resourceId=22222222-2222-4222-8222-222222222222'),
       MOCK_ENV
     );
     assert.equal(missRes.status, 200);
@@ -727,7 +732,7 @@ test('Delayed payment lookup protects verified access and admin search enforces 
 
     // Verified code WITHOUT matching phone/email requires confirmation (no hijack / no PII leak)
     const unconfirmed = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=TJG8X2K9LM&resourceId=pl_paid_1'),
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=TJG8X2K9LM&resourceId=22222222-2222-4222-8222-222222222222'),
       MOCK_ENV
     );
     assert.equal(unconfirmed.status, 200);
@@ -744,7 +749,7 @@ test('Delayed payment lookup protects verified access and admin search enforces 
 
     // Verified code WITH matching phone unlocks and returns fresh accessToken
     const confirmed = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=tjg8x2k9lm&resourceId=pl_paid_1&phone=0712345678'),
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=tjg8x2k9lm&resourceId=22222222-2222-4222-8222-222222222222&phone=0712345678'),
       MOCK_ENV
     );
     assert.equal(confirmed.status, 200);
@@ -780,8 +785,8 @@ test('Platform profit withdrawals enforce platform-admin RBAC and prevent overdr
   const { state, fakeFetch } = createFakeSupabase();
   state.salesLedger.push({
     id: 'sale_1',
-    purchase_id: 'pubp_1',
-    resource_id: 'pl_paid_1',
+    purchase_id: '44444444-4444-4444-8444-444444444444',
+    resource_id: '22222222-2222-4222-8222-222222222222',
     resource_title: 'KCSE Biology Revision Notes 2026',
     seller_user_id: 'teacher_1',
     seller_name: 'Mwalimu Jane',

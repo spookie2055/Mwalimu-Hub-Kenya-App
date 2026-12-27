@@ -8,7 +8,9 @@ import { useDocs } from '../hooks/useDocs';
 import { PRODUCT_ATTRIBUTION, getSchoolBrand } from '../lib/brand';
 import { initScrollMotion } from '../lib/scrollMotion';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
+import { supabase } from '../lib/supabase';
 import { isHeadTeacher } from '../lib/teachHelpers';
+import { sanitizeBrandThemeConfig, type BrandThemeConfig } from '../lib/themePresets';
 import { AdminSchoolPicker } from './AdminSchoolControls';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MiniUpdateLoader } from './MiniUpdateLoader';
@@ -120,13 +122,16 @@ function getPageTitle(pathname: string, isHead = true): string {
 }
 
 export function AppShell() {
-  const { profile, activeSchool, isPlatformAdmin, signOut } = useAuth();
+  const { profile, activeSchool, activeSchoolId, isPlatformAdmin, signOut } = useAuth();
   const { syncSchoolBrandContext, syncUserThemeScope } = useTheme();
   const { docs: schoolDocs } = useDocs('school');
   const { docs: staffContactsDocs } = useDocs('staff_contacts');
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [remoteSchoolTheme, setRemoteSchoolTheme] = useState<BrandThemeConfig | null>(null);
+
+  const effectiveSchoolId = activeSchoolId || activeSchool?.id || profile?.school_id || '';
 
   useEffect(() => {
     setMenuOpen(false);
@@ -152,12 +157,67 @@ export function AppShell() {
   );
 
   useEffect(() => {
+    let active = true;
+    if (!effectiveSchoolId) {
+      setRemoteSchoolTheme(null);
+      return;
+    }
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('school_theme_preferences')
+          .select('preset_id, primary_hex, accent_hex, tile_style, app_icon_mode, custom_icon_url')
+          .eq('school_id', effectiveSchoolId)
+          .maybeSingle();
+        if (!active || error || !data) {
+          if (active) setRemoteSchoolTheme(null);
+          return;
+        }
+        setRemoteSchoolTheme(
+          sanitizeBrandThemeConfig({
+            presetId: data.preset_id,
+            primaryHex: data.primary_hex ?? undefined,
+            accentHex: data.accent_hex ?? undefined,
+            tileStyle: data.tile_style,
+            appIconMode: data.app_icon_mode,
+            customIconUrl: data.custom_icon_url ?? undefined,
+          })
+        );
+      } catch {
+        if (active) setRemoteSchoolTheme(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [effectiveSchoolId]);
+
+  useEffect(() => {
     syncSchoolBrandContext({
-      brandTheme: schoolBrand.brandTheme ?? null,
+      brandTheme: schoolBrand.brandTheme ?? remoteSchoolTheme ?? null,
       schoolBadgeUrl: schoolBrand.badge,
       schoolName: schoolBrand.name,
+      schoolLocked: Boolean(effectiveSchoolId),
     });
-  }, [schoolBrand.brandTheme, schoolBrand.badge, schoolBrand.name, syncSchoolBrandContext]);
+  }, [
+    schoolBrand.brandTheme,
+    remoteSchoolTheme,
+    schoolBrand.badge,
+    schoolBrand.name,
+    effectiveSchoolId,
+    syncSchoolBrandContext,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      syncSchoolBrandContext({
+        brandTheme: null,
+        schoolBadgeUrl: null,
+        schoolName: 'Mwalimu Hub',
+        schoolLocked: false,
+      });
+    };
+  }, [syncSchoolBrandContext]);
 
   useEffect(() => {
     syncUserThemeScope(profile?.id ?? null);

@@ -61,6 +61,18 @@ declare
   v_next_withdrawn numeric(14, 2);
   v_next_available numeric(14, 2);
 begin
+  if p_payout_id is null or trim(p_payout_id) = '' then
+    return query select ''::text, 0::numeric, 0::numeric, 0::numeric, false,
+      'Payout reference ID is required.'::text;
+    return;
+  end if;
+
+  if p_amount_kes is null or p_amount_kes::text in ('NaN', 'Infinity', '-Infinity') then
+    return query select ''::text, 0::numeric, 0::numeric, 0::numeric, false,
+      'Enter a valid withdrawal amount in KSh.'::text;
+    return;
+  end if;
+
   v_amt := round(p_amount_kes::numeric, 2);
   if v_amt < 50 then
     return query select ''::text, 0::numeric, 0::numeric, 0::numeric, false,
@@ -130,5 +142,7 @@ grant execute on function public.request_platform_profit_payout_atomic(
   text, text, text, numeric, text, text
 ) to service_role;
 
--- 4. Lock down table with Row Level Security (Worker uses service_role only)
+-- 4. Lock down table with Row Level Security & revoke client grants (Worker uses service_role only)
 alter table public.public_library_platform_payouts enable row level security;
+revoke all on table public.public_library_platform_payouts from public, anon, authenticated;
+grant all on table public.public_library_platform_payouts to service_role;

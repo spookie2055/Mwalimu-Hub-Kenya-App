@@ -25,6 +25,8 @@ interface BrandCustomizerSectionProps {
   value?: BrandThemeConfig;
   schoolBadgeOverride?: string | null;
   schoolNameOverride?: string;
+  readOnly?: boolean;
+  readOnlyNote?: string;
   onChange?: (next: BrandThemeConfig) => void;
 }
 
@@ -33,6 +35,8 @@ export function BrandCustomizerSection({
   value,
   schoolBadgeOverride,
   schoolNameOverride,
+  readOnly = false,
+  readOnlyNote,
   onChange,
 }: BrandCustomizerSectionProps) {
   const {
@@ -145,6 +149,44 @@ export function BrandCustomizerSection({
     }
   };
 
+  const activePresetLabel =
+    SCHOOL_THEME_PRESETS.find((p) => p.id === currentConfig.presetId && !currentConfig.primaryHex)?.label ??
+    'Custom school colour';
+
+  if (readOnly) {
+    return (
+      <GlassCard as="section" padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center gap-2">
+              <Palette className="h-4 w-4 text-[var(--mh-primary-text,var(--mh-primary))] shrink-0" aria-hidden="true" />
+              <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)]">
+                School theme colour
+              </h3>
+            </div>
+            <p className="text-xs font-semibold text-[var(--mh-muted)]">
+              {readOnlyNote ||
+                'Set by your Head Teacher or Administrator and applied automatically across all accounts in this school.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 rounded-[14px] border border-[var(--mh-line)] bg-white px-3 py-2 shrink-0">
+            <span
+              aria-hidden="true"
+              className="h-6 w-6 rounded-full border border-slate-900/10 shrink-0"
+              style={{ backgroundColor: computedPreview.basePrimary }}
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[var(--mh-navy)] leading-tight">{activePresetLabel}</p>
+              <p className="text-[10.5px] font-bold uppercase text-[var(--mh-muted)] tabular-nums">
+                {computedPreview.basePrimary}
+              </p>
+            </div>
+          </div>
+        </div>
+      </GlassCard>
+    );
+  }
+
   return (
     <GlassCard as="section" padding="md" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -158,7 +200,7 @@ export function BrandCustomizerSection({
           <p className="text-xs font-semibold text-[var(--mh-muted)]">
             {isPersonal
               ? 'Always light mode with automatic WCAG contrast. Saved privately to your account.'
-              : 'Set the default light-mode colour palette and main app icon across your school workspace.'}
+              : 'Managed by the Head Teacher or Admin. Applies automatically to every teacher, head teacher, and learner account in this school.'}
           </p>
         </div>
 

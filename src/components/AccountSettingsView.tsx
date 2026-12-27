@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import {
   CheckCircle2,
   Gauge,
@@ -35,6 +36,7 @@ import {
   verifyOtpAndResetPassword,
 } from '../lib/otpAuth';
 import { getStaffRolesMap, resolveStaffCategoryAndLabel } from '../lib/staffRoles';
+import { isHeadTeacher } from '../lib/teachHelpers';
 import { AppUpdateButton } from './PWAInstallButton';
 import { BrandCustomizerSection } from './BrandCustomizerSection';
 import { SignatoryPadSection } from './teach/SignatoryPadSection';
@@ -1025,8 +1027,28 @@ export function AccountSettingsView() {
         </div>
       </GlassCard>
 
-      {/* Personal Theme Colors & Main App Icon */}
-      <BrandCustomizerSection mode="personal" />
+      {/* School-wide Theme Color (read-only; controlled by Head Teacher / Admin) */}
+      <div className="space-y-2.5">
+        <BrandCustomizerSection
+          mode="school"
+          readOnly
+          readOnlyNote={
+            isHeadTeacher(profile) || isPlatformAdmin
+              ? 'Manage your school-wide theme colour in School Settings so it updates every account in your school.'
+              : 'Set by your Head Teacher or Administrator and applied automatically across all accounts in your school.'
+          }
+        />
+        {(isHeadTeacher(profile) || isPlatformAdmin) && (
+          <div className="flex justify-end">
+            <Link
+              to="/teach/settings"
+              className="btn-tonal !min-h-[42px] !px-4 text-xs inline-flex items-center gap-1.5"
+            >
+              <span>Open School Settings</span>
+            </Link>
+          </div>
+        )}
+      </div>
 
       {/* Email Notification Preferences (notification_preferences RLS) */}
       <GlassCard as="section" padding="md" className="space-y-3.5">

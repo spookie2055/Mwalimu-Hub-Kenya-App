@@ -112,6 +112,7 @@ export function TeachSettingsScreen() {
   const { docs: schoolDocs, loading, error: schoolError, refetch } = useDocs('school');
 
   const headTeacher = isHeadTeacher(profile);
+  const canEditSchoolBranding = headTeacher || isPlatformAdmin;
 
   const settingsDoc = useMemo(
     () => schoolDocs.find((d) => d.path === 'school/settings') ?? schoolDocs[0],
@@ -296,8 +297,31 @@ export function TeachSettingsScreen() {
           nextSeq: Math.max(1, Math.round(Number(admNextSeq) || 1)),
           allowOverride: admAllowOverride,
         },
-        brandTheme,
+        ...(canEditSchoolBranding ? { brandTheme } : {}),
       });
+
+      // Best-effort sync to school_theme_preferences so every account in this school shares the theme
+      if (canEditSchoolBranding) {
+        try {
+          const cleanTheme = sanitizeBrandThemeConfig(brandTheme);
+          await supabase.from('school_theme_preferences').upsert(
+            {
+              school_id: activeSchoolId,
+              preset_id: cleanTheme.presetId,
+              primary_hex: cleanTheme.primaryHex ?? null,
+              accent_hex: cleanTheme.accentHex ?? null,
+              tile_style: cleanTheme.tileStyle ?? 'clean',
+              app_icon_mode: cleanTheme.appIconMode,
+              custom_icon_url: cleanTheme.customIconUrl ?? null,
+              updated_by: profile?.id ?? null,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'school_id' }
+          );
+        } catch {
+          // Non-fatal: school/settings remains the primary persisted source
+        }
+      }
 
       // 2. Sync schools table (name, county, address, logo)
       const { error: schoolUpdateErr } = await supabase
@@ -512,14 +536,17 @@ export function TeachSettingsScreen() {
             <BrandCustomizerSection
               mode="school"
               value={brandTheme}
+              readOnly={!canEditSchoolBranding}
               schoolBadgeOverride={safeBadgePreview}
               schoolNameOverride={name || activeSchool?.name || 'Mwalimu Hub'}
               onChange={(next) => {
+                if (!canEditSchoolBranding) return;
                 setBrandTheme(next);
                 syncSchoolBrandContext({
                   brandTheme: next,
                   schoolBadgeUrl: safeBadgePreview,
                   schoolName: name || activeSchool?.name || 'Mwalimu Hub',
+                  schoolLocked: true,
                 });
               }}
             />
@@ -571,7 +598,7 @@ export function TeachSettingsScreen() {
                     type="checkbox"
                     checked={levelsOnly}
                     onChange={(e) => setLevelsOnly(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+                    className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
                   />
                 </label>
 
@@ -588,7 +615,7 @@ export function TeachSettingsScreen() {
                     type="checkbox"
                     checked={showPosition}
                     onChange={(e) => setShowPosition(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+                    className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
                   />
                 </label>
 
@@ -605,7 +632,7 @@ export function TeachSettingsScreen() {
                     type="checkbox"
                     checked={showPoints}
                     onChange={(e) => setShowPoints(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+                    className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
                   />
                 </label>
 
@@ -622,7 +649,7 @@ export function TeachSettingsScreen() {
                     type="checkbox"
                     checked={showRemarks}
                     onChange={(e) => setShowRemarks(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+                    className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
                   />
                 </label>
               </div>
@@ -719,7 +746,7 @@ export function TeachSettingsScreen() {
                   type="checkbox"
                   checked={admAllowOverride}
                   onChange={(e) => setAdmAllowOverride(e.target.checked)}
-                  className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+                  className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
                 />
               </label>
             </GlassCard>
@@ -768,7 +795,7 @@ export function TeachSettingsScreen() {
                 setDataSaver(e.target.checked);
                 showSuccess(e.target.checked ? 'Data saver enabled.' : 'Data saver disabled.');
               }}
-              className="h-5 w-5 rounded accent-[#0029b7] shrink-0"
+              className="h-5 w-5 rounded accent-[var(--mh-primary)] shrink-0"
             />
           </label>
 
