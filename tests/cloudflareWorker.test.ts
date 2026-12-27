@@ -158,7 +158,7 @@ test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API
   assert.ok((apiRes.headers.get('content-type') || '').includes('application/json'));
 });
 
-test('worker forwards API requests using the backendOrigin binding', async () => {
+test('worker forwards API requests using the BACKEND_ORIGIN binding', async () => {
   const originalFetch = globalThis.fetch;
   let capturedUrl = '';
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -171,7 +171,7 @@ test('worker forwards API requests using the backendOrigin binding', async () =>
       new Request('https://mwalimuhubtool.online/api/example?enabled=true'),
       {
         ASSETS: createMockAssets(),
-        backendOrigin: 'https://api.example.com/',
+        BACKEND_ORIGIN: 'https://api.example.com/',
       }
     );
     assert.equal(res.status, 200);
@@ -197,7 +197,7 @@ test('worker does not proxy Express API routes to a Supabase project origin', as
       new Request('https://mwalimuhubtool.online/api/example'),
       {
         ASSETS: createMockAssets(),
-        backendOrigin: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
+        BACKEND_ORIGIN: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
       }
     );
     assert.equal(res.status, 501);
