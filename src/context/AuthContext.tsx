@@ -68,6 +68,40 @@ function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+function isUnavailableFallbackStatus(status: number, bodyError?: string): boolean {
+  if (status === 404 || status === 405 || status === 501) return true;
+  const lower = (bodyError || '').toLowerCase();
+  return lower.includes('backend_origin') || lower.includes('not yet migrated');
+}
+
 function readCachedProfile(userId: string): UserProfile | null {
   try {
     const raw = localStorage.getItem(`${PROFILE_CACHE_PREFIX}${userId}`);
@@ -381,12 +415,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               token = sessionData.session?.access_token;
             }
             if (token) {
-              const res = await fetch(profileApiUrl, {
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                  ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+              const res = await fetchWithTimeout(
+                profileApiUrl,
+                {
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                    ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+                  },
                 },
-              });
+                6000
+              );
               if (res.ok) {
                 const payload = (await res.json().catch(() => ({}))) as { profile?: UserProfile };
                 if (payload.profile && payload.profile.id === userId) {
@@ -498,6 +536,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!mounted) return;
         if (profileRef.current?.id === nextSession.user.id && event === 'TOKEN_REFRESHED') {
           return;
+        }
+        // Clear any stale profileError from a previous account once a new user signs in
+        if (profileRef.current && profileRef.current.id !== nextSession.user.id) {
+          setProfile(null);
+          setProfileError(null);
         }
         fetchProfile(
           nextSession.user.id,
@@ -612,6 +655,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string): Promise<UserProfile> => {
       explicitSignOutRef.current = false;
       setSessionExpired(false);
+      setProfileError(null);
+      profileInFlightRef.current = null;
       if (typeof window !== 'undefined') {
         saveLiveServerOrigin(window.location.origin);
       }
@@ -631,10 +676,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           if (attempt > 0) await sleepMs(260);
           try {
-            const { data, error } = await supabase.auth.signInWithPassword({
-              email,
-              password,
-            });
+            const { data, error } = await withTimeout(
+              supabase.auth.signInWithPassword({
+                email,
+                password,
+              }),
+              12_000,
+              'Sign-in timed out. Please check your connection and try again.'
+            );
             if (!error && data.user && data.session) {
               signedUser = data.user;
               signedSession = data.session;
@@ -666,24 +715,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const serverSignInUrl = resolveServerApiUrl('/api/auth/sign-in');
         if (serverSignInUrl) {
           try {
-            const res = await fetch(serverSignInUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+            const res = await fetchWithTimeout(
+              serverSignInUrl,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(SUPABASE_ANON_KEY ? { 'x-supabase-apikey': SUPABASE_ANON_KEY } : {}),
+                },
+                body: JSON.stringify({
+                  identifier: username.trim(),
+                  password,
+                }),
               },
-              body: JSON.stringify({
-                identifier: username.trim(),
-                password,
-              }),
-            });
-            const body = (await res.json().catch(() => ({}))) as {
-              error?: string;
-              code?: string;
-              session?: Session;
-              user?: User;
-              profile?: UserProfile;
-            };
+              8000
+            );
+            const isHtml = (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
+            const body = isHtml
+              ? {}
+              : ((await res.json().catch(() => ({}))) as {
+                  error?: string;
+                  code?: string;
+                  session?: Session;
+                  user?: User;
+                  profile?: UserProfile;
+                });
             if (res.ok && body.session?.access_token && body.session?.refresh_token) {
               const { data: setData, error: setErr } = await supabase.auth.setSession({
                 access_token: body.session.access_token,
@@ -710,12 +766,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   return body.profile;
                 }
               }
-            } else if (body.error) {
-              lastError = {
-                message: body.error,
-                status: res.status,
-                code: body.code,
-              };
+            } else if (
+              !isHtml &&
+              !isUnavailableFallbackStatus(res.status, body.error) &&
+              body.error
+            ) {
+              // Never overwrite a real invalid-credentials error with a transient gateway error from the optional fallback
+              if (!(sawInvalidCredentials && res.status >= 500)) {
+                lastError = {
+                  message: body.error,
+                  status: res.status,
+                  code: body.code,
+                };
+              }
               if (res.status === 401 || isInvalidCredentialsError(body.error)) {
                 sawInvalidCredentials = true;
               }
@@ -727,7 +790,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (!signedUser || !signedSession) {
-        if (sawInvalidCredentials && (!lastError || isInvalidCredentialsError(lastError))) {
+        if (sawInvalidCredentials) {
           throw new Error('Incorrect username or password.');
         }
         throw new Error(formatServerError(lastError || 'Sign in failed.'));
@@ -736,12 +799,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hadSessionRef.current = true;
       setSession(signedSession);
       setUser(signedUser);
-      const loadedProfile = await fetchProfile(
-        signedUser.id,
-        signedUser,
-        signedSession.access_token
-      );
+      let loadedProfile: UserProfile | null = null;
+      try {
+        loadedProfile = await withTimeout(
+          fetchProfile(signedUser.id, signedUser, signedSession.access_token),
+          12_000,
+          'Profile lookup timed out. Please try signing in again.'
+        );
+      } catch (profileErr) {
+        // Roll back partial auth state so the user stays on Sign In and can try another account
+        explicitSignOutRef.current = true;
+        hadSessionRef.current = false;
+        profileInFlightRef.current = null;
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+        setProfileError(null);
+        syncDocsSchoolId(null);
+        explicitSignOutRef.current = false;
+        throw profileErr;
+      }
       if (!loadedProfile) {
+        explicitSignOutRef.current = true;
+        hadSessionRef.current = false;
+        profileInFlightRef.current = null;
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+        setProfileError(null);
+        syncDocsSchoolId(null);
+        explicitSignOutRef.current = false;
         throw new Error('Your account profile could not be loaded.');
       }
       rotateAnalyticsSession();
@@ -759,28 +848,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     explicitSignOutRef.current = true;
     hadSessionRef.current = false;
+    profileInFlightRef.current = null;
     trackAnalyticsEvent({
       type: 'logout',
       path: typeof window !== 'undefined' ? window.location.pathname || '/' : '/',
       label: 'Signed out manually',
       flushImmediately: true,
     });
-    await flushAnalyticsQueue().catch(() => {});
+    void flushAnalyticsQueue().catch(() => {});
     if (profile?.id) {
       setStoredSchoolChoice(profile.id, null);
       clearCachedProfile(profile.id);
     }
-    setSessionExpired(false);
-    setReturnToPath(null);
-    setSchools([]);
-    setSchoolsError(null);
-    setSelectedSchoolIdState(null);
-    await supabase.auth.signOut();
-    setSession(null);
-    setUser(null);
-    setProfile(null);
-    setProfileError(null);
-    syncDocsSchoolId(null);
+    try {
+      await withTimeout(supabase.auth.signOut(), 4000, 'Sign out timed out');
+    } catch {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    } finally {
+      setSessionExpired(false);
+      setReturnToPath(null);
+      setSchools([]);
+      setSchoolsError(null);
+      setSelectedSchoolIdState(null);
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      setProfileError(null);
+      syncDocsSchoolId(null);
+    }
   }, [profile?.id]);
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {

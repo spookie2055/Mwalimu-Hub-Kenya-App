@@ -547,11 +547,14 @@ export function RoleRouter() {
             </Routes>
           </Suspense>
         )}
-        {!showSplash && mountAssistant && (
-          <Suspense fallback={null}>
-            <WafulaAssistantWidget />
-          </Suspense>
-        )}
+        {!showSplash &&
+          mountAssistant &&
+          location.pathname !== '/' &&
+          location.pathname !== '/login' && (
+            <Suspense fallback={null}>
+              <WafulaAssistantWidget />
+            </Suspense>
+          )}
       </>
     );
   }

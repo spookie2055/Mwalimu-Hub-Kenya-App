@@ -200,8 +200,12 @@ export function resolveSupabaseServerConfig(env) {
   if (rawUrl && /^https:\/\//i.test(rawUrl) && !isPlaceholder(rawUrl)) {
     url = rawUrl.replace(/\/+$/, '');
   }
+  const isPublishableKeyAsService = /^sb_publishable_/i.test(serviceRoleKey);
   const validServiceKey =
-    serviceRoleKey && serviceRoleKey.length >= 20 && !isPlaceholder(serviceRoleKey)
+    serviceRoleKey &&
+    serviceRoleKey.length >= 20 &&
+    !isPlaceholder(serviceRoleKey) &&
+    !isPublishableKeyAsService
       ? serviceRoleKey
       : '';
   const validAnonKey =
@@ -216,6 +220,7 @@ export function resolveSupabaseServerConfig(env) {
     serviceRoleKey: validServiceKey,
     anonKey: validAnonKey || validServiceKey,
     missing,
+    isPublishableKeyAsService,
     isConfigured: missing.length === 0,
   };
 }
@@ -1085,6 +1090,19 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
   // Verify server-side Supabase credentials
   const sb = resolveSupabaseServerConfig(env);
   if (!sb.isConfigured) {
+    if (sb.isPublishableKeyAsService) {
+      return jsonResp(
+        {
+          ok: false,
+          code: 'supabase_invalid_service_key',
+          error:
+            'SUPABASE_SERVICE_ROLE_KEY is currently set to a publishable (sb_publishable_...) key. Replace it with your Supabase Secret / service_role key (sb_secret_... or legacy service_role JWT) as an encrypted Cloudflare Worker Secret.',
+          missing: sb.missing,
+        },
+        503,
+        corsHeaders
+      );
+    }
     return jsonResp(
       {
         ok: false,

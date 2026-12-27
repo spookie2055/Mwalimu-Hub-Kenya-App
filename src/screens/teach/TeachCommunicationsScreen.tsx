@@ -17,6 +17,7 @@ import {
   Send,
   Smartphone,
   Trash2,
+  User,
   UserCheck,
   Users,
   Wallet,
@@ -539,9 +540,13 @@ export function TeachCommunicationsScreen({
     return sortGrades(Array.from(map.values()));
   }, [activeLearners, assignEntries]);
 
-  // Bulk SMS compose state
+  // SMS compose state (supports one contact or bulk groups)
   const [smsAudience, setSmsAudience] = useState<SmsAudienceGroup>('parents');
   const [smsGradeFilter, setSmsGradeFilter] = useState<string>('all');
+  const [smsSingleQuery, setSmsSingleQuery] = useState('');
+  const [smsSinglePhone, setSmsSinglePhone] = useState('');
+  const [smsSingleName, setSmsSingleName] = useState('');
+  const [smsSingleGroup, setSmsSingleGroup] = useState<'parent' | 'teacher'>('parent');
   const [smsMessage, setSmsMessage] = useState('');
   const [smsSending, setSmsSending] = useState(false);
 
@@ -607,15 +612,88 @@ export function TeachCommunicationsScreen({
     };
   }, [parentPool, teacherPool]);
 
+  const allSchoolContactsForSms = useMemo(() => {
+    const seen = new Map<string, SmsRecipient>();
+    for (const l of activeLearners) {
+      const e164 = normalizeKenyanPhone(l.parentPhoneRaw);
+      if (e164 && !seen.has(e164)) {
+        seen.set(e164, {
+          phone: e164,
+          name: `${l.name}'s parent`,
+          group: 'parent',
+        });
+      }
+    }
+    for (const r of teacherPool.valid) {
+      if (!seen.has(r.phone)) seen.set(r.phone, r);
+    }
+    return Array.from(seen.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [activeLearners, teacherPool.valid]);
+
+  const filteredSingleContacts = useMemo(() => {
+    const q = smsSingleQuery.trim().toLowerCase();
+    if (!q) return allSchoolContactsForSms.slice(0, 8);
+    const digits = q.replace(/\D/g, '');
+    return allSchoolContactsForSms
+      .filter((c) => {
+        const nameMatch = (c.name || '').toLowerCase().includes(q);
+        const phoneMatch =
+          c.phone.toLowerCase().includes(q) || (digits.length >= 3 && c.phone.includes(digits));
+        return nameMatch || phoneMatch;
+      })
+      .slice(0, 8);
+  }, [allSchoolContactsForSms, smsSingleQuery]);
+
+  const normalizedSinglePhone = useMemo(
+    () => normalizeKenyanPhone(smsSinglePhone),
+    [smsSinglePhone]
+  );
+
+  const singleRecipients = useMemo<SmsRecipient[]>(
+    () =>
+      normalizedSinglePhone
+        ? [
+            {
+              phone: normalizedSinglePhone,
+              name: smsSingleName.trim() || normalizedSinglePhone,
+              group: smsSingleGroup,
+            },
+          ]
+        : [],
+    [normalizedSinglePhone, smsSingleName, smsSingleGroup]
+  );
+
+  const openSingleSmsComposer = useCallback(
+    (contact?: { phone: string; name?: string; group?: 'parent' | 'teacher' }) => {
+      setMainTab('sms');
+      setSmsAudience('single');
+      setSmsConfirmStep(false);
+      setLastSmsOutcome(null);
+      if (contact) {
+        const normalized = normalizeKenyanPhone(contact.phone);
+        setSmsSinglePhone(normalized || contact.phone);
+        setSmsSingleName(contact.name || '');
+        setSmsSingleGroup(contact.group || 'parent');
+        setSmsSingleQuery('');
+      }
+      setSmsComposeOpen(true);
+    },
+    []
+  );
+
   const activeSmsRecipients =
-    smsAudience === 'parents'
+    smsAudience === 'single'
+      ? singleRecipients
+      : smsAudience === 'parents'
       ? parentPool.valid
       : smsAudience === 'teachers'
       ? teacherPool.valid
       : allPool.valid;
 
   const missingSmsPhonesCount =
-    smsAudience === 'parents'
+    smsAudience === 'single'
+      ? 0
+      : smsAudience === 'parents'
       ? parentPool.missingCount
       : smsAudience === 'teachers'
       ? teacherPool.missingCount
@@ -651,18 +729,22 @@ export function TeachCommunicationsScreen({
       return;
     }
     if (activeSmsRecipients.length === 0) {
-      showError('No valid phone numbers found for the selected audience.');
+      showError(
+        smsAudience === 'single'
+          ? 'Select a contact or enter a valid phone number first.'
+          : 'No valid phone numbers found for the selected audience.'
+      );
       return;
     }
     if (headTeacher && estimatedSmsCostKes > walletBalanceKes) {
       showError(
-        `Top up KSh ${shortfallKes.toFixed(2)} to send this batch (KSh ${estimatedSmsCostKes.toFixed(2)} needed).`
+        `Top up KSh ${shortfallKes.toFixed(2)} to send this SMS (KSh ${estimatedSmsCostKes.toFixed(2)} needed).`
       );
       openTopUpSheet(Math.max(100, shortfallKes));
       return;
     }
 
-    // Require explicit pre-send confirmation before submitting batch
+    // Require explicit pre-send confirmation before submitting
     if (!smsConfirmStep) {
       setLastSmsOutcome(null);
       setSmsConfirmStep(true);
@@ -694,8 +776,14 @@ export function TeachCommunicationsScreen({
             'Provider responded in simulation mode. No real SMS was sent and wallet was not charged.'
         );
       } else {
+        const singleTarget =
+          smsAudience === 'single'
+            ? smsSingleName.trim() || normalizedSinglePhone || 'contact'
+            : null;
         showSuccess(
-          `Submitted ${res.sentCount} SMS (${res.totalSegments ?? res.segments} unit(s)) via ${res.providerName || activeSmsProviderName}. Charged KSh ${res.chargedKes.toFixed(2)}.`
+          singleTarget
+            ? `Sent SMS to ${singleTarget} (${res.totalSegments ?? res.segments} unit(s)) via ${res.providerName || activeSmsProviderName}. Charged KSh ${res.chargedKes.toFixed(2)}.`
+            : `Submitted ${res.sentCount} SMS (${res.totalSegments ?? res.segments} unit(s)) via ${res.providerName || activeSmsProviderName}. Charged KSh ${res.chargedKes.toFixed(2)}.`
         );
         setSmsMessage('');
       }
@@ -1062,7 +1150,7 @@ export function TeachCommunicationsScreen({
             style={{ fontFamily: 'var(--font-head)' }}
           >
             <MessageSquareText className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">Bulk SMS</span>
+            <span className="truncate">SMS</span>
           </button>
           <button
             type="button"
@@ -1204,24 +1292,38 @@ export function TeachCommunicationsScreen({
               </GlassCard>
             )}
 
-            {/* [UX] Collapsed Send Bulk SMS Trigger Bar (form opens in Sheet) */}
+            {/* [UX] Collapsed Send SMS Trigger Bar (supports single contact or bulk) */}
             <GlassCard padding="md" className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-[var(--font-head)] text-sm sm:text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-                  Broadcast Bulk SMS
+                  Send SMS
                 </h3>
                 <p className="text-xs font-semibold text-[var(--mh-muted)]">
-                  Reach parents, teachers, or the whole school quickly.
+                  Message one contact or broadcast to parents, teachers, or everyone.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSmsComposeOpen(true)}
-                className="btn-primary !min-h-[46px] !px-4 text-xs inline-flex items-center gap-1.5 shrink-0"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                <span>Send Bulk SMS</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openSingleSmsComposer()}
+                  className="btn-tonal !min-h-[46px] !px-3.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <User className="h-4 w-4" aria-hidden="true" />
+                  <span>One Contact</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (smsAudience === 'single') setSmsAudience('parents');
+                    setSmsConfirmStep(false);
+                    setSmsComposeOpen(true);
+                  }}
+                  className="btn-primary !min-h-[46px] !px-4 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>Bulk SMS</span>
+                </button>
+              </div>
             </GlassCard>
 
             {/* Head Teacher Only Wallet & SMS History */}
@@ -1706,13 +1808,34 @@ export function TeachCommunicationsScreen({
 
                       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-semibold">
                         {contact.phone && (
-                          <a
-                            href={`tel:${contact.phone.replace(/\s+/g, '')}`}
-                            className="inline-flex items-center gap-1 text-[var(--mh-primary)] hover:underline num"
-                          >
-                            <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span>{contact.phone}</span>
-                          </a>
+                          <div className="inline-flex flex-wrap items-center gap-2">
+                            <a
+                              href={`tel:${contact.phone.replace(/\s+/g, '')}`}
+                              className="inline-flex items-center gap-1 text-[var(--mh-primary)] hover:underline num"
+                            >
+                              <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>{contact.phone}</span>
+                            </a>
+                            {normalizeKenyanPhone(contact.phone) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSingleSmsComposer({
+                                    phone: contact.phone,
+                                    name:
+                                      contact.kind === 'staff'
+                                        ? contact.name
+                                        : `${contact.name}'s parent`,
+                                    group: contact.kind === 'staff' ? 'teacher' : 'parent',
+                                  })
+                                }
+                                className="!min-h-[30px] px-2.5 rounded-full bg-[var(--mh-me-bg)] text-[var(--mh-primary)] hover:opacity-90 inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+                              >
+                                <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>SMS</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                         {contact.email && (
                           <a
@@ -1945,7 +2068,7 @@ export function TeachCommunicationsScreen({
           </form>
         </Sheet>
 
-        {/* [UX] Collapsed Send Bulk SMS Composer Sheet */}
+        {/* [UX] Collapsed Send SMS Composer Sheet (Single contact or Bulk) */}
         <Sheet
           open={smsComposeOpen}
           onClose={() => {
@@ -1954,15 +2077,21 @@ export function TeachCommunicationsScreen({
               setSmsConfirmStep(false);
             }
           }}
-          title="Send Bulk SMS"
+          title={smsAudience === 'single' ? 'Send Single SMS' : 'Send Bulk SMS'}
           subtitle={`KSh ${unitCostKes.toFixed(2)} per SMS unit · ${activeSmsProviderName}`}
         >
           <form onSubmit={handleSendBulkSms} className="space-y-4" noValidate>
             <div className="space-y-1.5">
               <label className="mh-label block">Recipients</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
+                    {
+                      id: 'single',
+                      label: 'One Contact',
+                      count: singleRecipients.length,
+                      icon: User,
+                    },
                     { id: 'parents', label: 'Parents', count: parentPool.valid.length, icon: Users },
                     { id: 'teachers', label: 'Teachers', count: teacherPool.valid.length, icon: UserCheck },
                     { id: 'all', label: 'All', count: allPool.valid.length, icon: Send },
@@ -1998,6 +2127,133 @@ export function TeachCommunicationsScreen({
                 })}
               </div>
             </div>
+
+            {smsAudience === 'single' && (
+              <div className="space-y-3 rounded-[16px] border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 dark:bg-white/5 p-3">
+                {normalizedSinglePhone ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-white dark:bg-slate-900/80 border border-[var(--mh-line-strong)] px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+                        {smsSingleName.trim() || 'Direct recipient'}
+                      </p>
+                      <p className="text-xs font-semibold text-[var(--mh-primary)] num">
+                        {normalizedSinglePhone}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSmsSinglePhone('');
+                        setSmsSingleName('');
+                        setSmsConfirmStep(false);
+                      }}
+                      className="btn-tonal !min-h-[34px] !px-3 !text-xs"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label htmlFor="sms-single-phone" className="text-[11px] font-bold text-[var(--mh-muted)] block">
+                      Phone number
+                    </label>
+                    <input
+                      id="sms-single-phone"
+                      type="tel"
+                      inputMode="tel"
+                      value={smsSinglePhone}
+                      onChange={(e) => {
+                        setSmsSinglePhone(e.target.value);
+                        setSmsConfirmStep(false);
+                      }}
+                      placeholder="0712 345 678"
+                      className="w-full !min-h-[44px] !text-sm"
+                    />
+                    {smsSinglePhone.trim() && !normalizedSinglePhone && (
+                      <p className="text-[11px] font-semibold text-[#8f413f]">
+                        Enter a valid Kenyan number (e.g. 0712345678 or +254712345678).
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="sms-single-name" className="text-[11px] font-bold text-[var(--mh-muted)] block">
+                      Contact name (optional)
+                    </label>
+                    <input
+                      id="sms-single-name"
+                      type="text"
+                      value={smsSingleName}
+                      onChange={(e) => {
+                        setSmsSingleName(e.target.value);
+                        setSmsConfirmStep(false);
+                      }}
+                      placeholder="e.g. Jane Wanjiku"
+                      className="w-full !min-h-[44px] !text-sm"
+                    />
+                  </div>
+                </div>
+
+                {allSchoolContactsForSms.length > 0 && (
+                  <div className="space-y-2 pt-1 border-t border-[var(--mh-line)]">
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-[var(--mh-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={smsSingleQuery}
+                        onChange={(e) => setSmsSingleQuery(e.target.value)}
+                        placeholder="Search saved parents or teachers..."
+                        className="w-full !min-h-[40px] !pl-8 !text-xs"
+                      />
+                    </div>
+                    <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                      {filteredSingleContacts.map((c) => {
+                        const isSelected = normalizedSinglePhone === c.phone;
+                        return (
+                          <button
+                            key={c.phone}
+                            type="button"
+                            onClick={() => {
+                              setSmsSinglePhone(c.phone);
+                              setSmsSingleName(c.name || '');
+                              setSmsSingleGroup(c.group);
+                              setSmsConfirmStep(false);
+                            }}
+                            className={`w-full !min-h-[40px] px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-left text-xs transition ${
+                              isSelected
+                                ? 'bg-[var(--mh-primary)] text-white'
+                                : 'bg-white/90 dark:bg-slate-900/60 hover:bg-[var(--mh-me-bg)]/60 text-[var(--mh-text)]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold block truncate">{c.name || c.phone}</span>
+                              <span className={`num text-[11px] ${isSelected ? 'text-white/85' : 'text-[var(--mh-muted)]'}`}>
+                                {c.phone}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[var(--mh-bg-2)] dark:bg-white/10 text-[var(--mh-muted)]'
+                              }`}
+                            >
+                              {c.group === 'teacher' ? 'Teacher' : 'Parent'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {filteredSingleContacts.length === 0 && (
+                        <p className="text-[11px] font-semibold text-[var(--mh-muted)] text-center py-2">
+                          No matching saved contacts — type the phone number above.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {smsAudience === 'parents' && (
               <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -2046,7 +2302,7 @@ export function TeachCommunicationsScreen({
                     type="button"
                     onClick={() => {
                       setSmsMessage(tpl.text);
-                      if (tpl.audience) setSmsAudience(tpl.audience);
+                      if (tpl.audience && smsAudience !== 'single') setSmsAudience(tpl.audience);
                       setSmsConfirmStep(false);
                     }}
                     className="min-h-[34px] px-3 rounded-full bg-[var(--mh-bg)] dark:bg-white/10 border border-[var(--mh-line)] text-[11px] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] whitespace-nowrap"
@@ -2100,10 +2356,29 @@ export function TeachCommunicationsScreen({
             {smsConfirmStep && !smsSending && (
               <div className="rounded-[14px] border border-[var(--mh-primary)]/30 bg-[var(--mh-primary)]/5 px-3.5 py-3 space-y-1.5 text-xs">
                 <p className="font-extrabold text-[var(--mh-navy)]">
-                  Confirm SMS batch before sending
+                  {smsAudience === 'single'
+                    ? 'Confirm SMS before sending'
+                    : 'Confirm SMS batch before sending'}
                 </p>
                 <p className="text-[var(--mh-text)] font-medium">
-                  Sending to <strong>{activeSmsRecipients.length}</strong> recipient(s) ({activeSmsRecipients.length * smsSegments} total SMS units at KSh {unitCostKes.toFixed(2)}/unit). Estimated charge: <strong>KSh {estimatedSmsCostKes.toFixed(2)}</strong>. Balance after: <strong>KSh {Math.max(0, estimatedRemainingKes).toFixed(2)}</strong>.
+                  {smsAudience === 'single' ? (
+                    <>
+                      Sending to{' '}
+                      <strong>{smsSingleName.trim() || normalizedSinglePhone}</strong> (
+                      <span className="num">{normalizedSinglePhone}</span>, {smsSegments} SMS unit(s) at KSh{' '}
+                      {unitCostKes.toFixed(2)}/unit). Estimated charge:{' '}
+                      <strong>KSh {estimatedSmsCostKes.toFixed(2)}</strong>. Balance after:{' '}
+                      <strong>KSh {Math.max(0, estimatedRemainingKes).toFixed(2)}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Sending to <strong>{activeSmsRecipients.length}</strong> recipient(s) (
+                      {activeSmsRecipients.length * smsSegments} total SMS units at KSh{' '}
+                      {unitCostKes.toFixed(2)}/unit). Estimated charge:{' '}
+                      <strong>KSh {estimatedSmsCostKes.toFixed(2)}</strong>. Balance after:{' '}
+                      <strong>KSh {Math.max(0, estimatedRemainingKes).toFixed(2)}</strong>.
+                    </>
+                  )}
                 </p>
                 <p className="text-[11px] text-[var(--mh-muted)]">
                   Actual charge reconciles against accepted units reported by {activeSmsProviderName}. Any excess reservation is refunded automatically.

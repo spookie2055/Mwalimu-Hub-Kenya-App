@@ -310,6 +310,23 @@ test('Public Library returns honest 503 when Supabase Worker secrets are missing
   assert.deepEqual(body.missing, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']);
 });
 
+test('Public Library rejects sb_publishable_ key passed as SUPABASE_SERVICE_ROLE_KEY with clear 503', async () => {
+  const res = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/public-library/resources'),
+    {
+      ASSETS: MOCK_ENV.ASSETS,
+      SUPABASE_URL: 'https://testproj.supabase.co',
+      SUPABASE_ANON_KEY: 'sb_publishable_fake_anon_key_123456',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_publishable_fake_anon_key_123456',
+    }
+  );
+  assert.equal(res.status, 503);
+  const body = (await res.json()) as { ok: boolean; code: string; error: string };
+  assert.equal(body.ok, false);
+  assert.equal(body.code, 'supabase_invalid_service_key');
+  assert.match(body.error, /service_role|sb_secret_/i);
+});
+
 test('Worker ignores bare supabase.co URL mistakenly configured as BACKEND_ORIGIN', async () => {
   const { fakeFetch } = createFakeSupabase();
   const prevFetch = globalThis.fetch;

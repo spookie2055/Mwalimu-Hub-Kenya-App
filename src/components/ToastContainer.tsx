@@ -3,7 +3,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { useToast } from '../context/ToastContext';
 
 export function ToastContainer() {
-  const { toasts, dismissToast } = useToast();
+  const { toasts, dismissToast, pauseToast, resumeToast } = useToast();
 
   if (toasts.length === 0 || typeof document === 'undefined') return null;
 
@@ -11,7 +11,7 @@ export function ToastContainer() {
   return createPortal(
     <div
       aria-live="polite"
-      className="fixed top-[calc(12px+env(safe-area-inset-top,0px))] left-3 right-3 min-[600px]:left-auto min-[600px]:right-5 min-[600px]:w-[390px] z-[120] flex flex-col gap-2 pointer-events-none print:hidden"
+      className="fixed top-[calc(12px+env(safe-area-inset-top,0px))] left-3 right-3 min-[600px]:left-auto min-[600px]:right-5 min-[600px]:w-[380px] z-[120] flex flex-col gap-2 pointer-events-none print:hidden"
     >
       {toasts.map((toast) => {
         const isError = toast.type === 'error';
@@ -21,30 +21,34 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            role={isError || isWarning ? 'alert' : 'status'}
-            className={`pointer-events-auto m3-toast-enter flex items-center gap-3 rounded-[16px] px-4 py-3 shadow-xl border backdrop-blur-md text-white ${
+            role="status"
+            onMouseEnter={() => pauseToast(toast.id)}
+            onMouseLeave={() => resumeToast(toast.id)}
+            onFocus={() => pauseToast(toast.id)}
+            onBlur={() => resumeToast(toast.id)}
+            className={`pointer-events-auto m3-toast-enter flex items-center gap-2.5 rounded-[16px] px-3.5 py-2.5 shadow-lg border backdrop-blur-md text-white transition-opacity duration-200 ${
               isError
-                ? 'bg-[#7f1d1d]/95 border-[#fca5a5]/35'
+                ? 'bg-[#2c2226]/92 border-rose-200/25'
                 : isWarning
-                ? 'bg-[#78350f]/95 border-[#fcd34d]/35'
+                ? 'bg-[#2f2a20]/92 border-amber-200/25'
                 : isSuccess
-                ? 'bg-[#0b3b2e]/95 border-[#5eead4]/25'
-                : 'bg-[#0d1b5e]/95 border-white/15'
+                ? 'bg-[#12332a]/92 border-emerald-200/25'
+                : 'bg-[#162344]/92 border-white/15'
             }`}
           >
             <span className="shrink-0">
               {isError ? (
-                <AlertCircle className="h-4 w-4 text-[#fca5a5]" aria-hidden="true" />
+                <AlertCircle className="h-4 w-4 text-rose-200" aria-hidden="true" />
               ) : isWarning ? (
-                <AlertTriangle className="h-4 w-4 text-[#fcd34d]" aria-hidden="true" />
+                <AlertTriangle className="h-4 w-4 text-amber-200" aria-hidden="true" />
               ) : isSuccess ? (
-                <CheckCircle2 className="h-4 w-4 text-[#5eead4]" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-200" aria-hidden="true" />
               ) : (
-                <Info className="h-4 w-4 text-[#93c5fd]" aria-hidden="true" />
+                <Info className="h-4 w-4 text-sky-200" aria-hidden="true" />
               )}
             </span>
 
-            <p className="flex-1 text-xs sm:text-sm leading-snug font-semibold text-white break-words">
+            <p className="flex-1 text-xs sm:text-[13px] leading-snug font-medium text-white/95 break-words">
               {toast.message}
             </p>
 
@@ -55,7 +59,7 @@ export function ToastContainer() {
                   toast.onAction?.();
                   dismissToast(toast.id);
                 }}
-                className="min-h-[38px] px-2.5 rounded-[10px] text-xs font-extrabold uppercase tracking-wide text-[#fcd34d] active:bg-white/10 shrink-0"
+                className="min-h-[34px] px-2.5 rounded-[10px] text-xs font-bold uppercase tracking-wide text-amber-200 hover:bg-white/10 active:bg-white/15 shrink-0"
               >
                 {toast.actionLabel}
               </button>
@@ -65,9 +69,9 @@ export function ToastContainer() {
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label="Dismiss notification"
-              className="min-h-[38px] min-w-[38px] -mr-1.5 flex items-center justify-center rounded-full text-white/80 hover:bg-white/10 active:bg-white/15 shrink-0"
+              className="min-h-[34px] min-w-[34px] -mr-1 flex items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 active:bg-white/15 shrink-0"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         );

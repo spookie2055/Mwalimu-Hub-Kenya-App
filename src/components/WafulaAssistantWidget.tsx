@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Minimize2, Sparkles } from 'lucide-react';
+import { Minimize2 } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { clearWafulaHistory } from '../lib/wafulaAssistantApi';
@@ -20,8 +20,9 @@ export function openWafulaAssistant(): void {
 /**
  * Floating "Ask Wafula" AI assistant button and popup drawer.
  * Accessible everywhere — signed in OR signed out (no login required).
- * Public chats clear automatically whenever the drawer is closed.
- * Automatically stacks cleanly above any page-level <Fab /> (+ Add button).
+ * Hidden on the login screen (which already has a dedicated Wafula AI button)
+ * and on dedicated full-page Wafula screens.
+ * Minimizes to a compact circular frame showing just the Wafula bird.
  */
 export function WafulaAssistantWidget() {
   const [open, setOpen] = useState(false);
@@ -35,21 +36,29 @@ export function WafulaAssistantWidget() {
     setOpen(false);
   };
 
+  const handleMinimize = () => {
+    setMinimized(true);
+    setOpen(false);
+  };
+
   useEffect(() => {
     const handler = () => setOpen(true);
     window.addEventListener(OPEN_EVENT, handler);
     return () => window.removeEventListener(OPEN_EVENT, handler);
   }, []);
 
-  // Hide floating button on dedicated full-page Wafula screens so it never overlaps the composer
+  // Hide floating button on dedicated full-page Wafula screens and on the login card
+  // (the Sign In screen already provides a Wafula AI button)
   const isFullPageWafula =
     location.pathname === '/wafula' ||
     location.pathname === '/library-assistant' ||
     location.pathname === '/teach/wafula' ||
     location.pathname === '/teach/wafula-admin' ||
     location.pathname === '/learn/wafula';
+  const isLoginScreenWithButton =
+    !user && (location.pathname === '/' || location.pathname === '/login');
 
-  if (isFullPageWafula) return null;
+  if (isFullPageWafula || isLoginScreenWithButton) return null;
 
   const launcherBottomClass = hasFab
     ? 'bottom-[calc(162px+env(safe-area-inset-bottom,0px))] min-[600px]:bottom-[100px]'
@@ -62,17 +71,15 @@ export function WafulaAssistantWidget() {
           className={`fixed right-3.5 min-[600px]:right-5 z-30 print:hidden transition-[bottom] duration-200 ${launcherBottomClass}`}
         >
           {minimized ? (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setMinimized(false)}
-                title="Show Wafula mascot"
-                aria-label="Show Wafula AI Assistant"
-                className="h-11 w-11 rounded-full bg-white/95 dark:bg-slate-900/95 border border-[#cde3ff] dark:border-slate-700 shadow-md inline-flex items-center justify-center text-[var(--mh-primary)] hover:scale-105 transition-transform"
-              >
-                <Sparkles className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              title="Ask Wafula AI"
+              aria-label="Open Wafula AI Assistant"
+              className="h-12 w-12 min-h-[48px] min-w-[48px] rounded-full bg-white/96 dark:bg-slate-900/96 border border-[#cde3ff] dark:border-slate-700 shadow-[0_10px_24px_-8px_rgba(37,99,235,0.38)] p-0.5 inline-flex items-center justify-center hover:scale-105 active:scale-95 transition-transform mh-bounce-tap"
+            >
+              <WafulaAvatar size={40} state="idle" />
+            </button>
           ) : (
             <div className="flex items-center gap-1">
               <button
@@ -95,8 +102,8 @@ export function WafulaAssistantWidget() {
                 type="button"
                 onClick={() => setMinimized(true)}
                 title="Minimize Wafula"
-                aria-label="Minimize Wafula"
-                className="h-9 w-9 min-h-0 rounded-full bg-white/90 dark:bg-slate-900/90 border border-[var(--mh-line-strong)] text-[var(--mh-muted)] hover:text-[var(--mh-navy)] shadow-sm inline-flex items-center justify-center transition-colors"
+                aria-label="Minimize Wafula to bird icon"
+                className="h-8 w-8 min-h-0 rounded-full bg-white/92 dark:bg-slate-900/92 border border-[var(--mh-line-strong)] text-[var(--mh-muted)] hover:text-[var(--mh-navy)] shadow-sm inline-flex items-center justify-center transition-colors"
               >
                 <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -118,7 +125,7 @@ export function WafulaAssistantWidget() {
             }}
           >
             <div className="w-full h-[86dvh] sm:h-[640px] sm:max-h-[88dvh] sm:w-[440px] mh-modal-pop">
-              <WafulaAssistantPanel onClose={handleClose} />
+              <WafulaAssistantPanel onClose={handleClose} onMinimize={handleMinimize} />
             </div>
           </div>,
           document.body

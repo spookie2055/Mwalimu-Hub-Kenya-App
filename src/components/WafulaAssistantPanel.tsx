@@ -13,6 +13,7 @@ import {
   Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   MoreHorizontal,
   Plus,
   RotateCcw,
@@ -110,9 +111,14 @@ interface WafulaAssistantPanelProps {
   /** Full-screen Wafula canvas vs compact floating drawer */
   fullPage?: boolean;
   onClose?: () => void;
+  onMinimize?: () => void;
 }
 
-export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssistantPanelProps) {
+export function WafulaAssistantPanel({
+  fullPage = false,
+  onClose,
+  onMinimize,
+}: WafulaAssistantPanelProps) {
   const navigate = useNavigate();
   const { user, profile, activeSchool } = useAuth();
   const isSignedInSchool = Boolean(user && profile);
@@ -407,20 +413,33 @@ export function WafulaAssistantPanel({ fullPage = false, onClose }: WafulaAssist
         ref={headerRef}
         className="relative px-3 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm z-20"
       >
-        {/* Left circular back button */}
-        <button
-          type="button"
-          onClick={handleBack}
-          aria-label={onClose ? 'Close Wafula' : 'Back'}
-          title={onClose ? 'Close' : isSignedInSchool ? 'Back to dashboard' : 'Back to library'}
-          className="h-10 w-10 min-h-[40px] rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
-        >
-          {onClose ? (
-            <X className="h-[18px] w-[18px]" aria-hidden="true" />
-          ) : (
-            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+        {/* Left circular back / close / minimize controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label={onClose ? 'Close Wafula' : 'Back'}
+            title={onClose ? 'Close' : isSignedInSchool ? 'Back to dashboard' : 'Back to library'}
+            className="h-10 w-10 min-h-[40px] rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
+          >
+            {onClose ? (
+              <X className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+          {onMinimize && (
+            <button
+              type="button"
+              onClick={onMinimize}
+              aria-label="Minimize Wafula to bird icon"
+              title="Minimize"
+              className="h-10 w-10 min-h-[40px] rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
+            >
+              <Minimize2 className="h-4 w-4" aria-hidden="true" />
+            </button>
           )}
-        </button>
+        </div>
 
         {/* Center slim companion selector pill (Mwalimu Hub / Wafula branding) */}
         <div className="relative min-w-0">

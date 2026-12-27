@@ -1476,14 +1476,17 @@ async function startServer() {
     };
 
     const audience =
-      raw.audience === 'parents' || raw.audience === 'teachers' || raw.audience === 'all'
+      raw.audience === 'single' ||
+      raw.audience === 'parents' ||
+      raw.audience === 'teachers' ||
+      raw.audience === 'all'
         ? raw.audience
         : null;
     const gradeLabel = cleanInput(raw.gradeLabel, 40);
     const message = cleanInput(raw.message, 640);
 
     if (!audience) {
-      res.status(400).json({ error: 'Choose Parents, Teachers, or All together.' });
+      res.status(400).json({ error: 'Choose One contact, Parents, Teachers, or All together.' });
       return;
     }
     if (!message) {

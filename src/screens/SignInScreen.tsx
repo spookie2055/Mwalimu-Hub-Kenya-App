@@ -174,7 +174,7 @@ const LABEL_CLASS = 'block text-[12.5px] font-bold text-[#2a2620] mb-1.5';
 
 export function SignInScreen() {
   const { signIn, requestPasswordReset, returnToPath } = useAuth();
-  const { showError, showSuccess, showToast } = useToast();
+  const { showSuccess } = useToast();
 
   const [mode, setMode] = useState<'signin' | 'forgot'>('signin');
   const [username, setUsername] = useState('');
@@ -238,20 +238,20 @@ export function SignInScreen() {
   }, []);
 
   useEffect(() => {
-    if (carouselPaused || reducedMotion || tabHidden) return;
+    if (carouselPaused || tabHidden) return;
     const nextIdx = (slideIndex + 1) % CAROUSEL_SLIDES.length;
     const prefetchTimer = window.setTimeout(() => {
       ensureSlideMounted(nextIdx);
-    }, 3400);
+    }, 2400);
     const advanceTimer = window.setTimeout(() => {
       ensureSlideMounted(nextIdx);
       setSlideIndex(nextIdx);
-    }, 5000);
+    }, 4000);
     return () => {
       window.clearTimeout(prefetchTimer);
       window.clearTimeout(advanceTimer);
     };
-  }, [slideIndex, carouselPaused, reducedMotion, tabHidden, ensureSlideMounted]);
+  }, [slideIndex, carouselPaused, tabHidden, ensureSlideMounted]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -260,6 +260,14 @@ export function SignInScreen() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (!formError) return;
+    const timer = window.setTimeout(() => {
+      setFormError(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [formError]);
 
   const measureHeight = useCallback(() => {
     const el = cardRef.current;
@@ -316,7 +324,6 @@ export function SignInScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to sign in.';
       setFormError(msg);
-      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -365,7 +372,6 @@ export function SignInScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not send OTP verification code.';
       setFormError(msg);
-      showError(err);
     } finally {
       setSubmitting(false);
     }
@@ -389,7 +395,6 @@ export function SignInScreen() {
           ? err.message
           : 'Could not send request. Please contact your Head Teacher directly.';
       setFormError(msg);
-      showError(err);
     } finally {
       setSendingHeadRequest(false);
     }
@@ -441,7 +446,6 @@ export function SignInScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not verify OTP.';
       setFormError(msg);
-      showError(err);
     } finally {
       setSubmitting(false);
     }
@@ -478,10 +482,12 @@ export function SignInScreen() {
         {/* Left column: height-matched media carousel */}
         <section
           aria-label="Mwalimu Hub highlights"
-          onMouseEnter={() => setCarouselPaused(true)}
-          onMouseLeave={() => setCarouselPaused(false)}
-          onFocus={() => setCarouselPaused(true)}
-          onBlur={() => setCarouselPaused(false)}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') setCarouselPaused(true);
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') setCarouselPaused(false);
+          }}
           className="relative rounded-[24px] overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[460px] h-full"
           style={{ background: activeSlide.fallbackGradient }}
         >
@@ -494,8 +500,16 @@ export function SignInScreen() {
               <div
                 key={slide.brand}
                 aria-hidden={!isActive}
-                className={`absolute inset-0 will-change-[opacity,transform] transition-[opacity,transform] duration-700 ease-out ${
-                  isActive ? 'opacity-100 scale-100 z-[1]' : 'opacity-0 scale-[1.05] z-0 pointer-events-none'
+                className={`absolute inset-0 will-change-[opacity,transform] ${
+                  reducedMotion
+                    ? isActive
+                      ? 'opacity-100 z-[1]'
+                      : 'opacity-0 z-0 pointer-events-none'
+                    : `transition-[opacity,transform] duration-700 ease-out ${
+                        isActive
+                          ? 'opacity-100 scale-100 z-[1]'
+                          : 'opacity-0 scale-[1.05] z-0 pointer-events-none'
+                      }`
                 }`}
               >
                 {shouldMount && !hasFailed ? (
@@ -721,10 +735,10 @@ export function SignInScreen() {
                     if (formError) setFormError(null);
                   }}
                   placeholder="Enter your school username"
-                  className={`${INPUT_CLASS} ${usernameError ? '!border-[#d64545]' : ''}`}
+                  className={`${INPUT_CLASS} ${usernameError ? '!border-[#b56a68]' : ''}`}
                 />
                 {usernameError && (
-                  <p role="alert" className="text-[11.5px] font-semibold text-[#d64545] mt-1 ml-2">
+                  <p role="status" className="text-[11.5px] font-semibold text-[#8f413f] mt-1 ml-2">
                     {usernameError}
                   </p>
                 )}
@@ -747,7 +761,7 @@ export function SignInScreen() {
                       if (formError) setFormError(null);
                     }}
                     placeholder="Enter your password"
-                    className={`${INPUT_CLASS} !pr-11 ${passwordError ? '!border-[#d64545]' : ''}`}
+                    className={`${INPUT_CLASS} !pr-11 ${passwordError ? '!border-[#b56a68]' : ''}`}
                   />
                   <button
                     type="button"
@@ -764,16 +778,19 @@ export function SignInScreen() {
                   </button>
                 </div>
                 {passwordError && (
-                  <p role="alert" className="text-[11.5px] font-semibold text-[#d64545] mt-1 ml-2">
+                  <p role="status" className="text-[11.5px] font-semibold text-[#8f413f] mt-1 ml-2">
                     {passwordError}
                   </p>
                 )}
               </div>
 
               {formError && (
-                <p role="alert" className="text-xs font-bold text-[#d64545] text-center px-2">
+                <div
+                  role="status"
+                  className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                >
                   {formError}
-                </p>
+                </div>
               )}
 
               <div className="pt-1 flex flex-col items-center gap-2">
@@ -844,9 +861,12 @@ export function SignInScreen() {
                   )}
 
                   {formError && (
-                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
+                    <div
+                      role="status"
+                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                    >
                       {formError}
-                    </p>
+                    </div>
                   )}
 
                   <div className="flex items-center gap-2">
@@ -918,7 +938,10 @@ export function SignInScreen() {
                         autoCorrect="off"
                         spellCheck={false}
                         value={otpEmail}
-                        onChange={(e) => setOtpEmail(e.target.value)}
+                        onChange={(e) => {
+                          setOtpEmail(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
                         placeholder="name@school.ac.ke"
                         className={INPUT_CLASS}
                       />
@@ -931,7 +954,10 @@ export function SignInScreen() {
                         autoCorrect="off"
                         spellCheck={false}
                         value={username}
-                        onChange={(e) => setUsername(e.target.value)}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
                         placeholder="e.g. wanjiku.m"
                         className={INPUT_CLASS}
                       />
@@ -939,9 +965,12 @@ export function SignInScreen() {
                   </div>
 
                   {formError && (
-                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
+                    <div
+                      role="status"
+                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                    >
                       {formError}
-                    </p>
+                    </div>
                   )}
 
                   <div className="flex justify-center pt-1">
@@ -984,7 +1013,10 @@ export function SignInScreen() {
                     autoComplete="one-time-code"
                     maxLength={6}
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onChange={(e) => {
+                      setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="123456"
                     className={`${INPUT_CLASS} text-center tracking-[0.35em] !font-extrabold`}
                   />
@@ -995,7 +1027,10 @@ export function SignInScreen() {
                       type={showOtpPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       value={otpNewPassword}
-                      onChange={(e) => setOtpNewPassword(e.target.value)}
+                      onChange={(e) => {
+                        setOtpNewPassword(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
                       placeholder="New password (min 6 chars)"
                       className={`${INPUT_CLASS} !pr-11`}
                     />
@@ -1014,15 +1049,21 @@ export function SignInScreen() {
                     type={showOtpPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={otpConfirmPassword}
-                    onChange={(e) => setOtpConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setOtpConfirmPassword(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="Confirm new password"
                     className={INPUT_CLASS}
                   />
 
                   {formError && (
-                    <p role="alert" className="text-xs font-bold text-[#d64545] text-center">
+                    <div
+                      role="status"
+                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                    >
                       {formError}
-                    </p>
+                    </div>
                   )}
 
                   <div className="flex items-center gap-2 pt-1">

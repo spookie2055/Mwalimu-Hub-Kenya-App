@@ -115,6 +115,12 @@ export async function resilientSupabaseFetch(
     const isHtmlFallback = (res: Response) =>
       (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
 
+    const isUnusableProxyResponse = (res: Response) =>
+      isHtmlFallback(res) ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 501;
+
     try {
       const directRes = await fetch(input, init);
       if (!shouldRetryViaProxyStatus(directRes.status)) {
@@ -125,7 +131,7 @@ export async function resilientSupabaseFetch(
       if (proxyUrl) {
         try {
           const proxyRes = await fetch(proxyUrl, fallbackInit);
-          if (proxyRes.status < 500 && !isHtmlFallback(proxyRes)) {
+          if (proxyRes.status < 500 && !isUnusableProxyResponse(proxyRes)) {
             trackResponseBytes(proxyRes, fallbackInit);
             return proxyRes;
           }
@@ -145,7 +151,7 @@ export async function resilientSupabaseFetch(
       if (proxyUrl) {
         try {
           const proxyRes = await fetch(proxyUrl, fallbackInit);
-          if (!isHtmlFallback(proxyRes) && proxyRes.status !== 404) {
+          if (!isUnusableProxyResponse(proxyRes) && proxyRes.status < 500) {
             trackResponseBytes(proxyRes, fallbackInit);
             return proxyRes;
           }

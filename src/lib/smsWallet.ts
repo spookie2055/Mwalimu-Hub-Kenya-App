@@ -1,6 +1,6 @@
 import { SUPABASE_ANON_KEY, supabase } from './supabase';
 
-export type SmsAudienceGroup = 'parents' | 'teachers' | 'all';
+export type SmsAudienceGroup = 'single' | 'parents' | 'teachers' | 'all';
 
 export interface ClientSmsSegmentDetail {
   encoding: 'GSM-7' | 'Unicode';

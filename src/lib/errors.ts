@@ -137,13 +137,21 @@ export function formatServerError(err: unknown): string {
   }
 
   if (
+    code === 'HTTP 501' ||
+    lower.includes('not yet migrated') ||
+    lower.includes('backend_origin')
+  ) {
+    return 'This optional server feature is not available on this host. Please try again.';
+  }
+
+  if (
     lower === 'server error' ||
     lower === 'internal server error' ||
     lower.includes('unexpected_failure') ||
     lower.includes('database error querying schema') ||
     (code && /^HTTP 5\d\d$/.test(code))
   ) {
-    return 'The sign-in service is momentarily busy. Please wait a second and try again.';
+    return 'Unable to reach the service right now. Please try again in a moment.';
   }
 
   const base = raw || dictEntry?.meaning || 'Something went wrong. Please try again.';
