@@ -2,9 +2,6 @@
   "name": "mwalimuhubtool",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-16",
-  "vars": {
-    "BACKEND_ORIGIN": "https://ljibrxmcxmnlpxvcwoxv.supabase.co"
-  },
   "observability": {
     "enabled": true
   },

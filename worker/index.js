@@ -1,4 +1,5 @@
 import { handlePublicLibraryRequest, isPublicLibraryPath } from './publicLibrary.js';
+import { handleWafulaAdminRequest } from './wafulaAdmin.js';
 
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
@@ -728,6 +729,14 @@ export default {
     if (isPublicLibraryPath(url.pathname)) {
       return handlePublicLibraryRequest(request, env, url, corsHeadersFor(request));
     }
+
+    const wafulaAdminResponse = await handleWafulaAdminRequest(
+      request,
+      env,
+      url,
+      corsHeadersFor(request)
+    );
+    if (wafulaAdminResponse) return wafulaAdminResponse;
 
     // Handle all other /api/* requests
     if (url.pathname.startsWith('/api/')) {

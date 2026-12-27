@@ -28,6 +28,84 @@ test('worker /api/wafula/status reports unconfigured honestly when key is missin
   assert.equal(json.model, 'gemini-helium');
 });
 
+test('worker requires a signed-in administrator for Wafula Admin APIs', async () => {
+  const res = await worker.fetch(
+    new Request('https://mwalimuhubtool.online/api/wafula/admin/providers'),
+    { ASSETS: createMockAssets(), SUPABASE_ANON_KEY: 'test-publishable-key-long-enough' }
+  );
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: 'Sign in required.' });
+});
+
+test('worker serves Wafula Admin provider configuration from Supabase', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: '11111111-1111-4111-8111-111111111111' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/rest/v1/profiles?')) {
+      return new Response(JSON.stringify([{ id: '11111111-1111-4111-8111-111111111111', role: 'admin', school_id: null }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/rest/v1/wafula_provider_config?')) {
+      return new Response(JSON.stringify([
+        {
+          provider_key: 'gemini',
+          display_name: 'Google Gemini',
+          default_model: 'gemini-helium',
+          base_url: '',
+          secret_env_name: 'GEMINI_API_KEY',
+          is_enabled: true,
+          is_active: true,
+          is_fallback: true,
+          supports_streaming: true,
+          supports_vision: true,
+          timeout_ms: 25000,
+          max_output_tokens: 2048,
+          priority: 1,
+        },
+      ]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/api/wafula/admin/providers', {
+        headers: {
+          Authorization: 'Bearer header.payload.signature',
+          'x-supabase-apikey': 'test-publishable-key-long-enough',
+        },
+      }),
+      {
+        ASSETS: createMockAssets(),
+        SUPABASE_URL: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
+        GEMINI_API_KEY: 'AIzaSyTestFakeKey1234567890',
+      }
+    );
+    assert.equal(res.status, 200);
+    const json = await res.json() as { ok: boolean; providers: Array<Record<string, unknown>> };
+    assert.equal(json.ok, true);
+    assert.equal(json.providers.length, 1);
+    assert.equal(json.providers[0].credentialsConfigured, true);
+    assert.equal(json.providers[0].secretEnvName, 'GEMINI_API_KEY');
+    assert.equal(calls.length, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('worker /api/gemini returns 503 when GEMINI_API_KEY is missing', async () => {
   const res = await worker.fetch(
     new Request('https://mwalimuhubtool.online/api/gemini', {
