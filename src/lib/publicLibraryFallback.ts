@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type {
+  PlatformProfitPayout,
   PublicLibraryItem,
   PublicLibraryTaxConfig,
   SellerPayoutRequest,
@@ -296,6 +297,8 @@ export async function fallbackRequestSellerPayout(payload: {
 
 export async function fallbackGetAdminSellerWalletOverview(): Promise<{
   ok: boolean;
+  isPlatformAdmin?: boolean;
+  platformPayoutsMigrationRequired?: boolean;
   taxConfig: PublicLibraryTaxConfig;
   totals: {
     totalSellers: number;
@@ -307,10 +310,13 @@ export async function fallbackGetAdminSellerWalletOverview(): Promise<{
     netCreditedSellersKes: number;
     totalSalesCount: number;
     pendingPayoutsKes: number;
+    platformWithdrawnKes?: number;
+    platformAvailableProfitKes?: number;
   };
   wallets: SellerWalletRecord[];
   salesLedger: SellerSalesLedgerEntry[];
   payoutRequests: SellerPayoutRequest[];
+  platformPayouts?: PlatformProfitPayout[];
 }> {
   const me = await getCurrentSessionProfile();
   if (!me.isAdmin) throw new Error('Administrator access required.');
@@ -339,6 +345,8 @@ export async function fallbackGetAdminSellerWalletOverview(): Promise<{
 
   return {
     ok: true,
+    isPlatformAdmin: false,
+    platformPayoutsMigrationRequired: false,
     taxConfig,
     totals: {
       totalSellers: wallets.length,
@@ -352,10 +360,13 @@ export async function fallbackGetAdminSellerWalletOverview(): Promise<{
       pendingPayoutsKes: roundMoney(
         payoutRequests.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amountKes, 0)
       ),
+      platformWithdrawnKes: 0,
+      platformAvailableProfitKes: 0,
     },
     wallets,
     salesLedger: [],
     payoutRequests,
+    platformPayouts: [],
   };
 }
 

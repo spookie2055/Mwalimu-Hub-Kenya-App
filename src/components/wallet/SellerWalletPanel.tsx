@@ -5,6 +5,7 @@ import {
   Download,
   Percent,
   RefreshCw,
+  Search,
   ShieldCheck,
   Store,
   Wallet,
@@ -14,6 +15,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
   wafulaApi,
+  type AdminLibraryPurchaseRecord,
+  type PlatformProfitPayout,
   type PublicLibraryItem,
   type PublicLibraryTaxConfig,
   type SellerPayoutRequest,
@@ -70,7 +73,24 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
     netCreditedSellersKes: 0,
     totalSalesCount: 0,
     pendingPayoutsKes: 0,
+    platformWithdrawnKes: 0,
+    platformAvailableProfitKes: 0,
   });
+  const [serverIsPlatformAdmin, setServerIsPlatformAdmin] = useState(false);
+  const [platformMigrationRequired, setPlatformMigrationRequired] = useState(false);
+  const [platformPayouts, setPlatformPayouts] = useState<PlatformProfitPayout[]>([]);
+  const [platformWithdrawAmount, setPlatformWithdrawAmount] = useState('');
+  const [platformWithdrawPhone, setPlatformWithdrawPhone] = useState('');
+  const [platformWithdrawNote, setPlatformWithdrawNote] = useState('');
+  const [withdrawingPlatformProfit, setWithdrawingPlatformProfit] = useState(false);
+
+  // Delayed payment search by M-Pesa transaction code / ref
+  const [purchaseSearchQuery, setPurchaseSearchQuery] = useState('');
+  const [purchaseResults, setPurchaseResults] = useState<AdminLibraryPurchaseRecord[]>([]);
+  const [searchingPurchases, setSearchingPurchases] = useState(false);
+  const [purchaseSearchDone, setPurchaseSearchDone] = useState(false);
+  const [reviewingPurchaseId, setReviewingPurchaseId] = useState<string | null>(null);
+
   const [allWallets, setAllWallets] = useState<SellerWalletRecord[]>([]);
   const [allSales, setAllSales] = useState<SellerSalesLedgerEntry[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
@@ -95,7 +115,14 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
         const adm = await wafulaApi.getAdminSellerWalletOverview();
         setAdminTaxConfig(adm.taxConfig);
         setTaxInput(String(adm.taxConfig.taxPercent));
-        setAdminTotals(adm.totals);
+        setAdminTotals({
+          ...adm.totals,
+          platformWithdrawnKes: adm.totals.platformWithdrawnKes ?? 0,
+          platformAvailableProfitKes: adm.totals.platformAvailableProfitKes ?? 0,
+        });
+        setServerIsPlatformAdmin(Boolean(adm.isPlatformAdmin));
+        setPlatformMigrationRequired(Boolean(adm.platformPayoutsMigrationRequired));
+        setPlatformPayouts(adm.platformPayouts ?? []);
         setAllWallets(adm.wallets ?? []);
         setAllSales(adm.salesLedger ?? []);
       }
@@ -193,6 +220,68 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
       showError(err);
     } finally {
       setSavingTax(false);
+    }
+  };
+
+  const handlePlatformWithdraw = async (e: FormEvent) => {
+    e.preventDefault();
+    const amountKes = Number(platformWithdrawAmount);
+    if (!Number.isFinite(amountKes) || amountKes < 50) {
+      showError('Minimum platform profit withdrawal is KSh 50.');
+      return;
+    }
+    setWithdrawingPlatformProfit(true);
+    try {
+      const res = await wafulaApi.withdrawPlatformProfit({
+        amountKes,
+        phone: platformWithdrawPhone.trim(),
+        note: platformWithdrawNote.trim() || undefined,
+      });
+      setPlatformWithdrawAmount('');
+      setPlatformWithdrawNote('');
+      showSuccess(res.message || `Withdrawal of ${fmtKes(amountKes)} recorded.`);
+      await loadData();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setWithdrawingPlatformProfit(false);
+    }
+  };
+
+  const handleSearchPurchases = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setSearchingPurchases(true);
+    try {
+      const res = await wafulaApi.searchAdminLibraryPurchases(purchaseSearchQuery.trim());
+      setPurchaseResults(res.purchases ?? []);
+      setPurchaseSearchDone(true);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSearchingPurchases(false);
+    }
+  };
+
+  const handleReviewPurchase = async (purchaseId: string, decision: 'approve' | 'reject') => {
+    setReviewingPurchaseId(purchaseId);
+    try {
+      await wafulaApi.reviewLibraryPurchaseVerification(
+        purchaseId,
+        decision,
+        decision === 'approve'
+          ? 'Verified against Till 4374216 M-Pesa statement.'
+          : 'Could not confirm this M-Pesa transaction code.'
+      );
+      showSuccess(
+        decision === 'approve'
+          ? 'Payment verified, access unlocked, and teacher Seller Wallet credited.'
+          : 'Payment marked rejected.'
+      );
+      await Promise.all([handleSearchPurchases(), loadData()]);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setReviewingPurchaseId(null);
     }
   };
 
@@ -523,9 +612,204 @@ export function SellerWalletPanel({ adminMode = false }: SellerWalletPanelProps)
                 {savingTax ? 'Saving…' : 'Update Tax Rate'}
               </button>
               <p className="text-[11px] font-medium text-[var(--mh-muted)]">
-                Applies automatically to every future paid Public Library unlock.
+                Applies automatically to every future paid Public Library unlock (Buy Goods Till <strong>4374216</strong>).
               </p>
             </form>
+          </GlassCard>
+
+          {/* Platform Profit & Withdraw to M-Pesa (Platform Admin only) */}
+          {serverIsPlatformAdmin && (
+            <GlassCard padding="md" className="space-y-3 border border-emerald-200/80">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[var(--mh-navy)]">
+                    Platform Profit &amp; Withdraw to M-Pesa
+                  </p>
+                  <p className="text-[11px] text-[var(--mh-muted)]">
+                    Withdraw platform commission/tax earned from verified Public Library sales to your M-Pesa number.
+                  </p>
+                </div>
+                <Pill tone="ee">Available: {fmtKes(adminTotals.platformAvailableProfitKes)}</Pill>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-[var(--mh-bg-2)] p-2.5">
+                  <p className="text-[10.5px] font-bold text-[var(--mh-muted)]">Profit Earned</p>
+                  <p className="text-sm font-extrabold text-[var(--mh-navy)] num">
+                    {fmtKes(adminTotals.totalTaxWithheldKes)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-2.5">
+                  <p className="text-[10.5px] font-bold text-amber-800">Withdrawn / Pending</p>
+                  <p className="text-sm font-extrabold text-amber-900 num">
+                    {fmtKes(adminTotals.platformWithdrawnKes)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-emerald-50 p-2.5">
+                  <p className="text-[10.5px] font-bold text-emerald-800">Available Profit</p>
+                  <p className="text-sm font-extrabold text-emerald-900 num">
+                    {fmtKes(adminTotals.platformAvailableProfitKes)}
+                  </p>
+                </div>
+              </div>
+
+              {platformMigrationRequired && (
+                <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  Run the new Supabase migration (<code>20261227_platform_profit_withdrawals.sql</code>) to enable persistent platform profit withdrawals.
+                </p>
+              )}
+
+              <form onSubmit={handlePlatformWithdraw} className="grid gap-2 sm:grid-cols-4 sm:items-end">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[var(--mh-muted)]">Amount (KES)</label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={Math.max(50, adminTotals.platformAvailableProfitKes)}
+                    required
+                    value={platformWithdrawAmount}
+                    onChange={(e) => setPlatformWithdrawAmount(e.target.value)}
+                    placeholder="Min KSh 50"
+                    className="w-full !text-sm !py-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[var(--mh-muted)]">M-Pesa Number</label>
+                  <input
+                    required
+                    value={platformWithdrawPhone}
+                    onChange={(e) => setPlatformWithdrawPhone(e.target.value)}
+                    placeholder="0712 345 678"
+                    className="w-full !text-sm !py-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[var(--mh-muted)]">Note (optional)</label>
+                  <input
+                    value={platformWithdrawNote}
+                    onChange={(e) => setPlatformWithdrawNote(e.target.value)}
+                    placeholder="e.g. Monthly profit"
+                    className="w-full !text-sm !py-2"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={withdrawingPlatformProfit || adminTotals.platformAvailableProfitKes < 50}
+                  className="btn-primary !min-h-[42px] !px-4 text-xs disabled:opacity-50"
+                >
+                  {withdrawingPlatformProfit ? 'Submitting…' : 'Withdraw Profit'}
+                </button>
+              </form>
+
+              {platformPayouts.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <p className="text-[11px] font-extrabold text-[var(--mh-navy)]">Recent Profit Withdrawals</p>
+                  {platformPayouts.slice(0, 6).map((p) => (
+                    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[var(--mh-bg-2)] rounded-lg px-3 py-2">
+                      <span className="font-semibold">
+                        {fmtKes(p.amountKes)} → {p.phoneMasked}
+                        {p.note ? ` · ${p.note}` : ''}
+                      </span>
+                      <Pill tone={p.status === 'paid' ? 'ee' : p.status === 'rejected' ? 'be' : 'ae'}>
+                        {p.status}
+                      </Pill>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          )}
+
+          {/* Delayed Payment Lookup (Search by M-Pesa Transaction Code / Phone / Ref) */}
+          <GlassCard padding="md" className="space-y-3">
+            <div>
+              <p className="text-xs font-extrabold text-[var(--mh-navy)] inline-flex items-center gap-1.5">
+                <Search className="h-3.5 w-3.5 text-[#1e40af]" aria-hidden="true" />
+                Delayed Payment Search (M-Pesa Code / Till 4374216)
+              </p>
+              <p className="text-[11px] text-[var(--mh-muted)]">
+                Search any M-Pesa transaction code (e.g. TJG8X2K9LM), checkout reference, phone, or buyer email to verify and unlock a delayed payment.
+              </p>
+            </div>
+            <form onSubmit={(e) => void handleSearchPurchases(e)} className="flex flex-wrap gap-2">
+              <input
+                value={purchaseSearchQuery}
+                onChange={(e) => setPurchaseSearchQuery(e.target.value)}
+                placeholder="Enter M-Pesa code, phone, email, or leave blank for latest…"
+                className="flex-1 min-w-[200px] !text-sm !py-2"
+                aria-label="Search library payments by M-Pesa transaction code"
+              />
+              <button
+                type="submit"
+                disabled={searchingPurchases}
+                className="btn-primary !min-h-[40px] !px-4 text-xs inline-flex items-center gap-1.5"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                {searchingPurchases ? 'Searching…' : 'Search Payments'}
+              </button>
+            </form>
+
+            {purchaseSearchDone && (
+              purchaseResults.length === 0 ? (
+                <p className="text-xs text-[var(--mh-muted)]">No matching library payments found.</p>
+              ) : (
+                <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                  {purchaseResults.map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-xl border border-[var(--mh-line)] p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-extrabold text-[var(--mh-navy)] truncate">
+                          {p.resourceTitle} · {fmtKes(p.amountKes)}
+                        </p>
+                        <p className="text-[11px] text-[var(--mh-muted)]">
+                          Code: <strong className="select-all text-[var(--mh-navy)]">{p.mpesaReceipt || 'Pending'}</strong>
+                          {' · '}Phone: {p.buyerPhoneMasked || '—'}
+                          {p.buyerEmail ? ` · ${p.buyerEmail}` : ''}
+                        </p>
+                        {p.reviewNote && (
+                          <p className="text-[10.5px] text-[var(--mh-muted)]">{p.reviewNote}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Pill
+                          tone={
+                            p.status === 'verified'
+                              ? 'ee'
+                              : p.status === 'failed' || p.status === 'rejected'
+                                ? 'be'
+                                : 'ae'
+                          }
+                        >
+                          {p.status}
+                        </Pill>
+                        {p.status !== 'verified' && p.status !== 'rejected' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={reviewingPurchaseId === p.id}
+                              onClick={() => void handleReviewPurchase(p.id, 'approve')}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Verify &amp; Unlock
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewingPurchaseId === p.id}
+                              onClick={() => void handleReviewPurchase(p.id, 'reject')}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
           </GlassCard>
 
           {/* Applications & Sellers Table */}

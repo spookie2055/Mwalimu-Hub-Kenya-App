@@ -230,6 +230,20 @@ export interface PublicLibraryTaxConfig {
   updatedBy: string;
 }
 
+export interface PlatformProfitPayout {
+  id: string;
+  adminUserId: string;
+  adminName: string;
+  amountKes: number;
+  phoneMasked: string;
+  status: 'pending' | 'paid' | 'rejected';
+  mpesaReceipt: string;
+  note: string;
+  requestedAt: string;
+  processedAt: string | null;
+  processedBy: string | null;
+}
+
 interface PublicLibraryStore {
   resources: PublicLibraryResource[];
   purchases: PublicLibraryPurchase[];
@@ -238,6 +252,7 @@ interface PublicLibraryStore {
   sellerWallets: SellerWalletRecord[];
   salesLedger: SellerSalesLedgerEntry[];
   payoutRequests: SellerPayoutRequest[];
+  platformPayouts: PlatformProfitPayout[];
   taxConfig: PublicLibraryTaxConfig;
 }
 
@@ -487,6 +502,7 @@ function loadStore(): PublicLibraryStore {
         sellerWallets: Array.isArray(parsed.sellerWallets) ? parsed.sellerWallets : [],
         salesLedger: Array.isArray(parsed.salesLedger) ? parsed.salesLedger : [],
         payoutRequests: Array.isArray(parsed.payoutRequests) ? parsed.payoutRequests : [],
+        platformPayouts: Array.isArray(parsed.platformPayouts) ? parsed.platformPayouts : [],
         taxConfig:
           parsed.taxConfig && Number.isFinite(Number(parsed.taxConfig.taxPercent))
             ? {
@@ -512,6 +528,7 @@ function loadStore(): PublicLibraryStore {
     sellerWallets: [],
     salesLedger: [],
     payoutRequests: [],
+    platformPayouts: [],
     taxConfig: {
       taxPercent: defaultTaxPercent(),
       updatedAt: new Date().toISOString(),
@@ -741,6 +758,8 @@ function hasPublicReaderVerifiedPurchase(
   );
 }
 
+const DEFAULT_PUBLIC_LIBRARY_TILL = '4374216';
+
 export function buildPublicPaymentInstructions() {
   const daraja = getDarajaConfig();
   const rawType = (process.env.PUBLIC_LIBRARY_MPESA_TYPE || '').trim().toLowerCase();
@@ -750,16 +769,15 @@ export function buildPublicPaymentInstructions() {
   const supportPhone = (process.env.PUBLIC_LIBRARY_SUPPORT_PHONE || '').trim();
 
   const effectiveType: 'paybill' | 'till' =
-    rawType === 'till' || (tillEnv && !paybillEnv)
-      ? 'till'
-      : rawType === 'paybill' || paybillEnv
-        ? 'paybill'
-        : daraja.transactionType === 'CustomerBuyGoodsOnline'
-          ? 'till'
-          : 'paybill';
+    rawType === 'paybill' || (paybillEnv && !tillEnv) ? 'paybill' : 'till';
 
   const paybillNumber = paybillEnv || (effectiveType === 'paybill' ? daraja.shortcode : '');
-  const tillNumber = tillEnv || (effectiveType === 'till' ? daraja.partyB || daraja.shortcode : '');
+  const tillNumber =
+    tillEnv ||
+    (effectiveType === 'till'
+      ? (daraja.transactionType === 'CustomerBuyGoodsOnline' ? daraja.partyB || daraja.shortcode : '') ||
+        DEFAULT_PUBLIC_LIBRARY_TILL
+      : '');
   const manualNumber = effectiveType === 'till' ? tillNumber : paybillNumber;
 
   return {
@@ -1631,6 +1649,110 @@ export function registerPublicLibraryRoutes(
     });
   });
 
+  // Delayed payment search by M-Pesa transaction code number (masks PII)
+  app.get('/api/public-library/purchases/lookup', (req: Request, res: Response) => {
+    const rawCode = cleanStr(req.query.code, 400);
+    const resourceId = cleanStr(req.query.resourceId, 120);
+    const rawPhone = cleanStr(req.query.phone, 24);
+    const code = extractMpesaCodeFromText(rawCode);
+    if (!code) {
+      return void res
+        .status(400)
+        .json({ error: 'Enter a valid 10-character M-Pesa transaction code (e.g. TJG8X2K9LM).' });
+    }
+    const store = loadStore();
+    const purchase = store.purchases.find(
+      (p) => (p.mpesaReceipt || '').toUpperCase() === code
+    );
+    if (!purchase) {
+      return void res.json({
+        ok: true,
+        found: false,
+        unlocked: false,
+        code,
+        message: `No payment found yet for code ${code}. If you already paid to Till ${buildPublicPaymentInstructions().tillNumber || DEFAULT_PUBLIC_LIBRARY_TILL}, submit it for verification below.`,
+      });
+    }
+    const sameResource = !resourceId || purchase.resourceId === resourceId;
+    if (!sameResource) {
+      return void res.json({
+        ok: true,
+        found: true,
+        unlocked: false,
+        sameResource: false,
+        status: purchase.status,
+        mpesaReceipt: purchase.mpesaReceipt || code,
+        message: `Transaction code ${code} is linked to a different library resource.`,
+      });
+    }
+    if (purchase.status === 'verified') {
+      const activeReader = getPublicSessionFromReq(store, req);
+      const normalizedPhone = rawPhone ? normalizeKenyaPhone(rawPhone) : null;
+      const emailMatches = Boolean(
+        activeReader &&
+          purchase.buyerEmail &&
+          activeReader.account.email.toLowerCase() === purchase.buyerEmail.toLowerCase()
+      );
+      const phoneMatches = Boolean(
+        normalizedPhone &&
+          purchase.buyerPhoneMasked &&
+          maskPhone(normalizedPhone) === purchase.buyerPhoneMasked
+      );
+      const noPhoneStored = !purchase.buyerPhoneMasked;
+      if (emailMatches || phoneMatches || (noPhoneStored && !purchase.buyerEmail)) {
+        const rawAccessToken = crypto.randomBytes(24).toString('hex');
+        purchase.accessTokenHash = sha256(rawAccessToken);
+        saveStore(store);
+        return void res.json({
+          ok: true,
+          found: true,
+          unlocked: true,
+          sameResource: true,
+          status: 'verified',
+          resourceId: purchase.resourceId,
+          resourceTitle: purchase.resourceTitle,
+          mpesaReceipt: purchase.mpesaReceipt || code,
+          checkoutRequestId: purchase.checkoutRequestId || '',
+          accessToken: rawAccessToken,
+          message: `Payment ${code} is confirmed! Full view-only access is now unlocked.`,
+        });
+      }
+      return void res.json({
+        ok: true,
+        found: true,
+        unlocked: false,
+        sameResource: true,
+        needsPhoneConfirm: true,
+        status: 'verified',
+        resourceId: purchase.resourceId,
+        resourceTitle: purchase.resourceTitle,
+        mpesaReceipt: purchase.mpesaReceipt || code,
+        message: `Payment ${code} is confirmed! Enter the M-Pesa phone number you paid from (or sign in with the email used) to unlock.`,
+      });
+    }
+    const statusMessage =
+      purchase.status === 'pending_verification'
+        ? `Code ${code} was found and is awaiting quick admin verification. Once approved, access will unlock immediately.`
+        : purchase.status === 'rejected'
+          ? purchase.reviewNote || `Code ${code} could not be verified. Please contact support with your M-Pesa SMS.`
+          : purchase.status === 'failed'
+            ? `Payment for code ${code} did not complete.`
+            : `Payment for code ${code} is still pending confirmation.`;
+    return void res.json({
+      ok: true,
+      found: true,
+      unlocked: false,
+      sameResource: true,
+      status: purchase.status,
+      resourceId: purchase.resourceId,
+      resourceTitle: purchase.resourceTitle,
+      mpesaReceipt: purchase.mpesaReceipt || code,
+      checkoutRequestId: purchase.checkoutRequestId || '',
+      resultDesc: statusMessage,
+      message: statusMessage,
+    });
+  });
+
   // Poll verified M-Pesa STK status & credit Seller Wallet minus tax percentage
   app.get('/api/public-library/purchases/:checkoutRequestId/status', async (req: Request, res: Response) => {
     const checkoutRequestId = cleanStr(req.params.checkoutRequestId, 120);
@@ -1889,8 +2011,21 @@ export function registerPublicLibraryRoutes(
       ? store.payoutRequests
       : store.payoutRequests.filter((p) => allowedUserIds.has(p.sellerUserId));
 
+    const platformPayouts = auth.user.isPlatformAdmin ? store.platformPayouts || [] : [];
+    const platformEarnedKes = roundMoney(store.salesLedger.reduce((s, x) => s + x.taxAmountKes, 0));
+    const platformWithdrawnKes = roundMoney(
+      platformPayouts
+        .filter((p) => p.status === 'pending' || p.status === 'paid')
+        .reduce((s, p) => s + p.amountKes, 0)
+    );
+    const platformAvailableProfitKes = auth.user.isPlatformAdmin
+      ? roundMoney(Math.max(0, platformEarnedKes - platformWithdrawnKes))
+      : 0;
+
     res.json({
       ok: true,
+      isPlatformAdmin: auth.user.isPlatformAdmin,
+      platformPayoutsMigrationRequired: false,
       taxConfig: store.taxConfig,
       totals: {
         totalSellers: visibleWallets.length,
@@ -1904,10 +2039,75 @@ export function registerPublicLibraryRoutes(
         pendingPayoutsKes: roundMoney(
           visiblePayouts.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amountKes, 0)
         ),
+        platformWithdrawnKes: auth.user.isPlatformAdmin ? platformWithdrawnKes : 0,
+        platformAvailableProfitKes,
       },
       wallets: visibleWallets,
       salesLedger: visibleSales.slice(0, 200),
       payoutRequests: visiblePayouts.slice(0, 100),
+      platformPayouts: platformPayouts.slice(0, 50),
+    });
+  });
+
+  app.post('/api/seller-wallet/admin/platform-withdraw', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    if (!auth.user.isPlatformAdmin) {
+      return void res
+        .status(403)
+        .json({ error: 'Only the platform administrator can withdraw platform profit earnings.' });
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const amountKes = roundMoney(Number(body.amountKes));
+    if (!Number.isFinite(amountKes) || amountKes < 50) {
+      return void res.status(400).json({ error: 'Minimum platform profit withdrawal is KSh 50.' });
+    }
+    const phone = normalizeKenyaPhone(cleanStr(body.phone, 24));
+    if (!phone) {
+      return void res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa number (e.g. 0712345678).' });
+    }
+    const note = cleanStr(body.note, 200) || 'Platform profit withdrawal to M-Pesa';
+    const store = loadStore();
+    if (!Array.isArray(store.platformPayouts)) store.platformPayouts = [];
+    const earnedKes = roundMoney(store.salesLedger.reduce((s, x) => s + x.taxAmountKes, 0));
+    const withdrawnKes = roundMoney(
+      store.platformPayouts
+        .filter((p) => p.status === 'pending' || p.status === 'paid')
+        .reduce((s, p) => s + p.amountKes, 0)
+    );
+    const availableKes = roundMoney(Math.max(0, earnedKes - withdrawnKes));
+    if (amountKes > availableKes) {
+      return void res.status(400).json({
+        error: `Requested amount exceeds available platform profit (KSh ${availableKes.toLocaleString('en-KE')}).`,
+      });
+    }
+    const payout: PlatformProfitPayout = {
+      id: `platpay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      adminUserId: auth.user.userId,
+      adminName: 'Platform Administrator',
+      amountKes,
+      phoneMasked: maskPhone(phone),
+      status: 'pending',
+      mpesaReceipt: '',
+      note,
+      requestedAt: new Date().toISOString(),
+      processedAt: null,
+      processedBy: null,
+    };
+    store.platformPayouts.unshift(payout);
+    saveStore(store);
+    const nextWithdrawn = roundMoney(withdrawnKes + amountKes);
+    const nextAvailable = roundMoney(Math.max(0, earnedKes - nextWithdrawn));
+    res.status(201).json({
+      ok: true,
+      payout,
+      b2cDispatched: false,
+      totals: {
+        earnedKes,
+        withdrawnKes: nextWithdrawn,
+        availableProfitKes: nextAvailable,
+      },
+      message: `Withdrawal request of KSh ${amountKes.toLocaleString('en-KE')} to ${maskPhone(phone)} recorded (pending manual M-Pesa B2C disbursement).`,
     });
   });
 
@@ -2363,6 +2563,33 @@ export function registerPublicLibraryRoutes(
     store.resources = store.resources.filter((r) => r.id !== id);
     saveStore(store);
     res.json({ ok: true });
+  });
+
+  // Admin search across all purchases / delayed payments by M-Pesa code, ref, phone or email
+  app.get('/api/admin/public-library/purchases/search', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    if (!auth.user.isPlatformAdmin && auth.user.role !== 'admin') {
+      return void res.status(403).json({ error: 'Authorised administrator access required.' });
+    }
+    const q = cleanStr(req.query.q, 80).toLowerCase();
+    const extracted = (extractMpesaCodeFromText(q) || '').toLowerCase();
+    const store = loadStore();
+    const matches = q
+      ? store.purchases.filter((p) =>
+          [
+            p.mpesaReceipt,
+            p.checkoutRequestId,
+            p.id,
+            p.buyerPhoneMasked,
+            p.buyerEmail || '',
+            p.resourceTitle,
+          ]
+            .map((v) => String(v || '').toLowerCase())
+            .some((v) => v.includes(q) || (extracted && v.includes(extracted)))
+        )
+      : store.purchases;
+    res.json({ ok: true, purchases: matches.slice(0, 50) });
   });
 
   // Admin review queue for manual M-Pesa SMS confirmation code payments

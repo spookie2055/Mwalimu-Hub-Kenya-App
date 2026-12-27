@@ -280,6 +280,8 @@ function getDarajaConfig(env) {
   };
 }
 
+const DEFAULT_PUBLIC_LIBRARY_TILL = '4374216';
+
 function buildPaymentInstructions(env) {
   const daraja = getDarajaConfig(env);
   const rawType = stripQuotes(env?.PUBLIC_LIBRARY_MPESA_TYPE || '').toLowerCase();
@@ -289,16 +291,17 @@ function buildPaymentInstructions(env) {
   const supportPhone = stripQuotes(env?.PUBLIC_LIBRARY_SUPPORT_PHONE || '');
 
   const effectiveType =
-    rawType === 'till' || (tillEnv && !paybillEnv)
-      ? 'till'
-      : rawType === 'paybill' || paybillEnv
-        ? 'paybill'
-        : daraja.transactionType === 'CustomerBuyGoodsOnline'
-          ? 'till'
-          : 'paybill';
+    rawType === 'paybill' || (paybillEnv && !tillEnv)
+      ? 'paybill'
+      : 'till';
 
   const paybillNumber = paybillEnv || (effectiveType === 'paybill' ? daraja.shortcode : '');
-  const tillNumber = tillEnv || (effectiveType === 'till' ? daraja.partyB || daraja.shortcode : '');
+  const tillNumber =
+    tillEnv ||
+    (effectiveType === 'till'
+      ? (daraja.transactionType === 'CustomerBuyGoodsOnline' ? daraja.partyB || daraja.shortcode : '') ||
+        DEFAULT_PUBLIC_LIBRARY_TILL
+      : '');
   const manualNumber = effectiveType === 'till' ? tillNumber : paybillNumber;
 
   return {
@@ -636,6 +639,22 @@ function mapPurchaseSummary(p) {
     mpesaReceipt: p.mpesa_receipt || '',
     createdAt: p.created_at,
     verifiedAt: p.verified_at || null,
+  };
+}
+
+function mapPlatformPayout(p) {
+  return {
+    id: p.id,
+    adminUserId: p.admin_user_id,
+    adminName: p.admin_name || 'Platform Administrator',
+    amountKes: Number(p.amount_kes) || 0,
+    phoneMasked: p.phone_masked || '',
+    status: p.status,
+    mpesaReceipt: p.mpesa_receipt || '',
+    note: p.note || '',
+    requestedAt: p.requested_at,
+    processedAt: p.processed_at || null,
+    processedBy: p.processed_by || null,
   };
 }
 
@@ -1452,6 +1471,149 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
     }
 
+    // 4b. GET /api/public-library/purchases/lookup?code=<CODE>&resourceId=<ID>&phone=<OPTIONAL>
+    // Delayed payment search by M-Pesa transaction code number (never leaks PII).
+    if (pathname === '/api/public-library/purchases/lookup' && method === 'GET') {
+      if (!checkRateLimit(request, 'pl_lookup', 25, 60_000)) {
+        return jsonResp({ error: 'Too many lookups. Please wait a minute and try again.' }, 429, corsHeaders);
+      }
+      const rawCode = cleanStr(url.searchParams.get('code') || '', 400);
+      const resourceId = cleanStr(url.searchParams.get('resourceId') || '', 120);
+      const rawPhone = cleanStr(url.searchParams.get('phone') || '', 24);
+      const code = extractMpesaCode(rawCode);
+      if (!code) {
+        return jsonResp(
+          { error: 'Enter a valid 10-character M-Pesa transaction code (e.g. TJG8X2K9LM).' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const rows = await sbRestJson(
+        sb,
+        `public_library_purchases?mpesa_receipt=ilike.${encodeURIComponent(code)}&limit=1`
+      );
+      const purchase = Array.isArray(rows) ? rows[0] : null;
+      if (!purchase) {
+        return jsonResp(
+          {
+            ok: true,
+            found: false,
+            unlocked: false,
+            code,
+            message: `No payment found yet for code ${code}. If you already paid to Till ${buildPaymentInstructions(env).tillNumber || DEFAULT_PUBLIC_LIBRARY_TILL}, submit it for verification below.`,
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      const sameResource = !resourceId || purchase.resource_id === resourceId;
+      if (!sameResource) {
+        return jsonResp(
+          {
+            ok: true,
+            found: true,
+            unlocked: false,
+            sameResource: false,
+            status: purchase.status,
+            mpesaReceipt: purchase.mpesa_receipt || code,
+            message: `Transaction code ${code} is linked to a different library resource.`,
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      if (purchase.status === 'verified') {
+        const activeReader = await getPublicReaderSession(sb, request, url);
+        const normalizedPhone = rawPhone ? normalizeKenyaPhone(rawPhone) : null;
+        const emailMatches = Boolean(
+          activeReader &&
+            purchase.buyer_email &&
+            activeReader.account.email.toLowerCase() === String(purchase.buyer_email).toLowerCase()
+        );
+        const phoneMatches = Boolean(
+          normalizedPhone &&
+            purchase.buyer_phone_masked &&
+            maskPhone(normalizedPhone) === String(purchase.buyer_phone_masked)
+        );
+        const noPhoneStored = !purchase.buyer_phone_masked;
+
+        if (emailMatches || phoneMatches || (noPhoneStored && !purchase.buyer_email)) {
+          const rawAccessToken = randomHex(24);
+          await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              access_token_hash: await sha256Hex(rawAccessToken),
+            }),
+          });
+          return jsonResp(
+            {
+              ok: true,
+              found: true,
+              unlocked: true,
+              sameResource: true,
+              status: 'verified',
+              resourceId: purchase.resource_id,
+              resourceTitle: purchase.resource_title,
+              mpesaReceipt: purchase.mpesa_receipt || code,
+              checkoutRequestId: purchase.checkout_request_id || '',
+              accessToken: rawAccessToken,
+              message: `Payment ${code} is confirmed! Full view-only access is now unlocked.`,
+            },
+            200,
+            corsHeaders
+          );
+        }
+
+        return jsonResp(
+          {
+            ok: true,
+            found: true,
+            unlocked: false,
+            sameResource: true,
+            needsPhoneConfirm: true,
+            status: 'verified',
+            resourceId: purchase.resource_id,
+            resourceTitle: purchase.resource_title,
+            mpesaReceipt: purchase.mpesa_receipt || code,
+            message: `Payment ${code} is confirmed! Enter the M-Pesa phone number you paid from (or sign in with the email used) to unlock.`,
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      const statusMessage =
+        purchase.status === 'pending_verification'
+          ? `Code ${code} was found and is awaiting quick admin verification. Once approved, access will unlock immediately.`
+          : purchase.status === 'rejected'
+            ? purchase.review_note || `Code ${code} could not be verified. Please contact support with your M-Pesa SMS.`
+            : purchase.status === 'failed'
+              ? `Payment for code ${code} did not complete.`
+              : `Payment for code ${code} is still pending confirmation.`;
+
+      return jsonResp(
+        {
+          ok: true,
+          found: true,
+          unlocked: false,
+          sameResource: true,
+          status: purchase.status,
+          resourceId: purchase.resource_id,
+          resourceTitle: purchase.resource_title,
+          mpesaReceipt: purchase.mpesa_receipt || code,
+          checkoutRequestId: purchase.checkout_request_id || '',
+          resultDesc: statusMessage,
+          message: statusMessage,
+        },
+        200,
+        corsHeaders
+      );
+    }
+
     // 5. GET /api/public-library/purchases/:checkoutRequestId/status
     const statusMatch = pathname.match(/^\/api\/public-library\/purchases\/([^/]+)\/status$/);
     if (statusMatch && method === 'GET') {
@@ -1660,10 +1822,13 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         }
         const daraja = getDarajaConfig(env);
         if (!daraja.isConfigured) {
+          const instr = buildPaymentInstructions(env);
+          const tillHint = instr.type === 'till' && instr.tillNumber ? `Buy Goods Till ${instr.tillNumber}` : 'Paybill/Till';
           return jsonResp(
             {
-              error: 'M-Pesa STK Push is not configured yet. You can still pay via Paybill/Till and submit your SMS confirmation code.',
+              error: `Direct STK Push is not configured on this server yet. Use your in-app wallet STK Push or pay via ${tillHint} and submit your M-Pesa transaction code.`,
               missing: daraja.missing,
+              tillNumber: instr.tillNumber,
             },
             503,
             corsHeaders
@@ -2065,11 +2230,18 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       if (auth.user.role !== 'admin' && !auth.user.isPlatformAdmin) {
         return jsonResp({ error: 'Administrator access required.' }, 403, corsHeaders);
       }
-      const [taxConfig, walletsRaw, salesRaw, payoutsRaw] = await Promise.all([
+      let platformPayoutsMigrationRequired = false;
+      const [taxConfig, walletsRaw, salesRaw, payoutsRaw, platformPayoutsRaw] = await Promise.all([
         fetchTaxConfig(sb, env),
         sbRestJson(sb, 'public_library_seller_wallets?order=applied_at.desc'),
         sbRestJson(sb, 'public_library_sales_ledger?order=created_at.desc&limit=200'),
         sbRestJson(sb, 'public_library_payout_requests?order=requested_at.desc&limit=100'),
+        auth.user.isPlatformAdmin
+          ? sbRestJson(sb, 'public_library_platform_payouts?order=requested_at.desc&limit=50').catch(() => {
+              platformPayoutsMigrationRequired = true;
+              return [];
+            })
+          : Promise.resolve([]),
       ]);
       const allWallets = (Array.isArray(walletsRaw) ? walletsRaw : []).map(mapWallet);
       const visibleWallets = auth.user.isPlatformAdmin
@@ -2085,9 +2257,22 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         ? allPayouts
         : allPayouts.filter((p) => allowedIds.has(p.sellerUserId));
 
+      const platformPayouts = (Array.isArray(platformPayoutsRaw) ? platformPayoutsRaw : []).map(mapPlatformPayout);
+      const platformEarnedKes = roundMoney(allSales.reduce((s, x) => s + x.taxAmountKes, 0));
+      const platformWithdrawnKes = roundMoney(
+        platformPayouts
+          .filter((p) => p.status === 'pending' || p.status === 'paid')
+          .reduce((s, p) => s + p.amountKes, 0)
+      );
+      const platformAvailableProfitKes = auth.user.isPlatformAdmin
+        ? roundMoney(Math.max(0, platformEarnedKes - platformWithdrawnKes))
+        : 0;
+
       return jsonResp(
         {
           ok: true,
+          isPlatformAdmin: auth.user.isPlatformAdmin,
+          platformPayoutsMigrationRequired,
           taxConfig,
           totals: {
             totalSellers: visibleWallets.length,
@@ -2101,12 +2286,114 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
             pendingPayoutsKes: roundMoney(
               visiblePayouts.filter((p) => p.status === 'pending').reduce((s, p) => s + p.amountKes, 0)
             ),
+            platformWithdrawnKes: auth.user.isPlatformAdmin ? platformWithdrawnKes : 0,
+            platformAvailableProfitKes,
           },
           wallets: visibleWallets,
           salesLedger: visibleSales,
           payoutRequests: visiblePayouts,
+          platformPayouts: auth.user.isPlatformAdmin ? platformPayouts : [],
         },
         200,
+        corsHeaders
+      );
+    }
+
+    if (pathname === '/api/seller-wallet/admin/platform-withdraw' && method === 'POST') {
+      if (!checkRateLimit(request, 'pl_platform_withdraw', 10, 60_000)) {
+        return jsonResp({ error: 'Too many withdrawal requests. Please wait a minute.' }, 429, corsHeaders);
+      }
+      const auth = await verifySchoolUserSession(sb, request);
+      if (!auth.ok) return jsonResp({ error: auth.message }, auth.status, corsHeaders);
+      if (!auth.user.isPlatformAdmin) {
+        return jsonResp(
+          { error: 'Only the platform administrator can withdraw platform profit earnings.' },
+          403,
+          corsHeaders
+        );
+      }
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) return jsonResp({ error: parsed.error }, parsed.status, corsHeaders);
+      const amountKes = roundMoney(Number(parsed.data.amountKes));
+      if (!Number.isFinite(amountKes) || amountKes < 50) {
+        return jsonResp({ error: 'Minimum platform profit withdrawal is KSh 50.' }, 400, corsHeaders);
+      }
+      const phone = normalizeKenyaPhone(cleanStr(parsed.data.phone, 24));
+      if (!phone) {
+        return jsonResp({ error: 'Enter a valid Kenyan M-Pesa number (e.g. 0712345678).' }, 400, corsHeaders);
+      }
+      const note = cleanStr(parsed.data.note, 200) || 'Platform profit withdrawal to M-Pesa';
+      const payoutId = `platpay_${Date.now()}_${randomHex(3)}`;
+
+      let rpcRows = [];
+      try {
+        rpcRows = await sbRestJson(sb, 'rpc/request_platform_profit_payout_atomic', {
+          method: 'POST',
+          body: JSON.stringify({
+            p_payout_id: payoutId,
+            p_admin_user_id: auth.user.userId,
+            p_admin_name: auth.user.name || 'Platform Administrator',
+            p_amount_kes: amountKes,
+            p_phone_masked: maskPhone(phone),
+            p_note: note,
+          }),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/request_platform_profit_payout_atomic|public_library_platform_payouts/i.test(msg)) {
+          return jsonResp(
+            {
+              error: 'Platform profit withdrawals migration has not been applied yet. Run supabase/migrations/20261227_platform_profit_withdrawals.sql in Supabase SQL Editor.',
+            },
+            503,
+            corsHeaders
+          );
+        }
+        throw err;
+      }
+
+      const result = Array.isArray(rpcRows) ? rpcRows[0] : null;
+      if (!result || !result.ok) {
+        return jsonResp(
+          { error: result?.error_message || 'Could not process platform profit withdrawal.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const payoutRows = await sbRestJson(
+        sb,
+        `public_library_platform_payouts?id=eq.${encodeURIComponent(result.payout_id)}&limit=1`
+      ).catch(() => []);
+      const payout = mapPlatformPayout(
+        Array.isArray(payoutRows) && payoutRows[0]
+          ? payoutRows[0]
+          : {
+              id: result.payout_id,
+              admin_user_id: auth.user.userId,
+              admin_name: auth.user.name || 'Platform Administrator',
+              amount_kes: amountKes,
+              phone_masked: maskPhone(phone),
+              status: 'pending',
+              mpesa_receipt: '',
+              note,
+              requested_at: new Date().toISOString(),
+            }
+      );
+
+      return jsonResp(
+        {
+          ok: true,
+          payout,
+          b2cDispatched: false,
+          totals: {
+            earnedKes: Number(result.earned_kes) || 0,
+            withdrawnKes: Number(result.withdrawn_kes) || 0,
+            availableProfitKes: Number(result.available_kes) || 0,
+          },
+          message: `Withdrawal request of KSh ${amountKes.toLocaleString('en-KE')} to ${maskPhone(phone)} recorded (pending manual M-Pesa B2C disbursement).`,
+        },
+        201,
         corsHeaders
       );
     }
@@ -2584,6 +2871,37 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         body: JSON.stringify(patch),
       });
       return jsonResp({ ok: true, resource: mapResourceToCatalogItem(Array.isArray(updated) ? updated[0] : { ...item, ...patch }) }, 200, corsHeaders);
+    }
+
+    if (pathname === '/api/admin/public-library/purchases/search' && method === 'GET') {
+      const auth = await verifySchoolUserSession(sb, request);
+      if (!auth.ok) return jsonResp({ error: auth.message }, auth.status, corsHeaders);
+      if (!auth.user.isPlatformAdmin && auth.user.role !== 'admin') {
+        return jsonResp({ error: 'Authorised administrator access required.' }, 403, corsHeaders);
+      }
+      const rawQ = cleanStr(url.searchParams.get('q') || '', 80);
+      // Strictly allow safe characters before constructing PostgREST filter
+      const safeQ = rawQ.replace(/[^a-zA-Z0-9@._\-+\s]/g, '').trim();
+      const extracted = extractMpesaCode(safeQ);
+      let queryPath = 'public_library_purchases?order=created_at.desc&limit=40';
+      if (safeQ) {
+        const pattern = `*${safeQ}*`;
+        const parts = [
+          `mpesa_receipt.ilike.${pattern}`,
+          `checkout_request_id.ilike.${pattern}`,
+          `id.ilike.${pattern}`,
+          `buyer_phone_masked.ilike.${pattern}`,
+          `buyer_email.ilike.${pattern}`,
+          `resource_title.ilike.${pattern}`,
+        ];
+        if (extracted && extracted !== safeQ.toUpperCase()) {
+          parts.push(`mpesa_receipt.ilike.*${extracted}*`);
+        }
+        queryPath = `public_library_purchases?or=(${encodeURIComponent(parts.join(','))})&order=created_at.desc&limit=50`;
+      }
+      const rows = await sbRestJson(sb, queryPath);
+      const purchases = (Array.isArray(rows) ? rows : []).map(mapPurchase);
+      return jsonResp({ ok: true, purchases }, 200, corsHeaders);
     }
 
     if (pathname === '/api/admin/public-library/sms-verifications' && method === 'GET') {

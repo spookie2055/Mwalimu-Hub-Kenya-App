@@ -111,6 +111,7 @@ function createFakeSupabase() {
     wallets: [] as Array<Record<string, unknown>>,
     salesLedger: [] as Array<Record<string, unknown>>,
     payouts: [] as Array<Record<string, unknown>>,
+    platformPayouts: [] as Array<Record<string, unknown>>,
     events: [] as Array<Record<string, unknown>>,
     profiles: [
       { id: 'student_1', role: 'student', school_id: 'school_a', name: 'Amina' },
@@ -141,8 +142,14 @@ function createFakeSupabase() {
         const parts = inner.split(',');
         out = out.filter((r) =>
           parts.some((expr) => {
-            const m = expr.match(/^([^.]+)\.eq\.(.+)$/);
-            return m ? String(r[m[1]] ?? '') === m[2] : false;
+            const mEq = expr.match(/^([^.]+)\.eq\.(.+)$/);
+            if (mEq) return String(r[mEq[1]] ?? '') === mEq[2];
+            const mIlike = expr.match(/^([^.]+)\.ilike\.(.+)$/);
+            if (mIlike) {
+              const target = mIlike[2].replace(/^\*|\*$/g, '').toLowerCase();
+              return String(r[mIlike[1]] ?? '').toLowerCase().includes(target);
+            }
+            return false;
           })
         );
         continue;
@@ -251,6 +258,59 @@ function createFakeSupabase() {
       return json([{ ok: true, payout_id: bodyJson.p_payout_id, new_balance_kes: w.balance_kes, seller_name: w.display_name, error_message: '' }]);
     }
 
+    if (reqUrl.pathname === '/rest/v1/rpc/request_platform_profit_payout_atomic') {
+      state.rpcCalls.push({ fn: 'request_platform_profit_payout_atomic', body: bodyJson });
+      const amt = Math.round((Number(bodyJson.p_amount_kes) || 0) * 100) / 100;
+      const earned = Math.round(
+        state.salesLedger.reduce((s, x) => s + (Number(x.tax_amount_kes) || 0), 0) * 100
+      ) / 100;
+      const withdrawn = Math.round(
+        state.platformPayouts
+          .filter((p) => p.status === 'pending' || p.status === 'paid')
+          .reduce((s, p) => s + (Number(p.amount_kes) || 0), 0) * 100
+      ) / 100;
+      const available = Math.max(0, Math.round((earned - withdrawn) * 100) / 100);
+      if (amt < 50) {
+        return json([{ ok: false, error_message: 'Minimum platform profit withdrawal is KSh 50.' }]);
+      }
+      if (amt > available) {
+        return json([
+          {
+            ok: false,
+            earned_kes: earned,
+            withdrawn_kes: withdrawn,
+            available_kes: available,
+            error_message: `Requested amount exceeds available platform profit (KSh ${available}).`,
+          },
+        ]);
+      }
+      state.platformPayouts.unshift({
+        id: bodyJson.p_payout_id,
+        admin_user_id: bodyJson.p_admin_user_id,
+        admin_name: bodyJson.p_admin_name,
+        amount_kes: amt,
+        phone_masked: bodyJson.p_phone_masked,
+        status: 'pending',
+        mpesa_receipt: '',
+        note: bodyJson.p_note || '',
+        requested_at: new Date().toISOString(),
+        processed_at: null,
+        processed_by: null,
+      });
+      const nextWithdrawn = Math.round((withdrawn + amt) * 100) / 100;
+      const nextAvailable = Math.max(0, Math.round((earned - nextWithdrawn) * 100) / 100);
+      return json([
+        {
+          ok: true,
+          payout_id: bodyJson.p_payout_id,
+          earned_kes: earned,
+          withdrawn_kes: nextWithdrawn,
+          available_kes: nextAvailable,
+          error_message: '',
+        },
+      ]);
+    }
+
     // Table mapping
     const table = reqUrl.pathname.replace(/^\/rest\/v1\//, '');
     const map: Record<string, Array<Record<string, unknown>>> = {
@@ -261,6 +321,7 @@ function createFakeSupabase() {
       public_library_seller_wallets: state.wallets,
       public_library_sales_ledger: state.salesLedger,
       public_library_payout_requests: state.payouts,
+      public_library_platform_payouts: state.platformPayouts,
       public_library_events: state.events,
       public_library_config: [state.taxConfig],
       profiles: state.profiles,
@@ -605,3 +666,197 @@ test('isSearchCrawler detects Googlebot and ignores regular browsers', () => {
     Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
   }
 });
+
+test('Payment instructions default to Buy Goods Till 4374216', async () => {
+  const { fakeFetch } = createFakeSupabase();
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  try {
+    const res = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/public-library/payment-instructions'),
+      MOCK_ENV
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      type: string;
+      tillNumber: string;
+      manualConfigured: boolean;
+    };
+    assert.equal(body.ok, true);
+    assert.equal(body.type, 'till');
+    assert.equal(body.tillNumber, '4374216');
+    assert.equal(body.manualConfigured, true);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('Delayed payment lookup protects verified access and admin search enforces RBAC', async () => {
+  const { state, fakeFetch } = createFakeSupabase();
+  state.purchases.push({
+    id: 'pubp_verified_lookup',
+    resource_id: 'pl_paid_1',
+    resource_title: 'KCSE Biology Revision Notes 2026',
+    seller_user_id: 'teacher_1',
+    buyer_email: 'buyer@example.com',
+    buyer_phone_masked: '2547 *** 678',
+    amount_kes: 150,
+    tax_percent: 15,
+    tax_amount_kes: 22.5,
+    net_seller_amount_kes: 127.5,
+    payment_method: 'sms_code',
+    mpesa_receipt: 'TJG8X2K9LM',
+    checkout_request_id: 'SMS-TJG8X2K9LM',
+    status: 'verified',
+    created_at: new Date().toISOString(),
+    verified_at: new Date().toISOString(),
+  });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  try {
+    // Unknown code
+    const missRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=ZZZ1234567&resourceId=pl_paid_1'),
+      MOCK_ENV
+    );
+    assert.equal(missRes.status, 200);
+    const missBody = (await missRes.json()) as { found: boolean; unlocked: boolean };
+    assert.equal(missBody.found, false);
+    assert.equal(missBody.unlocked, false);
+
+    // Verified code WITHOUT matching phone/email requires confirmation (no hijack / no PII leak)
+    const unconfirmed = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=TJG8X2K9LM&resourceId=pl_paid_1'),
+      MOCK_ENV
+    );
+    assert.equal(unconfirmed.status, 200);
+    const unconfirmedBody = (await unconfirmed.json()) as {
+      found: boolean;
+      unlocked: boolean;
+      needsPhoneConfirm: boolean;
+      buyerEmail?: string;
+    };
+    assert.equal(unconfirmedBody.found, true);
+    assert.equal(unconfirmedBody.unlocked, false);
+    assert.equal(unconfirmedBody.needsPhoneConfirm, true);
+    assert.equal(unconfirmedBody.buyerEmail, undefined);
+
+    // Verified code WITH matching phone unlocks and returns fresh accessToken
+    const confirmed = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/public-library/purchases/lookup?code=tjg8x2k9lm&resourceId=pl_paid_1&phone=0712345678'),
+      MOCK_ENV
+    );
+    assert.equal(confirmed.status, 200);
+    const confirmedBody = (await confirmed.json()) as { unlocked: boolean; accessToken?: string };
+    assert.equal(confirmedBody.unlocked, true);
+    assert.ok(confirmedBody.accessToken);
+
+    // Admin purchase search blocks teachers, allows admins
+    const teacherSearch = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/admin/public-library/purchases/search?q=TJG8X2K9LM', {
+        headers: { Authorization: 'Bearer jwt_teacher_1' },
+      }),
+      MOCK_ENV
+    );
+    assert.equal(teacherSearch.status, 403);
+
+    const adminSearch = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/admin/public-library/purchases/search?q=TJG8X2K9LM', {
+        headers: { Authorization: 'Bearer jwt_platform_admin' },
+      }),
+      MOCK_ENV
+    );
+    assert.equal(adminSearch.status, 200);
+    const searchBody = (await adminSearch.json()) as { purchases: Array<{ mpesaReceipt: string }> };
+    assert.equal(searchBody.purchases.length, 1);
+    assert.equal(searchBody.purchases[0].mpesaReceipt, 'TJG8X2K9LM');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('Platform profit withdrawals enforce platform-admin RBAC and prevent overdrafts', async () => {
+  const { state, fakeFetch } = createFakeSupabase();
+  state.salesLedger.push({
+    id: 'sale_1',
+    purchase_id: 'pubp_1',
+    resource_id: 'pl_paid_1',
+    resource_title: 'KCSE Biology Revision Notes 2026',
+    seller_user_id: 'teacher_1',
+    seller_name: 'Mwalimu Jane',
+    buyer_phone_masked: '2547 *** 678',
+    gross_amount_kes: 1000,
+    tax_percent: 15,
+    tax_amount_kes: 150,
+    net_seller_amount_kes: 850,
+    created_at: new Date().toISOString(),
+  });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  try {
+    // School admin cannot withdraw platform profit
+    const schoolAdminRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/seller-wallet/admin/platform-withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt_admin_a' },
+        body: JSON.stringify({ amountKes: 100, phone: '0712345678' }),
+      }),
+      MOCK_ENV
+    );
+    assert.equal(schoolAdminRes.status, 403);
+
+    // Overdraft attempt by platform admin is rejected
+    const overRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/seller-wallet/admin/platform-withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt_platform_admin' },
+        body: JSON.stringify({ amountKes: 200, phone: '0712345678' }),
+      }),
+      MOCK_ENV
+    );
+    assert.equal(overRes.status, 400);
+
+    // Valid withdrawal deducts platform profit balance atomically
+    const okRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/seller-wallet/admin/platform-withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt_platform_admin' },
+        body: JSON.stringify({ amountKes: 100, phone: '0712345678', note: 'April profit' }),
+      }),
+      MOCK_ENV
+    );
+    assert.equal(okRes.status, 201);
+    const okBody = (await okRes.json()) as {
+      ok: boolean;
+      b2cDispatched: boolean;
+      totals: { earnedKes: number; withdrawnKes: number; availableProfitKes: number };
+    };
+    assert.equal(okBody.ok, true);
+    assert.equal(okBody.b2cDispatched, false);
+    assert.equal(okBody.totals.earnedKes, 150);
+    assert.equal(okBody.totals.withdrawnKes, 100);
+    assert.equal(okBody.totals.availableProfitKes, 50);
+
+    // Overview reflects remaining available profit
+    const ovRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/seller-wallet/admin/overview', {
+        headers: { Authorization: 'Bearer jwt_platform_admin' },
+      }),
+      MOCK_ENV
+    );
+    assert.equal(ovRes.status, 200);
+    const ovBody = (await ovRes.json()) as {
+      isPlatformAdmin: boolean;
+      totals: { platformWithdrawnKes: number; platformAvailableProfitKes: number };
+      platformPayouts: Array<{ amountKes: number }>;
+    };
+    assert.equal(ovBody.isPlatformAdmin, true);
+    assert.equal(ovBody.totals.platformWithdrawnKes, 100);
+    assert.equal(ovBody.totals.platformAvailableProfitKes, 50);
+    assert.equal(ovBody.platformPayouts.length, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+

@@ -16,6 +16,7 @@ import {
   Mail,
   MessageSquareText,
   PlayCircle,
+  Search,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -60,6 +61,7 @@ import {
 import { applyCustomRouteSeo } from '../lib/seo';
 import { CANONICAL_ORIGIN } from '../lib/seoConfig';
 import { useAuth } from '../context/AuthContext';
+import { invokeWalletTopup } from '../lib/walletBackend';
 import type { PublicLibraryCategory, PublicLibraryItem } from '../lib/wafulaApi';
 
 const PUBLIC_LIB_SESSION_KEY = 'mh_public_lib_session';
@@ -266,6 +268,8 @@ export function PublicLibraryScreen() {
   const [checkoutPhone, setCheckoutPhone] = useState('');
   const [checkoutEmail, setCheckoutEmail] = useState('');
   const [smsCodeInput, setSmsCodeInput] = useState('');
+  const [lookupCodeInput, setLookupCodeInput] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutMsg, setCheckoutMsg] = useState('');
   const [checkoutErr, setCheckoutErr] = useState('');
@@ -709,6 +713,24 @@ export function PublicLibraryScreen() {
         error?: string;
       };
       if (!res.ok || !data.ok) {
+        if (res.status === 503 && user) {
+          const walletRes = await invokeWalletTopup({
+            amount: Math.max(1, Math.ceil(item.priceKes)),
+            phone: checkoutPhone,
+            school: profile?.school_id ?? activeSchool?.id ?? null,
+            account: 'teacher',
+            targetUserId: user.id,
+          });
+          if (walletRes.ok) {
+            setPendingCheckoutId(walletRes.checkoutRequestId || '');
+            setPaymentStatus('pending');
+            setCheckoutMsg(
+              `${walletRes.message || 'Check your phone to enter your M-Pesa PIN.'} After payment completes, paste your M-Pesa transaction code below to confirm and unlock this resource.`
+            );
+            return;
+          }
+          throw new Error(walletRes.message || data.error || 'Could not initiate in-app STK Push.');
+        }
         throw new Error(data.error || 'Payment checkout could not be started.');
       }
       setPendingCheckoutId(data.checkoutRequestId || '');
@@ -767,6 +789,62 @@ export function PublicLibraryScreen() {
       setCheckoutErr(err instanceof Error ? err.message : 'SMS verification failed.');
     } finally {
       setCheckoutBusy(false);
+    }
+  };
+
+  const handleLookupPaymentCode = async (item: PublicLibraryItem) => {
+    const raw = lookupCodeInput.trim();
+    if (!raw) {
+      setCheckoutErr('Enter your 10-character M-Pesa transaction code to search.');
+      return;
+    }
+    setLookupBusy(true);
+    setCheckoutErr('');
+    setCheckoutMsg('');
+    try {
+      const qs = new URLSearchParams({
+        code: raw,
+        resourceId: item.id,
+      });
+      if (checkoutPhone.trim()) qs.set('phone', checkoutPhone.trim());
+      const headers: Record<string, string> = {};
+      if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
+      const res = await fetch(`/api/public-library/purchases/lookup?${qs.toString()}`, { headers });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        found?: boolean;
+        unlocked?: boolean;
+        status?: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
+        checkoutRequestId?: string;
+        accessToken?: string;
+        code?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not look up that transaction code.');
+      }
+      if (data.checkoutRequestId) setPendingCheckoutId(data.checkoutRequestId);
+      if (data.unlocked && data.accessToken) {
+        setAccessToken(data.accessToken);
+        setPaymentStatus('verified');
+        setCheckoutMsg(data.message || 'Payment confirmed! Access unlocked.');
+        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
+        await loadProtectedViewer(item, data.accessToken);
+      } else if (data.found) {
+        if (data.status) setPaymentStatus(data.status);
+        setCheckoutMsg(data.message || 'Payment record found.');
+      } else {
+        setSmsCodeInput(data.code || raw);
+        setPayMethod('sms');
+        setCheckoutMsg(
+          data.message || 'No payment record found yet. Submit the code below for quick verification.'
+        );
+      }
+    } catch (err) {
+      setCheckoutErr(err instanceof Error ? err.message : 'Transaction code lookup failed.');
+    } finally {
+      setLookupBusy(false);
     }
   };
 
@@ -1258,7 +1336,9 @@ export function PublicLibraryScreen() {
                       }`}
                     >
                       <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
-                      Paybill / SMS Code
+                      {paymentInstructions?.type === 'paybill'
+                        ? 'Paybill / SMS Code'
+                        : `Till ${paymentInstructions?.tillNumber || '4374216'} / Code`}
                     </button>
                   </div>
 
@@ -1378,6 +1458,31 @@ export function PublicLibraryScreen() {
                       </button>
                     </div>
                   )}
+
+                  {/* Delayed payment lookup by M-Pesa transaction code */}
+                  <div className="rounded-xl bg-white/90 border border-amber-200/80 p-3 space-y-2">
+                    <p className="text-[11px] font-extrabold text-slate-700 inline-flex items-center gap-1.5">
+                      <Search className="h-3.5 w-3.5 text-[#1e40af]" aria-hidden="true" />
+                      Delayed payment? Search your M-Pesa transaction code
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        value={lookupCodeInput}
+                        onChange={(e) => setLookupCodeInput(e.target.value)}
+                        placeholder="Enter M-Pesa code (e.g. TJG8X2K9LM)"
+                        className="flex-1 h-10 px-3 text-xs rounded-xl bg-white border border-slate-200"
+                        aria-label="M-Pesa transaction code lookup"
+                      />
+                      <button
+                        type="button"
+                        disabled={lookupBusy}
+                        onClick={() => void handleLookupPaymentCode(modalItem)}
+                        className="px-4 h-10 rounded-xl bg-slate-900 text-white text-xs font-extrabold shrink-0 disabled:opacity-60"
+                      >
+                        {lookupBusy ? 'Searching…' : 'Search Code'}
+                      </button>
+                    </div>
+                  </div>
 
                   {(paymentStatus === 'pending' || paymentStatus === 'pending_verification') && pendingCheckoutId && (
                     <button

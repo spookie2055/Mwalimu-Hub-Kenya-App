@@ -385,6 +385,43 @@ export interface SellerPayoutRequest {
   processedBy: string | null;
 }
 
+export interface PlatformProfitPayout {
+  id: string;
+  adminUserId: string;
+  adminName: string;
+  amountKes: number;
+  phoneMasked: string;
+  status: 'pending' | 'paid' | 'rejected';
+  mpesaReceipt: string;
+  note: string;
+  requestedAt: string;
+  processedAt: string | null;
+  processedBy: string | null;
+}
+
+export interface AdminLibraryPurchaseRecord {
+  id: string;
+  resourceId: string;
+  resourceTitle: string;
+  sellerUserId: string | null;
+  userId: string | null;
+  buyerEmail?: string;
+  buyerPhoneMasked: string;
+  amountKes: number;
+  taxPercent: number;
+  taxAmountKes: number;
+  netSellerAmountKes: number;
+  currency: 'KES';
+  paymentMethod: string;
+  mpesaReceipt: string;
+  smsExcerpt?: string;
+  checkoutRequestId: string;
+  status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
+  reviewNote?: string;
+  createdAt: string;
+  verifiedAt: string | null;
+}
+
 export interface PublicLibraryTaxConfig {
   taxPercent: number;
   updatedAt: string;
@@ -403,7 +440,7 @@ export interface PublicLibraryPurchaseSummary {
   currency: 'KES';
   mpesaReceipt: string;
   checkoutRequestId: string;
-  status: 'pending' | 'verified' | 'failed';
+  status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
   createdAt: string;
   verifiedAt: string | null;
 }
@@ -782,6 +819,8 @@ export const wafulaApi = {
   getAdminSellerWalletOverview: () =>
     apiJsonWithFallback<{
       ok: boolean;
+      isPlatformAdmin?: boolean;
+      platformPayoutsMigrationRequired?: boolean;
       taxConfig: PublicLibraryTaxConfig;
       totals: {
         totalSellers: number;
@@ -793,11 +832,38 @@ export const wafulaApi = {
         netCreditedSellersKes: number;
         totalSalesCount: number;
         pendingPayoutsKes: number;
+        platformWithdrawnKes?: number;
+        platformAvailableProfitKes?: number;
       };
       wallets: SellerWalletRecord[];
       salesLedger: SellerSalesLedgerEntry[];
       payoutRequests: SellerPayoutRequest[];
+      platformPayouts?: PlatformProfitPayout[];
     }>('/api/seller-wallet/admin/overview', undefined, fallbackGetAdminSellerWalletOverview),
+  withdrawPlatformProfit: (payload: { amountKes: number; phone: string; note?: string }) =>
+    apiJson<{
+      ok: boolean;
+      payout: PlatformProfitPayout;
+      b2cDispatched: boolean;
+      totals: { earnedKes: number; withdrawnKes: number; availableProfitKes: number };
+      message: string;
+    }>('/api/seller-wallet/admin/platform-withdraw', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  searchAdminLibraryPurchases: (query: string) =>
+    apiJson<{ ok: boolean; purchases: AdminLibraryPurchaseRecord[] }>(
+      `/api/admin/public-library/purchases/search?q=${encodeURIComponent(query)}`
+    ),
+  reviewLibraryPurchaseVerification: (
+    purchaseId: string,
+    decision: 'approve' | 'reject',
+    note?: string
+  ) =>
+    apiJson<{ ok: boolean; purchase: AdminLibraryPurchaseRecord }>(
+      `/api/admin/public-library/sms-verifications/${encodeURIComponent(purchaseId)}/review`,
+      { method: 'POST', body: JSON.stringify({ decision, note }) }
+    ),
   reviewSellerApplication: (userId: string, status: 'approved' | 'rejected', note?: string) =>
     apiJsonWithFallback<{ ok: boolean; wallet: SellerWalletRecord }>(
       `/api/seller-wallet/admin/applications/${encodeURIComponent(userId)}/review`,
