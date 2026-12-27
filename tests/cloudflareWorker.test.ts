@@ -158,6 +158,55 @@ test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API
   assert.ok((apiRes.headers.get('content-type') || '').includes('application/json'));
 });
 
+test('worker forwards API requests using the backendOrigin binding', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = '';
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    capturedUrl = String(input);
+    return new Response('proxied', { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/api/example?enabled=true'),
+      {
+        ASSETS: createMockAssets(),
+        backendOrigin: 'https://api.example.com/',
+      }
+    );
+    assert.equal(res.status, 200);
+    assert.equal(
+      capturedUrl,
+      'https://api.example.com/api/example?enabled=true'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker does not proxy Express API routes to a Supabase project origin', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    return new Response('unexpected proxy', { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/api/example'),
+      {
+        ASSETS: createMockAssets(),
+        backendOrigin: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
+      }
+    );
+    assert.equal(res.status, 501);
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('worker serves valid discovery files with clean headers and blocks HTML fallback', async () => {
   const files: Record<string, { body: string; type: string }> = {
     '/sitemap.xml': {

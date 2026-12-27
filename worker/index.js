@@ -568,7 +568,8 @@ async function handleWafulaStream(request, env) {
 }
 
 async function proxyToBackendOrigin(request, env, url) {
-  const origin = typeof env?.BACKEND_ORIGIN === 'string' ? env.BACKEND_ORIGIN.trim().replace(/\/+$/, '') : '';
+  const configuredOrigin = env?.backendOrigin ?? env?.BACKEND_ORIGIN;
+  const origin = typeof configuredOrigin === 'string' ? configuredOrigin.trim().replace(/\/+$/, '') : '';
   if (!origin) return null;
   let parsedOrigin;
   try {
