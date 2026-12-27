@@ -12,6 +12,15 @@ let cachedOverrides: SeoOverrides | null = null;
 let loadedOnce = false;
 let inFlightOverrides: Promise<SeoOverrides | null> | null = null;
 
+const SEARCH_CRAWLER_RE =
+  /googlebot|adsbot-google|mediapartners-google|google-inspectiontool|bingbot|slurp|duckduckbot|baiduspider|yandexbot|sogou|exabot|facebot|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|crawler|spider|headlesschrome/i;
+
+export function isSearchCrawler(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return SEARCH_CRAWLER_RE.test(ua);
+}
+
 export function setSeoOverridesCache(next: SeoOverrides | null): void {
   cachedOverrides = next;
   loadedOnce = true;
@@ -20,6 +29,10 @@ export function setSeoOverridesCache(next: SeoOverrides | null): void {
 export async function loadPublicSeoOverrides(): Promise<SeoOverrides | null> {
   if (loadedOnce) return cachedOverrides;
   if (typeof window === 'undefined') return null;
+  if (isSearchCrawler()) {
+    loadedOnce = true;
+    return null;
+  }
   if (inFlightOverrides) return inFlightOverrides;
   inFlightOverrides = (async () => {
     try {

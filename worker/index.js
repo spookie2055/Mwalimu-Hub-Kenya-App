@@ -1,3 +1,5 @@
+import { handlePublicLibraryRequest, isPublicLibraryPath } from './publicLibrary.js';
+
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const MAX_BODY_BYTES = 100_000;
@@ -18,8 +20,9 @@ function corsHeadersFor(request) {
   if (!ALLOWED_CORS_ORIGINS.has(origin)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, x-wafula-ticket',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers':
+      'Content-Type, Accept, Authorization, x-wafula-ticket, x-public-lib-token, x-supabase-apikey',
     Vary: 'Origin',
   };
 }
@@ -571,6 +574,8 @@ async function proxyToBackendOrigin(request, env, url) {
   try {
     parsedOrigin = new URL(origin);
     if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') return null;
+    // Never proxy /api/* to a bare Supabase project URL (Supabase doesn't expose Express /api routes)
+    if (/\.supabase\.(co|in)$/i.test(parsedOrigin.hostname)) return null;
   } catch {
     return null;
   }
@@ -699,10 +704,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Handle same-domain CORS preflight cleanly for Gemini / Wafula endpoints
+    // Handle same-domain CORS preflight cleanly for Gemini, Wafula, and Public Library endpoints
     if (
       request.method === 'OPTIONS' &&
-      (url.pathname === '/api/gemini' || url.pathname.startsWith('/api/wafula/'))
+      (url.pathname === '/api/gemini' ||
+        url.pathname.startsWith('/api/wafula/') ||
+        isPublicLibraryPath(url.pathname))
     ) {
       return new Response(null, { status: 204, headers: corsHeadersFor(request) });
     }
@@ -715,7 +722,13 @@ export default {
       return handleGeminiProxy(request, env);
     }
 
-    // If a full Express backend origin is configured, forward all other /api/* requests to it
+    // Serve Wafula Public Library, Seller Wallet & Admin API directly on Workers + Supabase
+    // (Eliminates BACKEND_ORIGIN dependency for all marketplace routes)
+    if (isPublicLibraryPath(url.pathname)) {
+      return handlePublicLibraryRequest(request, env, url, corsHeadersFor(request));
+    }
+
+    // Handle all other /api/* requests
     if (url.pathname.startsWith('/api/')) {
       const proxied = await proxyToBackendOrigin(request, env, url);
       if (proxied) return proxied;
@@ -745,10 +758,70 @@ export default {
         return handleWafulaStream(request, env);
       }
 
+      if (url.pathname === '/api/seo/public' && request.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            globalTitle: '',
+            globalDescription: '',
+            pages: {},
+            updatedAt: null,
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              ...corsHeadersFor(request),
+            },
+          }
+        );
+      }
+
+      if (url.pathname === '/api/app/release-approval' && request.method === 'GET') {
+        const githubRepo = typeof env?.GITHUB_REPO === 'string' ? env.GITHUB_REPO.trim() : '';
+        return jsonResponse(
+          {
+            githubRepo,
+            customApkUrl: '',
+            approvedVersion: '',
+            approvedTag: '',
+            approvedApkUrl: '',
+            approvedNotes: '',
+            approvedBy: '',
+            approvedById: '',
+            approvedAt: null,
+            requireAdminApproval: false,
+          },
+          200,
+          corsHeadersFor(request)
+        );
+      }
+
+      if (url.pathname === '/api/app/release-info' && request.method === 'GET') {
+        const repoParam = (url.searchParams.get('repo') || '').trim();
+        const envRepo = typeof env?.GITHUB_REPO === 'string' ? env.GITHUB_REPO.trim() : '';
+        const repo = repoParam || envRepo || null;
+        return jsonResponse(
+          {
+            currentVersion: typeof env?.APP_VERSION === 'string' && env.APP_VERSION.trim() ? env.APP_VERSION.trim() : '1.0.0',
+            appUrl: url.origin,
+            repoConfigured: Boolean(repo),
+            repo,
+            latestRelease: null,
+            latestCommit: null,
+            fallbackApkUrl: null,
+            localApkAvailable: false,
+            isNewerAvailable: false,
+          },
+          200,
+          corsHeadersFor(request)
+        );
+      }
+
       return jsonResponse(
         {
           error:
-            'This API endpoint requires BACKEND_ORIGIN to be configured on your Cloudflare Worker.',
+            'This API endpoint is not yet migrated to Cloudflare Workers and requires BACKEND_ORIGIN.',
           path: url.pathname,
         },
         501

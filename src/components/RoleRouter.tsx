@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
-import { applyRouteSeo, loadPublicSeoOverrides } from '../lib/seo';
+import { applyRouteSeo, isSearchCrawler, loadPublicSeoOverrides } from '../lib/seo';
 import { NotFoundScreen } from '../screens/NotFoundScreen';
 import { SignInScreen } from '../screens/SignInScreen';
 import {
@@ -420,7 +420,9 @@ export function RoleRouter() {
   }, []);
 
   useEffect(() => {
+    if (isSearchCrawler()) return;
     const isHome = location.pathname === '/' || location.pathname === '/login';
+    if (isHome && !session) return;
     const idleApi = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;

@@ -31,6 +31,7 @@ import {
 } from '../lib/appVersion';
 import { saveLiveServerOrigin } from '../lib/authHelpers';
 import { CURRENT_RELEASE } from '../lib/currentRelease';
+import { isSearchCrawler } from '../lib/seo';
 import { SUPABASE_ANON_KEY, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
@@ -254,8 +255,10 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
 
   const platformApprovalInFlightRef = useRef<Promise<void> | null>(null);
 
+  const isSignedIn = Boolean(profile?.id);
+
   const loadPlatformApproval = useCallback(async () => {
-    if (isNativeBundledHost) return;
+    if (isNativeBundledHost || !isSignedIn || isSearchCrawler()) return;
     if (platformApprovalInFlightRef.current) {
       return platformApprovalInFlightRef.current;
     }
@@ -288,7 +291,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     })();
     platformApprovalInFlightRef.current = task;
     return task;
-  }, [isNativeBundledHost]);
+  }, [isNativeBundledHost, isSignedIn]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -573,18 +576,19 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     }
   }, [liveCommitSha]);
 
-  // Background check on launch, focus return (throttled), and every 15 minutes
+  // Background check on launch, focus return (throttled), and every 3 minutes
   useEffect(() => {
-    if (isNativeBundledHost) return;
+    if (isNativeBundledHost || isSearchCrawler()) return;
     let active = true;
     const runChecks = () => {
       lastFocusCheckRef.current = Date.now();
-      setUpdateStage((prev) => (prev === 'applying' ? prev : 'checking'));
-      setUpdateProgressText('Checking GitHub updates...');
-      void loadPlatformApproval();
       void fetchVersionManifest().then((m) => {
         if (active && m) setVersionManifest(m);
       });
+      if (!isSignedIn) return;
+      setUpdateStage((prev) => (prev === 'applying' ? prev : 'checking'));
+      setUpdateProgressText('Checking GitHub updates...');
+      void loadPlatformApproval();
       void fetchAppReleaseInfo(governance.githubRepo)
         .then((info) => {
           if (!active) return;
@@ -643,7 +647,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [governance.githubRepo, loadPlatformApproval, isNativeBundledHost]);
+  }, [governance.githubRepo, loadPlatformApproval, isNativeBundledHost, isSignedIn]);
 
   const latestRelease = releaseInfo?.latestRelease ?? null;
   const hasNewGithubRelease = Boolean(
