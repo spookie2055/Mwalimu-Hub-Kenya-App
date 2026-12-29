@@ -595,3 +595,129 @@ test('worker Wafula Admin writes chunk_index and blocks invalid sourceUrl / prov
     globalThis.fetch = originalFetch;
   }
 });
+
+test('worker serves valid robots.txt and discovery HEAD requests reliably on www and apex with canonical fallback', async () => {
+  const realHeadAwareAssets = (files: Record<string, { body: string; type: string }>) => ({
+    async fetch(req: Request) {
+      const p = new URL(req.url).pathname;
+      const entry = files[p];
+      if (!entry) {
+        return new Response('<!doctype html><html><body>404</body></html>', {
+          status: 404,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      // Mimic real Cloudflare Assets behaviour: HEAD returns empty body
+      return new Response(req.method === 'HEAD' ? null : entry.body, {
+        status: 200,
+        headers: { 'Content-Type': entry.type },
+      });
+    },
+  });
+
+  const validSitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.mwalimuhubtool.online/</loc></url></urlset>';
+  const validLlms = '# Mwalimu Hub Kenya\n\n> Overview.\n';
+  const validRobots = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /admin/',
+    'Disallow: /teach/',
+    'Disallow: /learn/',
+    'Disallow: /login',
+    'Disallow: /pay/',
+    'Disallow: /change-password',
+    'Disallow: /results/',
+    'Disallow: /seo/',
+    'Sitemap: https://www.mwalimuhubtool.online/sitemap.xml',
+    '',
+  ].join('\n');
+
+  const assets = realHeadAwareAssets({
+    '/robots.txt': { body: validRobots, type: 'text/plain; charset=utf-8' },
+    '/sitemap.xml': { body: validSitemap, type: 'application/xml; charset=utf-8' },
+    '/llms.txt': { body: validLlms, type: 'text/plain; charset=utf-8' },
+  });
+
+  // HEAD on /sitemap.xml and /llms.txt must return 200 (never 404 due to empty HEAD body)
+  for (const [p, expectedType] of [
+    ['/sitemap.xml', 'application/xml; charset=utf-8'],
+    ['/llms.txt', 'text/plain; charset=utf-8'],
+  ] as const) {
+    const headRes = await worker.fetch(
+      new Request(`https://www.mwalimuhubtool.online${p}`, { method: 'HEAD' }),
+      { ASSETS: assets }
+    );
+    assert.equal(headRes.status, 200, `HEAD ${p} must return 200`);
+    assert.equal(headRes.headers.get('content-type'), expectedType);
+    assert.equal(headRes.headers.get('cache-control'), 'public, max-age=3600');
+    assert.equal(await headRes.text(), '');
+  }
+
+  // Both GET and HEAD on www and apex /robots.txt must return 200 directly with zero redirects
+  for (const origin of ['https://www.mwalimuhubtool.online', 'https://mwalimuhubtool.online']) {
+    const getRes = await worker.fetch(new Request(`${origin}/robots.txt`, { method: 'GET' }), { ASSETS: assets });
+    assert.equal(getRes.status, 200, `GET ${origin}/robots.txt must return 200`);
+    assert.equal(getRes.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(getRes.headers.get('cache-control'), 'public, max-age=3600');
+    assert.equal(getRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    const body = await getRes.text();
+    assert.equal(Number(getRes.headers.get('content-length')), new TextEncoder().encode(body).byteLength);
+    assert.ok(body.includes('Sitemap: https://www.mwalimuhubtool.online/sitemap.xml'));
+    assert.ok(body.includes('Disallow: /admin/'));
+    assert.ok(!/<!doctype\s+html/i.test(body));
+
+    const headRes = await worker.fetch(new Request(`${origin}/robots.txt`, { method: 'HEAD' }), { ASSETS: assets });
+    assert.equal(headRes.status, 200, `HEAD ${origin}/robots.txt must return 200`);
+    assert.equal(headRes.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(headRes.headers.get('cache-control'), 'public, max-age=3600');
+    assert.equal(headRes.headers.get('content-length'), getRes.headers.get('content-length'));
+    assert.equal(await headRes.text(), '');
+  }
+
+  // Canonical fallback when ASSETS is missing, throws, returns 404, HTML, empty, or incomplete robots.txt
+  const brokenEnvs = [
+    {},
+    { ASSETS: { fetch: async () => { throw new Error('ASSETS outage'); } } },
+    { ASSETS: { fetch: async () => new Response('Not Found', { status: 404 }) } },
+    { ASSETS: { fetch: async () => new Response('<!doctype html><html>SPA</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }) } },
+    { ASSETS: { fetch: async () => new Response('   ', { status: 200, headers: { 'Content-Type': 'text/plain' } }) } },
+    { ASSETS: { fetch: async () => new Response('User-agent: *\nAllow: /\n', { status: 200, headers: { 'Content-Type': 'text/plain' } }) } },
+  ];
+
+  for (const [idx, env] of brokenEnvs.entries()) {
+    const getFallback = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/robots.txt', { method: 'GET' }),
+      env
+    );
+    assert.equal(getFallback.status, 200, `fallback scenario #${idx} GET must return 200`);
+    assert.equal(getFallback.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(getFallback.headers.get('cache-control'), 'public, max-age=3600');
+    const txt = await getFallback.text();
+    assert.ok(txt.includes('User-agent: *'));
+    assert.ok(txt.includes('Sitemap: https://www.mwalimuhubtool.online/sitemap.xml'));
+    for (const priv of ['/api/', '/admin/', '/teach/', '/learn/', '/login', '/pay/', '/change-password', '/results/', '/seo/']) {
+      assert.ok(txt.includes(`Disallow: ${priv}`), `fallback #${idx} must preserve Disallow: ${priv}`);
+    }
+    assert.ok(!/BACKEND_ORIGIN|SUPABASE|GEMINI/i.test(txt), 'robots.txt must never leak backend config');
+    assert.ok(!/<!doctype\s+html/i.test(txt));
+
+    const headFallback = await worker.fetch(
+      new Request('https://mwalimuhubtool.online/robots.txt', { method: 'HEAD' }),
+      env
+    );
+    assert.equal(headFallback.status, 200, `fallback scenario #${idx} apex HEAD must return 200`);
+    assert.equal(headFallback.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(headFallback.headers.get('content-length'), getFallback.headers.get('content-length'));
+    assert.equal(await headFallback.text(), '');
+  }
+
+  // Unsupported method returns 405
+  const postRes = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/robots.txt', { method: 'POST' }),
+    { ASSETS: assets }
+  );
+  assert.equal(postRes.status, 405);
+  assert.equal(postRes.headers.get('allow'), 'GET, HEAD');
+});
+

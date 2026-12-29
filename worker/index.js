@@ -17,6 +17,7 @@ import {
   generateEducationalImage,
   getImageAdapterStatus,
 } from './wafulaImage.js';
+import { buildRobotsTxt } from '../src/lib/seoConfig.ts';
 
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
@@ -787,7 +788,7 @@ async function proxyToBackendOrigin(request, env, url) {
 
 const DISCOVERY_ROUTES = {
   '/sitemap.xml': { contentType: 'application/xml; charset=utf-8', kind: 'xml' },
-  '/robots.txt': { contentType: 'text/plain; charset=utf-8', kind: 'text' },
+  '/robots.txt': { contentType: 'text/plain; charset=utf-8', kind: 'robots' },
   '/llms.txt': { contentType: 'text/plain; charset=utf-8', kind: 'markdown' },
   '/.well-known/ard.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
   '/.well-known/ai-catalog.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
@@ -894,7 +895,49 @@ async function appendPublishedResourcesToSitemap(baseXml, env) {
   }
 }
 
+const REQUIRED_ROBOTS_DISALLOWS = [
+  '/api/',
+  '/admin/',
+  '/teach/',
+  '/learn/',
+  '/login',
+  '/pay/',
+  '/change-password',
+  '/results/',
+  '/seo/',
+];
+
+function isValidRobotsTxt(bodyText, contentTypeHeader) {
+  const lowerType = String(contentTypeHeader || '').toLowerCase();
+  if (lowerType.includes('text/html') || lowerType.includes('application/json') || lowerType.includes('xml')) {
+    return false;
+  }
+  const trimmed = String(bodyText || '').trimStart();
+  if (!trimmed) return false;
+  if (/^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) return false;
+  if (!/^User-agent:\s*\S+/im.test(trimmed)) return false;
+  const expectedSitemap = `${CANONICAL_ORIGIN}/sitemap.xml`;
+  const hasCanonicalSitemap = trimmed
+    .split(/\r?\n/)
+    .some((line) => {
+      const m = line.match(/^\s*Sitemap:\s*(\S+)\s*$/i);
+      return Boolean(m && m[1] === expectedSitemap);
+    });
+  if (!hasCanonicalSitemap) return false;
+  for (const disallowedPath of REQUIRED_ROBOTS_DISALLOWS) {
+    const hasRule = trimmed.split(/\r?\n/).some((line) => {
+      const m = line.match(/^\s*Disallow:\s*(\S+)\s*$/i);
+      return Boolean(m && m[1] === disallowedPath);
+    });
+    if (!hasRule) return false;
+  }
+  return true;
+}
+
 function isValidDiscoveryPayload(kind, bodyText, contentTypeHeader) {
+  if (kind === 'robots') {
+    return isValidRobotsTxt(bodyText, contentTypeHeader);
+  }
   const lowerType = String(contentTypeHeader || '').toLowerCase();
   if (lowerType.includes('text/html')) return false;
   const trimmed = String(bodyText || '').trimStart();
@@ -917,11 +960,16 @@ function isValidDiscoveryPayload(kind, bodyText, contentTypeHeader) {
   return true;
 }
 
-function buildDiscoveryResponse(body, contentType, status = 200) {
-  return new Response(body, {
+const UTF8_ENCODER = new TextEncoder();
+
+function buildDiscoveryResponse(bodyText, contentType, status = 200, method = 'GET') {
+  const text = String(bodyText ?? '');
+  const byteLength = UTF8_ENCODER.encode(text).byteLength;
+  return new Response(method === 'HEAD' ? null : text, {
     status,
     headers: {
       'Content-Type': contentType,
+      'Content-Length': String(byteLength),
       'Cache-Control': 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -940,12 +988,18 @@ async function handleDiscoveryFile(request, env, url) {
   const spec = DISCOVERY_ROUTES[url.pathname];
   if (!spec) {
     // Never let unknown /.well-known/* fall back to the HTML SPA shell
-    const assetRes = await env.ASSETS.fetch(request);
-    const assetType = (assetRes.headers.get('content-type') || '').toLowerCase();
-    if (assetRes.ok && !assetType.includes('text/html')) {
-      const headers = new Headers(assetRes.headers);
-      headers.set('X-Content-Type-Options', 'nosniff');
-      return new Response(assetRes.body, { status: assetRes.status, headers });
+    if (env?.ASSETS?.fetch) {
+      try {
+        const assetRes = await env.ASSETS.fetch(request);
+        const assetType = (assetRes.headers.get('content-type') || '').toLowerCase();
+        if (assetRes.ok && !assetType.includes('text/html')) {
+          const headers = new Headers(assetRes.headers);
+          headers.set('X-Content-Type-Options', 'nosniff');
+          return new Response(assetRes.body, { status: assetRes.status, headers });
+        }
+      } catch {
+        // Fall through to clean 404 JSON
+      }
     }
     return new Response(JSON.stringify({ error: 'Not found' }), {
       status: 404,
@@ -957,14 +1011,22 @@ async function handleDiscoveryFile(request, env, url) {
     });
   }
 
+  // Always fetch underlying assets/upstream with GET so HEAD requests can validate
+  // the real payload and return identical HTTP 200 headers + Content-Length.
+  const getAssetUrl = new URL(url.pathname, url.origin).toString();
+
   // Prefer dynamic backend sitemap when a valid non-Supabase BACKEND_ORIGIN is configured
   if (url.pathname === '/sitemap.xml' && getValidBackendOrigin(env)) {
     try {
-      const upstream = await proxyToBackendOrigin(request, env, url);
+      const upstreamReq =
+        request.method === 'HEAD'
+          ? new Request(`${getAssetUrl}${url.search}`, { method: 'GET', headers: request.headers })
+          : request;
+      const upstream = await proxyToBackendOrigin(upstreamReq, env, url);
       if (upstream && upstream.ok) {
         const text = await upstream.text();
         if (isValidDiscoveryPayload('xml', text, upstream.headers.get('content-type'))) {
-          return buildDiscoveryResponse(request.method === 'HEAD' ? null : text, spec.contentType, 200);
+          return buildDiscoveryResponse(text, spec.contentType, 200, request.method);
         }
       }
     } catch {
@@ -972,14 +1034,29 @@ async function handleDiscoveryFile(request, env, url) {
     }
   }
 
-  const assetRes = await env.ASSETS.fetch(request);
-  if (assetRes.ok) {
-    let text = await assetRes.text();
-    if (isValidDiscoveryPayload(spec.kind, text, assetRes.headers.get('content-type'))) {
-      if (url.pathname === '/sitemap.xml') {
-        text = await appendPublishedResourcesToSitemap(text, env);
+  if (env?.ASSETS?.fetch) {
+    try {
+      const assetRes = await env.ASSETS.fetch(new Request(getAssetUrl, { method: 'GET' }));
+      if (assetRes.ok) {
+        let text = await assetRes.text();
+        if (isValidDiscoveryPayload(spec.kind, text, assetRes.headers.get('content-type'))) {
+          if (url.pathname === '/sitemap.xml') {
+            text = await appendPublishedResourcesToSitemap(text, env);
+          }
+          return buildDiscoveryResponse(text, spec.contentType, 200, request.method);
+        }
       }
-      return buildDiscoveryResponse(request.method === 'HEAD' ? null : text, spec.contentType, 200);
+    } catch {
+      // Fall through to canonical fallback (for /robots.txt) or 404
+    }
+  }
+
+  // Serve validated canonical robots.txt from src/lib/seoConfig.ts if static asset is unavailable
+  // or invalid — completely independent of Supabase, BACKEND_ORIGIN, auth, and React rendering.
+  if (url.pathname === '/robots.txt') {
+    const fallbackRobots = buildRobotsTxt();
+    if (isValidRobotsTxt(fallbackRobots, spec.contentType)) {
+      return buildDiscoveryResponse(fallbackRobots, spec.contentType, 200, request.method);
     }
   }
 
