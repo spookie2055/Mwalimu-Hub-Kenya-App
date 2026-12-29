@@ -54,8 +54,28 @@ export function WafulaAdminCentre() {
     groqConfigured: boolean;
     serviceRoleConfigured: boolean;
     searchConfigured: boolean;
+    search?: {
+      configured: boolean;
+      provider: string;
+      providerDisplayName: string;
+      credentialsConfigured: boolean;
+      credentialsStatus: 'configured' | 'missing';
+      keySource: string;
+      bindingDiscrepancy?: boolean;
+      providerInferred?: boolean;
+      endpointHost: string;
+      serviceStatus: 'unconfigured' | 'disabled' | 'untested' | 'operational' | 'failed';
+      lastVerifiedAt: string | null;
+      lastSuccessfulSearchAt: string | null;
+      lastErrorCode: string | null;
+      lastErrorMessage: string | null;
+      lastLatencyMs: number | null;
+      lastResultCount: number;
+    };
     voice: { sttProvider: string; ttsProvider: string };
   } | null>(null);
+  const [testingSearch, setTestingSearch] = useState(false);
+  const [lastSearchTestMessage, setLastSearchTestMessage] = useState<string>('');
   const [policy, setPolicy] = useState({
     enabled: true,
     notificationsEnabled: false,
@@ -443,28 +463,141 @@ export function WafulaAdminCentre() {
       )}
 
       {tab === 'health' && health && (
-        <GlassCard padding="md" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[
-            { label: 'Supabase Wafula Migration', ok: health.databaseMigrationApplied, detail: health.databaseMessage },
-            { label: 'GEMINI_API_KEY', ok: health.geminiConfigured, detail: health.geminiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
-            { label: 'OPENAI_API_KEY', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
-            { label: 'GROQ_API_KEY', ok: health.groqConfigured, detail: health.groqConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
-            { label: 'Server Service Role Key', ok: health.serviceRoleConfigured, detail: health.serviceRoleConfigured ? 'Audit & safeguarding writes enabled' : 'Recommended for restricted logs' },
-            { label: 'Live Web Search Connector', ok: health.searchConfigured, detail: health.searchConfigured ? 'Live search active' : 'Falls back honestly to KB/AI knowledge' },
-          ].map((row) => (
-            <div key={row.label} className="flex items-start gap-2.5 rounded-2xl border border-[var(--mh-line)] bg-white p-3">
-              {row.ok ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-              ) : (
-                <XCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              )}
+        <div className="space-y-3">
+          <GlassCard padding="md" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              { label: 'Supabase Wafula Migration', ok: health.databaseMigrationApplied, detail: health.databaseMessage },
+              { label: 'GEMINI_API_KEY', ok: health.geminiConfigured, detail: health.geminiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
+              { label: 'OPENAI_API_KEY', ok: health.openaiConfigured, detail: health.openaiConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
+              { label: 'GROQ_API_KEY', ok: health.groqConfigured, detail: health.groqConfigured ? 'Configured on server' : 'Missing in Settings → Secrets' },
+              { label: 'Server Service Role Key', ok: health.serviceRoleConfigured, detail: health.serviceRoleConfigured ? 'Audit & safeguarding writes enabled' : 'Recommended for restricted logs' },
+            ].map((row) => (
+              <div key={row.label} className="flex items-start gap-2.5 rounded-2xl border border-[var(--mh-line)] bg-white p-3">
+                {row.ok ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <p className="text-xs font-extrabold text-[var(--mh-navy)]">{row.label}</p>
+                  <p className="text-[11px] font-medium text-[var(--mh-muted)]">{row.detail}</p>
+                </div>
+              </div>
+            ))}
+          </GlassCard>
+
+          <GlassCard padding="md" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-extrabold text-[var(--mh-navy)]">{row.label}</p>
-                <p className="text-[11px] font-medium text-[var(--mh-muted)]">{row.detail}</p>
+                <h2 className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)]">
+                  Live Web Search ({health.search?.providerDisplayName || 'Not Configured'})
+                </h2>
+                <p className="text-[11px] font-medium text-[var(--mh-muted)]">
+                  Service status becomes Operational only after a verified live search succeeds.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={testingSearch}
+                onClick={async () => {
+                  setTestingSearch(true);
+                  try {
+                    const res = await wafulaApi.testSearch();
+                    setLastSearchTestMessage(res.result.message);
+                    setHealth((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            searchConfigured: Boolean(res.search?.configured ?? prev.searchConfigured),
+                            search: res.search ?? prev.search,
+                          }
+                        : prev
+                    );
+                    notify(res.result.message);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Search verification failed.';
+                    setLastSearchTestMessage(msg);
+                    notify(msg);
+                  } finally {
+                    setTestingSearch(false);
+                  }
+                }}
+                className="btn-tonal !rounded-xl !text-xs inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${testingSearch ? 'animate-spin' : ''}`} />
+                {testingSearch ? 'Testing…' : 'Test Live Search'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="rounded-xl border border-[var(--mh-line)] bg-white p-2.5">
+                <p className="text-[10px] font-bold text-[var(--mh-muted)] uppercase">Search Provider</p>
+                <p className="text-xs font-extrabold text-[var(--mh-navy)] mt-0.5">
+                  {health.search?.providerDisplayName || 'None'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--mh-line)] bg-white p-2.5">
+                <p className="text-[10px] font-bold text-[var(--mh-muted)] uppercase">Search Credentials</p>
+                <p
+                  className={`text-xs font-extrabold mt-0.5 ${
+                    health.search?.credentialsStatus === 'configured' ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                >
+                  {health.search?.credentialsStatus === 'configured' ? 'Configured' : 'Missing'}
+                </p>
+                {health.search?.bindingDiscrepancy && (
+                  <p className="text-[10px] text-amber-700 mt-0.5">
+                    Matched via {health.search.keySource}
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl border border-[var(--mh-line)] bg-white p-2.5">
+                <p className="text-[10px] font-bold text-[var(--mh-muted)] uppercase">Search Service</p>
+                <p
+                  className={`text-xs font-extrabold mt-0.5 capitalize ${
+                    health.search?.serviceStatus === 'operational'
+                      ? 'text-emerald-700'
+                      : health.search?.serviceStatus === 'failed'
+                        ? 'text-rose-700'
+                        : 'text-amber-700'
+                  }`}
+                >
+                  {health.search?.serviceStatus === 'operational'
+                    ? 'Operational'
+                    : health.search?.serviceStatus === 'failed'
+                      ? 'Failed'
+                      : health.search?.serviceStatus === 'untested'
+                        ? 'Untested'
+                        : health.search?.serviceStatus === 'disabled'
+                          ? 'Disabled'
+                          : 'Unconfigured'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--mh-line)] bg-white p-2.5">
+                <p className="text-[10px] font-bold text-[var(--mh-muted)] uppercase">Last Successful Search</p>
+                <p className="text-xs font-extrabold text-[var(--mh-navy)] mt-0.5">
+                  {health.search?.lastSuccessfulSearchAt
+                    ? new Date(health.search.lastSuccessfulSearchAt).toLocaleString()
+                    : 'Not verified yet'}
+                </p>
               </div>
             </div>
-          ))}
-        </GlassCard>
+
+            {(lastSearchTestMessage || health.search?.lastErrorMessage) && (
+              <p
+                className={`text-[11px] font-medium rounded-xl px-3 py-2 border ${
+                  health.search?.serviceStatus === 'operational'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : health.search?.serviceStatus === 'failed'
+                      ? 'bg-rose-50 border-rose-200 text-rose-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                {lastSearchTestMessage || health.search?.lastErrorMessage}
+              </p>
+            )}
+          </GlassCard>
+        </div>
       )}
 
       {tab === 'safeguarding' && (

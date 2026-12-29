@@ -1,3 +1,5 @@
+import { getSearchHealthSnapshot, testTavilyConnection } from './wafulaSearch.js';
+
 const SUPABASE_DEFAULT_URL = 'https://ljibrxmcxmnlpxvcwoxv.supabase.co';
 const PROVIDER_KEYS = new Set(['gemini', 'openai', 'groq']);
 const FEATURE_DEFAULTS = {
@@ -82,6 +84,23 @@ function cleanString(value, maxLength) {
   return typeof value === 'string'
     ? value.replace(/\u0000/g, '').trim().slice(0, maxLength)
     : '';
+}
+
+function sanitizeHttpUrl(raw, maxLength = 300) {
+  const value = cleanString(raw, maxLength);
+  if (!value) return { ok: true, url: null };
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, error: 'Source URL must start with http:// or https://.' };
+    }
+    if (parsed.username || parsed.password) {
+      return { ok: false, error: 'Source URL must not contain credentials.' };
+    }
+    return { ok: true, url: parsed.toString() };
+  } catch {
+    return { ok: false, error: 'Source URL must be a valid http:// or https:// URL.' };
+  }
 }
 
 function isMissingTable(status, text) {
@@ -267,7 +286,7 @@ function providerFromRow(row, env) {
   };
 }
 
-async function readProviders(auth, env) {
+async function readProviders(auth, env, corsHeaders = {}) {
   const result = await supabaseRequest(
     auth,
     'wafula_provider_config?select=provider_key,display_name,default_model,base_url,secret_env_name,is_enabled,is_active,is_fallback,supports_streaming,supports_vision,timeout_ms,max_output_tokens,priority&order=priority.asc'
@@ -277,7 +296,8 @@ async function readProviders(auth, env) {
       ok: false,
       response: jsonResponse(
         { error: result.missing ? migrationMessage('wafula_provider_config') : result.error },
-        result.missing ? 503 : result.status
+        result.missing ? 503 : result.status,
+        corsHeaders
       ),
     };
   }
@@ -296,7 +316,7 @@ function defaultSafeguardingPolicy() {
   return { ...DEFAULT_SAFEGUARDING_POLICY };
 }
 
-async function readSetting(auth, key, scopeId, fallback) {
+async function readSetting(auth, key, scopeId, fallback, corsHeaders = {}) {
   const query = `wafula_admin_settings?setting_key=eq.${encodeURIComponent(key)}&scope_id=eq.${encodeURIComponent(scopeId)}&select=setting_value&limit=1`;
   const result = await supabaseRequest(auth, query);
   if (!result.ok) {
@@ -304,7 +324,8 @@ async function readSetting(auth, key, scopeId, fallback) {
       ok: false,
       response: jsonResponse(
         { error: result.missing ? migrationMessage('wafula_admin_settings') : result.error },
-        result.missing ? 503 : result.status
+        result.missing ? 503 : result.status,
+        corsHeaders
       ),
     };
   }
@@ -312,7 +333,7 @@ async function readSetting(auth, key, scopeId, fallback) {
   return { ok: true, value: row?.setting_value ? { ...fallback, ...row.setting_value } : { ...fallback } };
 }
 
-async function writeSetting(auth, key, scopeId, value) {
+async function writeSetting(auth, key, scopeId, value, corsHeaders = {}) {
   const result = await supabaseRequest(
     auth,
     'wafula_admin_settings?on_conflict=setting_key,scope_id',
@@ -333,7 +354,8 @@ async function writeSetting(auth, key, scopeId, value) {
       ok: false,
       response: jsonResponse(
         { error: result.missing ? migrationMessage('wafula_admin_settings') : status === 403 ? 'Insufficient permission to update this setting.' : result.error },
-        status
+        status,
+        corsHeaders
       ),
     };
   }
@@ -404,7 +426,29 @@ async function updateProvider(request, auth, env, corsHeaders) {
     patch.default_model = cleanString(body.defaultModel, 80);
   }
   if (typeof body.baseUrl === 'string') {
-    patch.base_url = cleanString(body.baseUrl, 200);
+    const rawBase = cleanString(body.baseUrl, 200);
+    if (!rawBase) {
+      patch.base_url = '';
+    } else {
+      try {
+        const parsedBase = new URL(rawBase);
+        if (
+          parsedBase.protocol !== 'https:' ||
+          parsedBase.username ||
+          parsedBase.password ||
+          isPrivateOrLocalHostname(parsedBase.hostname)
+        ) {
+          return jsonResponse(
+            { error: 'Provider base URL must be a public https:// URL without credentials.' },
+            400,
+            corsHeaders
+          );
+        }
+        patch.base_url = parsedBase.toString().replace(/\/+$/, '');
+      } catch {
+        return jsonResponse({ error: 'Provider base URL must be a valid https:// URL.' }, 400, corsHeaders);
+      }
+    }
   }
   for (const [source, target] of [
     ['isEnabled', 'is_enabled'],
@@ -436,7 +480,7 @@ async function updateProvider(request, auth, env, corsHeaders) {
       corsHeaders
     );
   }
-  const providers = await readProviders(auth, env);
+  const providers = await readProviders(auth, env, corsHeaders);
   if (!providers.ok) return providers.response;
   return jsonResponse({ ok: true, providers: providers.providers }, 200, corsHeaders);
 }
@@ -493,7 +537,7 @@ async function testProvider(request, auth, env, corsHeaders) {
   if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, corsHeaders);
   const key = cleanString(parsed.value.providerKey, 30);
   if (!PROVIDER_KEYS.has(key)) return jsonResponse({ error: 'Invalid provider key.' }, 400, corsHeaders);
-  const list = await readProviders(auth, env);
+  const list = await readProviders(auth, env, corsHeaders);
   if (!list.ok) return list.response;
   const provider = list.providers.find((item) => item.providerKey === key);
   if (!provider) return jsonResponse({ error: 'Provider not found.' }, 404, corsHeaders);
@@ -599,7 +643,7 @@ async function health(auth, env, corsHeaders) {
       auth,
       'wafula_provider_config?select=provider_key&limit=1'
     ),
-    readSetting(auth, 'features', auth.user.schoolId, FEATURE_DEFAULTS),
+    readSetting(auth, 'features', auth.user.schoolId, FEATURE_DEFAULTS, corsHeaders),
   ]);
   const sttProvider = cleanString(env.WAFULA_STT_PROVIDER || 'browser', 40).toLowerCase();
   const ttsProvider = cleanString(env.WAFULA_TTS_PROVIDER || 'browser', 40).toLowerCase();
@@ -607,6 +651,7 @@ async function health(auth, env, corsHeaders) {
   const ttsConfigured = ttsProvider !== 'browser' && Boolean(safeEnvSecret(env, 'WAFULA_TTS_API_KEY'));
   const settingsError = featureRes.ok ? '' : featureRes.response;
   const migrationApplied = providerRes.ok && !settingsError;
+  const searchHealth = getSearchHealthSnapshot(env);
   return jsonResponse({
     ok: true,
     health: {
@@ -620,9 +665,8 @@ async function health(auth, env, corsHeaders) {
       openaiConfigured: Boolean(providerSecret(env, 'openai')),
       groqConfigured: Boolean(providerSecret(env, 'groq')),
       serviceRoleConfigured: Boolean(safeEnvSecret(env, 'SUPABASE_SERVICE_ROLE_KEY')) && !/^sb_publishable_/i.test(env.SUPABASE_SERVICE_ROLE_KEY || ''),
-      searchConfigured:
-        cleanString(env.WAFULA_SEARCH_PROVIDER || 'none', 40).toLowerCase() !== 'none' &&
-        Boolean(safeEnvSecret(env, 'WAFULA_SEARCH_API_KEY')),
+      searchConfigured: Boolean(searchHealth.configured),
+      search: searchHealth,
       voice: {
         sttProvider: sttConfigured ? sttProvider : 'browser_web_speech',
         ttsProvider: ttsConfigured ? ttsProvider : 'browser_speech_synthesis',
@@ -636,6 +680,23 @@ async function health(auth, env, corsHeaders) {
       features: featureRes.ok ? featureRes.value : defaultFeatures(),
     },
   }, 200, corsHeaders);
+}
+
+async function testSearch(request, env, corsHeaders) {
+  let query = '';
+  try {
+    const raw = await request.text();
+    if (raw.trim()) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && typeof parsed.query === 'string') {
+        query = cleanString(parsed.query, 300);
+      }
+    }
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON request body.' }, 400, corsHeaders);
+  }
+  const result = await testTavilyConnection(env, query);
+  return jsonResponse({ ok: true, result, search: getSearchHealthSnapshot(env) }, 200, corsHeaders);
 }
 
 async function usage(auth, corsHeaders) {
@@ -784,7 +845,7 @@ async function getSafeguarding(auth, corsHeaders) {
   }
   const scopeId = auth.user.schoolId || '';
   const [setting, events, logs] = await Promise.all([
-    readSetting(auth, 'safeguarding_policy', scopeId, DEFAULT_SAFEGUARDING_POLICY),
+    readSetting(auth, 'safeguarding_policy', scopeId, DEFAULT_SAFEGUARDING_POLICY, corsHeaders),
     supabaseRequest(
       auth,
       `wafula_safeguarding_events?select=*&order=created_at.desc&limit=50${scopeId ? `&school_id=eq.${encodeURIComponent(scopeId)}` : ''}`
@@ -843,7 +904,7 @@ async function updateSafeguarding(request, auth, corsHeaders) {
     emergencyNote:
       cleanString(body.emergencyNote, 400) || DEFAULT_SAFEGUARDING_POLICY.emergencyNote,
   };
-  const result = await writeSetting(auth, 'safeguarding_policy', auth.user.schoolId || '', policy);
+  const result = await writeSetting(auth, 'safeguarding_policy', auth.user.schoolId || '', policy, corsHeaders);
   if (!result.ok) return result.response;
   return jsonResponse({ ok: true, policy }, 200, corsHeaders);
 }
@@ -859,7 +920,7 @@ function chunkText(text) {
       if (breakAt > cursor + 450) end = breakAt + 1;
     }
     const content = cleaned.slice(cursor, end).trim();
-    if (content) chunks.push({ index: chunks.length, content, token_estimate: Math.ceil(content.length / 4) });
+    if (content) chunks.push({ chunk_index: chunks.length, content, token_estimate: Math.ceil(content.length / 4) });
     if (end >= cleaned.length) break;
     cursor = Math.max(cursor + 1, end - 120);
   }
@@ -902,6 +963,10 @@ async function addKnowledge(request, auth, corsHeaders) {
   if (!allowedTypes.has(sourceType)) {
     return jsonResponse({ error: 'Invalid knowledge source type.' }, 400, corsHeaders);
   }
+  const parsedSourceUrl = sanitizeHttpUrl(body.sourceUrl, 300);
+  if (!parsedSourceUrl.ok) {
+    return jsonResponse({ error: parsedSourceUrl.error }, 400, corsHeaders);
+  }
   const schoolId = auth.user.isPlatformAdmin && body.global === true ? null : auth.user.schoolId || null;
   const created = await supabaseRequest(auth, 'wafula_knowledge_sources', {
     method: 'POST',
@@ -910,7 +975,7 @@ async function addKnowledge(request, auth, corsHeaders) {
       school_id: schoolId,
       title,
       source_type: sourceType,
-      source_url: cleanString(body.sourceUrl, 300) || null,
+      source_url: parsedSourceUrl.url,
       authority: cleanString(body.authority, 100) || 'School Library',
       subject: cleanString(body.subject, 80),
       grade_level: cleanString(body.gradeLevel, 40),
@@ -935,7 +1000,7 @@ async function addKnowledge(request, auth, corsHeaders) {
     metadata: {
       title,
       authority: cleanString(body.authority, 100) || 'School Library',
-      url: cleanString(body.sourceUrl, 300) || undefined,
+      url: parsedSourceUrl.url || undefined,
       sourceType: 'knowledge_base',
     },
     embedding_status: 'keyword_only',
@@ -976,7 +1041,7 @@ async function deleteKnowledge(auth, id, corsHeaders) {
 }
 
 async function getFeatures(auth, corsHeaders) {
-  const result = await readSetting(auth, 'features', auth.user.schoolId || '', FEATURE_DEFAULTS);
+  const result = await readSetting(auth, 'features', auth.user.schoolId || '', FEATURE_DEFAULTS, corsHeaders);
   if (!result.ok) return result.response;
   return jsonResponse({ ok: true, features: result.value }, 200, corsHeaders);
 }
@@ -984,13 +1049,13 @@ async function getFeatures(auth, corsHeaders) {
 async function updateFeatures(request, auth, corsHeaders) {
   const parsed = await readBody(request);
   if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, corsHeaders);
-  const current = await readSetting(auth, 'features', auth.user.schoolId || '', FEATURE_DEFAULTS);
+  const current = await readSetting(auth, 'features', auth.user.schoolId || '', FEATURE_DEFAULTS, corsHeaders);
   if (!current.ok) return current.response;
   const next = { ...current.value };
   for (const key of Object.keys(FEATURE_DEFAULTS)) {
     if (typeof parsed.value[key] === 'boolean') next[key] = parsed.value[key];
   }
-  const saved = await writeSetting(auth, 'features', auth.user.schoolId || '', next);
+  const saved = await writeSetting(auth, 'features', auth.user.schoolId || '', next, corsHeaders);
   if (!saved.ok) return saved.response;
   return jsonResponse({ ok: true, features: next }, 200, corsHeaders);
 }
@@ -1023,6 +1088,7 @@ export async function handleWafulaAdminRequest(request, env, url, corsHeaders = 
     return testProvider(request, auth, env, corsHeaders);
   }
   if (path === `${base}/health` && method === 'GET') return health(auth, env, corsHeaders);
+  if (path === `${base}/search/test` && method === 'POST') return testSearch(request, env, corsHeaders);
   if (path === `${base}/usage` && method === 'GET') return usage(auth, corsHeaders);
   if (path === `${base}/analytics` && method === 'GET') return analytics(auth, url, corsHeaders);
   if (path === `${base}/safeguarding` && method === 'GET') return getSafeguarding(auth, corsHeaders);

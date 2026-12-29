@@ -5,6 +5,38 @@
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "APP_ENV": "production",
+    "PUBLIC_LIBRARY_MPESA_TYPE": "till",
+    "PUBLIC_LIBRARY_TILL": "4374216",
+    "PUBLIC_LIBRARY_TAX_PERCENT": "15",
+    "WAFULA_SEARCH_PROVIDER": "tavily",
+    "WAFULA_SEARCH_ENDPOINT": "https://api.tavily.com/search"
+  },
+  "env": {
+    "production": {
+      "name": "mwalimuhubtool",
+      "vars": {
+        "APP_ENV": "production",
+        "PUBLIC_LIBRARY_MPESA_TYPE": "till",
+        "PUBLIC_LIBRARY_TILL": "4374216",
+        "PUBLIC_LIBRARY_TAX_PERCENT": "15",
+        "WAFULA_SEARCH_PROVIDER": "tavily",
+        "WAFULA_SEARCH_ENDPOINT": "https://api.tavily.com/search"
+      }
+    },
+    "development": {
+      "name": "mwalimuhubtool-dev",
+      "vars": {
+        "APP_ENV": "development",
+        "PUBLIC_LIBRARY_MPESA_TYPE": "till",
+        "PUBLIC_LIBRARY_TILL": "4374216",
+        "PUBLIC_LIBRARY_TAX_PERCENT": "15",
+        "WAFULA_SEARCH_PROVIDER": "tavily",
+        "WAFULA_SEARCH_ENDPOINT": "https://api.tavily.com/search"
+      }
+    }
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

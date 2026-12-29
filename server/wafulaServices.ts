@@ -1,4 +1,10 @@
 import crypto from 'node:crypto';
+import {
+  getSearchHealthSnapshot as getAdapterSearchHealth,
+  resetSearchRuntimeState as resetAdapterSearchState,
+  runWorkerResearch,
+  testTavilyConnection as testAdapterTavilyConnection,
+} from '../worker/wafulaSearch.js';
 
 export type WafulaRoleMode = 'learner' | 'teacher' | 'admin' | 'research' | 'career';
 export type SafeguardingRiskLevel = 1 | 2 | 3;
@@ -287,7 +293,7 @@ export function wrapUntrustedReferenceData(label: string, content: string): stri
 }
 
 // -----------------------------------------------------------------------------
-// Provider-Independent Research Engine
+// Provider-Independent Research Engine (delegates to shared Worker-compatible adapter)
 // -----------------------------------------------------------------------------
 export interface ResearchResult {
   sourceMode: SourceMode;
@@ -295,127 +301,54 @@ export interface ResearchResult {
   referenceContext: string;
   searchConfigured: boolean;
   notice: string;
+  searchProvider?: string;
+  searchStatus?: string;
+  searchErrorCode?: string | null;
+  searchErrorMessage?: string | null;
+  cached?: boolean;
+  searchedAt?: string;
+  latencyMs?: number | null;
+}
+
+export function getServerSearchHealth() {
+  return getAdapterSearchHealth(process.env);
+}
+
+export function resetServerSearchState() {
+  resetAdapterSearchState();
+}
+
+export async function testServerTavilyConnection(query?: string) {
+  return testAdapterTavilyConnection(process.env, query || '');
 }
 
 export async function runResearchEngine(params: {
   query: string;
   kbChunks?: SearchableChunk[];
+  skipCache?: boolean;
+  clientKey?: string;
 }): Promise<ResearchResult> {
-  const provider = (process.env.WAFULA_SEARCH_PROVIDER || 'none').trim().toLowerCase();
-  const apiKey = (process.env.WAFULA_SEARCH_API_KEY || '').trim();
-  const endpoint = (process.env.WAFULA_SEARCH_ENDPOINT || '').trim();
-
-  const kbHits = rankChunksByRelevance(params.query, params.kbChunks ?? [], 4);
-  const kbCitations: CitationItem[] = kbHits.map((hit) => ({
-    title: hit.title,
-    authority: hit.authority,
-    url: hit.url,
-    snippet: hit.content.slice(0, 220),
-    sourceType: hit.sourceType,
-  }));
-
-  let liveCitations: CitationItem[] = [];
-  let searchConfigured = false;
-
-  if (apiKey && provider === 'tavily') {
-    searchConfigured = true;
-    try {
-      const res = await fetch(endpoint || 'https://api.tavily.com/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: apiKey,
-          query: params.query,
-          search_depth: 'basic',
-          max_results: 4,
-        }),
-        signal: AbortSignal.timeout(8_000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          results?: Array<{ title?: string; url?: string; content?: string }>;
-        };
-        liveCitations = (json.results ?? []).slice(0, 4).map((r) => ({
-          title: String(r.title || 'Web source').slice(0, 120),
-          authority: safeHost(r.url),
-          url: r.url,
-          snippet: String(r.content || '').slice(0, 220),
-          sourceType: 'live_web',
-          verifiedDate: new Date().toISOString().slice(0, 10),
-        }));
-      }
-    } catch {
-      // Honest fallback below
-    }
-  } else if (apiKey && provider === 'serper') {
-    searchConfigured = true;
-    try {
-      const res = await fetch(endpoint || 'https://google.serper.dev/search', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-KEY': apiKey,
-        },
-        body: JSON.stringify({ q: params.query, num: 4 }),
-        signal: AbortSignal.timeout(8_000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          organic?: Array<{ title?: string; link?: string; snippet?: string }>;
-        };
-        liveCitations = (json.organic ?? []).slice(0, 4).map((r) => ({
-          title: String(r.title || 'Web source').slice(0, 120),
-          authority: safeHost(r.link),
-          url: r.link,
-          snippet: String(r.snippet || '').slice(0, 220),
-          sourceType: 'live_web',
-          verifiedDate: new Date().toISOString().slice(0, 10),
-        }));
-      }
-    } catch {
-      // Honest fallback below
-    }
-  }
-
-  const allCitations = [...liveCitations, ...kbCitations];
-  const sourceMode: SourceMode =
-    liveCitations.length > 0 && kbCitations.length > 0
-      ? 'hybrid'
-      : liveCitations.length > 0
-        ? 'live_web'
-        : kbCitations.length > 0
-          ? 'knowledge_base'
-          : 'model_knowledge';
-
-  const referenceBlocks = allCitations.map((c) =>
-    wrapUntrustedReferenceData(c.title, `${c.authority}${c.url ? ` (${c.url})` : ''}\n${c.snippet || ''}`)
-  );
-
-  const notice =
-    sourceMode === 'live_web'
-      ? 'Grounded with live web search results.'
-      : sourceMode === 'hybrid'
-        ? 'Grounded with live web search and approved school/curriculum knowledge.'
-        : sourceMode === 'knowledge_base'
-          ? 'Grounded with approved school/curriculum documents. Live web search is not enabled.'
-          : 'Answered from existing AI knowledge (live web search connector is not configured).';
-
+  const result = await runWorkerResearch({
+    query: params.query,
+    env: process.env,
+    kbChunks: params.kbChunks ?? [],
+    skipCache: Boolean(params.skipCache),
+    clientKey: params.clientKey || '',
+  });
   return {
-    sourceMode,
-    citations: allCitations,
-    referenceContext: referenceBlocks.join('\n\n'),
-    searchConfigured,
-    notice,
+    sourceMode: result.sourceMode as SourceMode,
+    citations: result.citations as CitationItem[],
+    referenceContext: result.referenceContext,
+    searchConfigured: result.searchConfigured,
+    notice: result.notice,
+    searchProvider: result.searchProvider,
+    searchStatus: result.searchStatus,
+    searchErrorCode: result.searchErrorCode,
+    searchErrorMessage: result.searchErrorMessage,
+    cached: result.cached,
+    searchedAt: result.searchedAt,
+    latencyMs: result.latencyMs,
   };
-}
-
-function safeHost(rawUrl?: string): string {
-  if (!rawUrl) return 'Web source';
-  try {
-    return new URL(rawUrl).hostname.replace(/^www\./, '');
-  } catch {
-    return 'Web source';
-  }
 }
 
 // -----------------------------------------------------------------------------

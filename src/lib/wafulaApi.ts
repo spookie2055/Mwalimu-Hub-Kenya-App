@@ -906,10 +906,67 @@ export const wafulaApi = {
         groqConfigured: boolean;
         serviceRoleConfigured: boolean;
         searchConfigured: boolean;
+        search?: {
+          configured: boolean;
+          provider: string;
+          providerDisplayName: string;
+          credentialsConfigured: boolean;
+          credentialsStatus: 'configured' | 'missing';
+          keySource: string;
+          bindingDiscrepancy?: boolean;
+          providerInferred?: boolean;
+          endpointHost: string;
+          serviceStatus: 'unconfigured' | 'disabled' | 'untested' | 'operational' | 'failed';
+          lastVerifiedAt: string | null;
+          lastSuccessfulSearchAt: string | null;
+          lastErrorCode: string | null;
+          lastErrorMessage: string | null;
+          lastLatencyMs: number | null;
+          lastResultCount: number;
+        };
         voice: WafulaOverviewResponse['voice'];
         features: WafulaFeatureFlags;
       };
     }>('/api/wafula/admin/health'),
+  testSearch: (query?: string) =>
+    apiJson<{
+      ok: boolean;
+      result: {
+        ok: boolean;
+        provider: string;
+        providerDisplayName: string;
+        credentialsStatus: 'configured' | 'missing';
+        serviceStatus: string;
+        statusCode: number | null;
+        latencyMs: number;
+        resultCount: number;
+        sampleSources: Array<{ title: string; authority: string; url?: string }>;
+        errorCode: string | null;
+        message: string;
+        testedAt: string;
+      };
+      search?: {
+        configured: boolean;
+        provider: string;
+        providerDisplayName: string;
+        credentialsConfigured: boolean;
+        credentialsStatus: 'configured' | 'missing';
+        keySource: string;
+        bindingDiscrepancy?: boolean;
+        providerInferred?: boolean;
+        endpointHost: string;
+        serviceStatus: 'unconfigured' | 'disabled' | 'untested' | 'operational' | 'failed';
+        lastVerifiedAt: string | null;
+        lastSuccessfulSearchAt: string | null;
+        lastErrorCode: string | null;
+        lastErrorMessage: string | null;
+        lastLatencyMs: number | null;
+        lastResultCount: number;
+      };
+    }>('/api/wafula/admin/search/test', {
+      method: 'POST',
+      body: JSON.stringify(query ? { query } : {}),
+    }),
   getAnalytics: (days = 30) =>
     apiJson<{ ok: boolean; analytics: WafulaAiAnalytics }>(`/api/wafula/admin/analytics?days=${encodeURIComponent(String(days))}`),
   getUsage: () =>

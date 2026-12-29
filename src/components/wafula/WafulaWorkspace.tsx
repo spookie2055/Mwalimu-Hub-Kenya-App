@@ -1255,12 +1255,31 @@ export function WafulaWorkspace() {
                             {msg.citations && msg.citations.length > 0 && (
                               <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
                                 <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                {msg.citations.map((c, idx) => (
-                                  <span key={idx}>
-                                    {idx > 0 && <span aria-hidden="true"> · </span>}
-                                    {c.title} ({c.authority})
-                                  </span>
-                                ))}
+                                {msg.citations.map((c, idx) => {
+                                  const safeUrl =
+                                    typeof c.url === 'string' && /^https?:\/\//i.test(c.url.trim())
+                                      ? c.url.trim()
+                                      : '';
+                                  return (
+                                    <span key={idx}>
+                                      {idx > 0 && <span aria-hidden="true"> · </span>}
+                                      {safeUrl ? (
+                                        <a
+                                          href={safeUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="underline decoration-slate-300 dark:decoration-slate-600 hover:text-[var(--mh-navy)] dark:hover:text-sky-300 transition-colors"
+                                        >
+                                          {c.title} ({c.authority})
+                                        </a>
+                                      ) : (
+                                        <span>
+                                          {c.title} ({c.authority})
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                         </div>

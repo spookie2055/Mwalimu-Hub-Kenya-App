@@ -89,6 +89,9 @@ const TeachTeachersScreen = lazy(() =>
 const TeachTimetableScreen = lazy(() =>
   import('../screens/teach/TeachTimetableScreen').then((m) => ({ default: m.TeachTimetableScreen }))
 );
+const TeachWorkspaceScreen = lazy(() =>
+  import('../screens/teach/TeachWorkspaceScreen').then((m) => ({ default: m.TeachWorkspaceScreen }))
+);
 
 // [3] Low data use: lazy-load heavy modules (PDF, OCR, charts, analytics, live class, forms) only when visited
 const ParentResultsPortalScreen = lazy(() =>
@@ -653,6 +656,7 @@ export function RoleRouter() {
               <Route path="help" element={<TeachHelpScreen />} />
               <Route path="wafula" element={<WafulaWorkspaceScreen />} />
               <Route path="career" element={<CareerGuidanceScreen />} />
+              <Route path="workspace" element={<TeachWorkspaceScreen />} />
               <Route path="account" element={<TeachAccountScreen />} />
               <Route path="wallet" element={<TeachWalletScreen />} />
               <Route path="fees" element={<TeachFeesScreen />} />

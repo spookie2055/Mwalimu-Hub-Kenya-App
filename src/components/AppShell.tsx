@@ -69,6 +69,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/teach/public-library-admin': 'Public Library Manager',
   '/library': 'Public Learning Library',
   '/teach/career': 'Career guidance',
+  '/teach/workspace': "Teacher's Workspace",
   '/teach/support': 'Support Centre',
   '/teach/account': 'My account',
   '/learn': 'Home',
@@ -277,7 +278,7 @@ export function AppShell() {
 
   return (
     <AppShellContext.Provider value={appShellCtx}>
-      <div className="min-h-dvh overflow-x-hidden text-[var(--mh-text)] print:bg-white print:text-[#0d1b5e]">
+      <div className="min-h-dvh overflow-x-clip text-[var(--mh-text)] print:bg-white print:text-[#0d1b5e]">
         {/* Left Navigation Rail (88px, >= 600px) — shown only where needed */}
         {!hideSideNav && (
           <NavRail

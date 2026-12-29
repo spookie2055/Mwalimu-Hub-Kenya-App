@@ -328,8 +328,8 @@ export function LearnerProfileView({
           </div>
 
           <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] break-words leading-snug">
                 {name}
               </h2>
               {grade && <Pill tone="me">{grade}</Pill>}

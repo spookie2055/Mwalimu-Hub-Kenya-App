@@ -812,6 +812,16 @@ export function TeachOverviewScreen() {
 
   const quickActions: QuickActionTile[] = [
     {
+      label: "Teacher's Workspace",
+      subtitle:
+        profile.trole === 'class' && profile.cgrade
+          ? `${formatGradeLabel(profile.cgrade)} hub & action queue`
+          : 'Classes, plans & reports',
+      to: '/teach/workspace',
+      icon: Sparkles,
+      gradientClass: 'bg-gradient-to-br from-[#0038c7] to-[#0d1b5e]',
+    },
+    {
       label: 'Enter marks',
       subtitle: 'Record CBC scores',
       to: marksTarget,
@@ -1157,10 +1167,10 @@ export function TeachOverviewScreen() {
                       />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13.5px] font-extrabold text-[var(--mh-navy)] font-[var(--font-head)] truncate">
+                      <p className="text-[13.5px] font-extrabold text-[var(--mh-navy)] font-[var(--font-head)] leading-tight line-clamp-2">
                         {tile.label}
                       </p>
-                      <p className="text-[11.5px] font-semibold text-[#475569] truncate mt-0.5">
+                      <p className="text-[11.5px] font-semibold text-[#475569] line-clamp-2 mt-0.5 leading-snug">
                         {tile.subtitle}
                       </p>
                     </div>

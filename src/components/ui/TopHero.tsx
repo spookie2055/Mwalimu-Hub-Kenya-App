@@ -63,7 +63,7 @@ export function TopHero({
               name={schoolName}
               initials={schoolInitials}
             />
-            <span className="text-[12px] font-extrabold font-[var(--font-head)] text-[var(--mh-navy)] truncate max-w-[160px] sm:max-w-[240px]">
+            <span className="text-[12px] font-extrabold font-[var(--font-head)] text-[var(--mh-navy)] truncate max-w-[130px] min-[380px]:max-w-[175px] sm:max-w-[260px]">
               {schoolName}
             </span>
           </div>
@@ -102,8 +102,8 @@ export function TopHero({
         </div>
 
         {/* Main friendly greeting */}
-        <div className="relative z-10 px-4 sm:px-7 pb-5 pt-3 max-w-[68%] sm:max-w-[56%]">
-          <h1 className="font-[var(--font-head)] text-[22px] sm:text-[30px] leading-[1.15] font-extrabold text-[var(--mh-navy)] tracking-tight">
+        <div className="relative z-10 px-4 sm:px-7 pb-5 pt-3 max-w-[88%] min-[400px]:max-w-[74%] sm:max-w-[58%]">
+          <h1 className="font-[var(--font-head)] text-[clamp(1.2rem,5.4vw,1.875rem)] leading-[1.15] font-extrabold text-[var(--mh-navy)] tracking-tight break-words">
             {greeting},{' '}
             <span className="text-[var(--mh-primary)]">{firstName}!</span>{' '}
             <span aria-hidden="true" className="mh-wave text-[20px] sm:text-[26px] align-baseline">

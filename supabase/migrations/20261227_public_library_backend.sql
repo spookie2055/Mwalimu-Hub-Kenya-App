@@ -1,6 +1,14 @@
 -- =============================================================================
 -- Mwalimu Hub — Wafula Public Library & Seller Wallet Backend (Supabase)
 --
+-- IMPORTANT LIVE-DB NOTE:
+-- The live Supabase project (ljibrxmcxmnlpxvcwoxv.supabase.co) already has
+-- all public_library_* tables with `text` PKs (resources/purchases), `bigint`
+-- PK (events), and column `file_storage_name` (NOT `file_storage_path`).
+-- Do NOT re-run this UUID-based script on the live database — run the
+-- live-schema-safe additive migration instead:
+--   supabase/migrations/20261228_public_library_security_hardening.sql
+--
 -- Reconciles the existing UUID-based tables created by
 -- 20261221_wafula_ecosystem_upgrade.sql (public_library_resources,
 -- public_library_purchases, public_library_events) and adds the remaining

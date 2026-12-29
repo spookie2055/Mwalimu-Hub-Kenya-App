@@ -476,7 +476,7 @@ export function WafulaAssistantPanel({
           </button>
 
           {showModeMenu && (
-            <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-[280px] sm:w-[300px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-[0_18px_48px_-12px_rgba(15,23,42,0.22)] p-3 space-y-3 z-30">
+            <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-[280px] sm:w-[300px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-[0_18px_48px_-12px_rgba(15,23,42,0.22)] p-3 space-y-3 z-30">
               <div className="grid grid-cols-2 gap-1.5" role="tablist" aria-label="Conversation mode">
                 {MODES.map((m) => {
                   const Icon = m.icon;

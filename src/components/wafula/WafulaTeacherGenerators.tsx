@@ -616,7 +616,7 @@ export function WafulaTeacherGenerators() {
                 <input
                   value={schemeTitle}
                   onChange={(e) => setSchemeTitle(e.target.value)}
-                  className="flex-1 min-w-[220px] !min-h-[40px] !text-xs font-bold"
+                  className="flex-1 min-w-0 sm:min-w-[220px] w-full sm:w-auto !min-h-[40px] !text-xs font-bold"
                   aria-label="Scheme title"
                 />
                 <div className="flex flex-wrap gap-1.5">
@@ -818,7 +818,7 @@ export function WafulaTeacherGenerators() {
                 <input
                   value={lpTitle}
                   onChange={(e) => setLpTitle(e.target.value)}
-                  className="flex-1 min-w-[220px] !min-h-[40px] !text-xs font-bold"
+                  className="flex-1 min-w-0 sm:min-w-[220px] w-full sm:w-auto !min-h-[40px] !text-xs font-bold"
                   aria-label="Lesson plan title"
                 />
                 <div className="flex flex-wrap gap-1.5">

@@ -416,7 +416,7 @@ export function TeacherFormModal({
                     key={opt.id}
                     type="button"
                     onClick={() => setStaffCategory(opt.id)}
-                    className={`min-h-[46px] min-w-0 px-2.5 rounded-[12px] text-xs font-extrabold truncate border transition-colors ${
+                    className={`min-h-[46px] min-w-0 px-2 py-1.5 rounded-[12px] text-[11px] sm:text-xs font-extrabold leading-tight border transition-colors ${
                       selected
                         ? 'border-transparent bg-gradient-to-b from-[#3b5bff] to-[#0029b7] text-white shadow-[var(--mh-shadow-sm)]'
                         : 'border-[var(--mh-line)] bg-[var(--mh-bg)] dark:bg-[#10182e] text-[var(--mh-muted)]'
@@ -481,7 +481,7 @@ export function TeacherFormModal({
         {/* Subject Grid per Level and Grade (Teaching Roles Only) */}
         {!nonTeaching ? (
           <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div>
                 <h3 className="mh-label">Subject grid per level &amp; grade</h3>
                 <p className="text-xs text-[var(--mh-muted)] mt-0.5">
@@ -583,7 +583,7 @@ export function TeacherFormModal({
                                 }}
                                 placeholder="+ Code"
                                 aria-label={`Custom subject code for ${grade}`}
-                                className="!w-[92px] !min-h-[46px] !px-3 !text-xs font-mono uppercase placeholder:normal-case"
+                                className="w-24 max-w-full !min-h-[46px] !px-3 !text-xs font-mono uppercase placeholder:normal-case"
                               />
                               {(customSubject[grade] ?? '').trim() && (
                                 <button

@@ -45,12 +45,20 @@ jobs:
         if: steps.check_cf.outputs.ready == 'true'
         run: npm ci --include=dev
 
+      - name: Run Worker & SEO verification tests
+        if: steps.check_cf.outputs.ready == 'true'
+        run: npx tsx --test tests/cloudflareWorker.test.ts tests/workerPublicLibrary.test.ts tests/seoAudit.test.ts tests/marketplaceSeo.test.ts
+
       - name: Build production bundle
         if: steps.check_cf.outputs.ready == 'true'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
+
+      - name: Validate Cloudflare Worker bundle (dry run)
+        if: steps.check_cf.outputs.ready == 'true'
+        run: npx wrangler deploy --dry-run --env production
 
       - name: Deploy to Cloudflare Workers
         if: steps.check_cf.outputs.ready == 'true'
@@ -59,4 +67,4 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           packageManager: npm
-          command: deploy
+          command: deploy --env production

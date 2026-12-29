@@ -33,7 +33,7 @@ export function BottomNav({ items, isItemActive }: BottomNavProps) {
               className="group relative min-h-[48px] h-full min-w-0 flex flex-col items-center justify-center gap-1 px-0.5 mh-bounce-tap"
             >
               <span
-                className={`h-[32px] w-[50px] rounded-[15px] flex items-center justify-center transition-all duration-200 ease-in-out ${
+                className={`h-[32px] w-full max-w-[50px] rounded-[15px] flex items-center justify-center transition-all duration-200 ease-in-out ${
                   active
                     ? 'mh-nav-spring bg-[rgba(var(--mh-primary-rgb),0.13)] text-[var(--mh-primary)] shadow-[0_6px_14px_-8px_rgba(var(--mh-primary-rgb),0.36)]'
                     : 'text-[var(--mh-muted)] group-hover:bg-[#edf5ff] group-hover:text-[var(--mh-primary)]'

@@ -713,7 +713,7 @@ export function TeachLibraryScreen() {
                 key={`pending-${pDoc.path}`}
                 type="button"
                 onClick={() => setReaderDoc(pDoc)}
-                className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 hover:border-amber-400 text-xs font-semibold text-slate-800 truncate max-w-[260px]"
+                className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 hover:border-amber-400 text-xs font-semibold text-slate-800 truncate max-w-full sm:max-w-[260px]"
               >
                 Review: {String(pDoc.body?.title ?? 'Untitled')}
               </button>

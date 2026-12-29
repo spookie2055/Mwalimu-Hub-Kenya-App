@@ -438,3 +438,160 @@ test('worker diagnoses invalid key errors, redacts secrets, handles OPTIONS pref
     globalThis.fetch = originalFetch;
   }
 });
+
+test('worker serves honest /api/health, PATCH CORS preflight, and diagnostic 501 responses', async () => {
+  const healthRes = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/health', {
+      headers: { Origin: 'https://www.mwalimuhubtool.online' },
+    }),
+    {
+      ASSETS: createMockAssets(),
+      APP_ENV: 'production',
+      SUPABASE_URL: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_publishable_not_a_service_key',
+    }
+  );
+  assert.equal(healthRes.status, 200);
+  const healthJson = (await healthRes.json()) as {
+    ok: boolean;
+    runtime: string;
+    publicLibraryReady: boolean;
+    serviceRoleConfigured: boolean;
+    backendOriginConfigured: boolean;
+  };
+  assert.equal(healthJson.ok, true);
+  assert.equal(healthJson.runtime, 'cloudflare-workers');
+  assert.equal(healthJson.serviceRoleConfigured, false);
+  assert.equal(healthJson.publicLibraryReady, false);
+  assert.equal(healthJson.backendOriginConfigured, false);
+  assert.equal(healthRes.headers.get('access-control-allow-origin'), 'https://www.mwalimuhubtool.online');
+
+  const preflight = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/wafula/admin/providers', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://www.mwalimuhubtool.online' },
+    }),
+    { ASSETS: createMockAssets() }
+  );
+  assert.equal(preflight.status, 204);
+  assert.ok((preflight.headers.get('access-control-allow-methods') || '').includes('PATCH'));
+
+  const unmigratedRes = await worker.fetch(
+    new Request('https://www.mwalimuhubtool.online/api/sms/send', {
+      headers: { Origin: 'https://www.mwalimuhubtool.online' },
+    }),
+    { ASSETS: createMockAssets() }
+  );
+  assert.equal(unmigratedRes.status, 501);
+  assert.equal(unmigratedRes.headers.get('access-control-allow-origin'), 'https://www.mwalimuhubtool.online');
+  const unmigratedJson = (await unmigratedRes.json()) as {
+    code: string;
+    subsystem: string;
+    hint: string;
+  };
+  assert.equal(unmigratedJson.code, 'endpoint_not_migrated');
+  assert.equal(unmigratedJson.subsystem, 'sms');
+  assert.ok(unmigratedJson.hint.includes('BACKEND_ORIGIN'));
+});
+
+test('worker Wafula Admin writes chunk_index and blocks invalid sourceUrl / provider baseUrl', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedChunks: Array<Record<string, unknown>> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: '11111111-1111-4111-8111-111111111111' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/rest/v1/profiles?')) {
+      return new Response(
+        JSON.stringify([{ id: '11111111-1111-4111-8111-111111111111', role: 'admin', school_id: null }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/rest/v1/wafula_knowledge_sources')) {
+      return new Response(
+        JSON.stringify([{ id: '22222222-2222-4222-8222-222222222222' }]),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/rest/v1/wafula_document_chunks')) {
+      capturedChunks = JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>;
+      return new Response('', { status: 201 });
+    }
+    if (url.includes('/rest/v1/wafula_provider_config?provider_key=eq.openai')) {
+      return new Response(
+        JSON.stringify([{ provider_key: 'openai', timeout_ms: 30000, max_output_tokens: 2048, priority: 2 }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  }) as typeof fetch;
+
+  const env = {
+    ASSETS: createMockAssets(),
+    SUPABASE_URL: 'https://ljibrxmcxmnlpxvcwoxv.supabase.co',
+    SUPABASE_ANON_KEY: 'test-publishable-key-long-enough',
+  };
+  const headers = {
+    Authorization: 'Bearer header.payload.signature',
+    'Content-Type': 'application/json',
+    Origin: 'https://www.mwalimuhubtool.online',
+  };
+
+  try {
+    // Reject javascript: source URL
+    const badSourceRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/wafula/admin/knowledge', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: 'Bad URL Source',
+          content: 'Sample reference text.',
+          sourceUrl: 'javascript:alert(1)',
+        }),
+      }),
+      env
+    );
+    assert.equal(badSourceRes.status, 400);
+    assert.equal(badSourceRes.headers.get('access-control-allow-origin'), 'https://www.mwalimuhubtool.online');
+
+    // Valid source emits chunk_index (matches live schema) and never emits `index`
+    const okSourceRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/wafula/admin/knowledge', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: 'CBC Science Guide',
+          content: 'Grade 7 integrated science notes for Term 1.',
+          sourceUrl: 'https://kicd.ac.ke/curriculum',
+        }),
+      }),
+      env
+    );
+    assert.equal(okSourceRes.status, 200);
+    assert.equal(capturedChunks.length, 1);
+    assert.equal(capturedChunks[0].chunk_index, 0);
+    assert.equal(capturedChunks[0].index, undefined);
+
+    // Reject private/non-HTTPS provider baseUrl
+    const badProviderRes = await worker.fetch(
+      new Request('https://www.mwalimuhubtool.online/api/wafula/admin/providers', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          providerKey: 'openai',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+        }),
+      }),
+      env
+    );
+    assert.equal(badProviderRes.status, 400);
+    assert.equal(badProviderRes.headers.get('access-control-allow-origin'), 'https://www.mwalimuhubtool.online');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -25,7 +25,9 @@ import {
   chunkTextForRag,
   evaluateMilestoneAchievements,
   getVoiceAdapterStatus,
+  getServerSearchHealth,
   runResearchEngine,
+  testServerTavilyConnection,
   validateDocumentUpload,
   wrapUntrustedReferenceData,
   type SafeguardingPolicyConfig,
@@ -1333,6 +1335,7 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       token: auth.user.token,
       anonKey: auth.user.anonKey,
     });
+    const searchHealth = getServerSearchHealth();
     res.json({
       ok: true,
       health: {
@@ -1342,14 +1345,22 @@ export function registerWafulaPlatformRoutes(app: Express): void {
         openaiConfigured: isProviderSecretPresent('openai'),
         groqConfigured: isProviderSecretPresent('groq'),
         serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
-        searchConfigured: Boolean(
-          (process.env.WAFULA_SEARCH_PROVIDER || 'none').toLowerCase() !== 'none' &&
-            process.env.WAFULA_SEARCH_API_KEY?.trim()
-        ),
+        searchConfigured: Boolean(searchHealth.configured),
+        search: searchHealth,
         voice: getVoiceAdapterStatus(),
         features: cfg.features,
       },
     });
+  });
+
+  app.post('/api/wafula/admin/search/test', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    if (auth.user.role !== 'admin') return void res.status(403).json({ error: 'Administrator access required.' });
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const query = typeof body.query === 'string' ? cleanStr(body.query, 300) : '';
+    const result = await testServerTavilyConnection(query);
+    res.json({ ok: true, result, search: getServerSearchHealth() });
   });
 
   app.get('/api/wafula/admin/usage', async (req: Request, res: Response) => {

@@ -52,6 +52,13 @@ interface MoreTile {
 
 const PLAN_TILES: MoreTile[] = [
   {
+    to: '/teach/workspace',
+    label: "Teacher's Workspace",
+    subtitle: 'Classes, plans, GNC & reports',
+    icon: ShieldCheck,
+    tone: 'bg-[#0038c7]/12 text-[#0038c7] dark:bg-[#8da2ff]/20 dark:text-[#a5b4fc]',
+  },
+  {
     to: '/teach/wafula',
     label: 'Wafula AI',
     subtitle: 'Lesson plans, notes & research',

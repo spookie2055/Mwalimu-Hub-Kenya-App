@@ -58,6 +58,7 @@ import {
   type StaffRoleCategory,
 } from '../../lib/staffRoles';
 import { formatGradeLabel, getAssignEntries, isHeadTeacher } from '../../lib/teachHelpers';
+import { syncClassTeacherAssignmentClient } from '../../lib/teacherWorkspaceStore';
 import type { UserProfile } from '../../types/app';
 
 interface PasswordRequestItem {
@@ -452,10 +453,21 @@ export function TeachTeachersScreen() {
         await saveDoc('staff_contacts/main', contactPatch);
         await syncContactToAddressBook(entry).catch(() => {});
         await refetchStaffContacts();
+        await syncClassTeacherAssignmentClient({
+          schoolId: activeSchoolId,
+          teacherId: createdId,
+          trole: payload.trole,
+          cgrade: payload.cgrade,
+          assignedBy: profile?.id ?? null,
+        }).catch(() => {});
       }
       setModalMode(null);
       setEditingTeacher(null);
-      showSuccess('Staff account created.');
+      showSuccess(
+        payload.trole === 'class' && payload.cgrade
+          ? `Staff account created. Teacher's Workspace automatically activated for ${formatGradeLabel(payload.cgrade)}.`
+          : 'Staff account created.'
+      );
       setCopied(false);
       setOneTimeSecret({
         title: `Account created for ${payload.name}`,
@@ -528,10 +540,21 @@ export function TeachTeachersScreen() {
       });
       await syncContactToAddressBook(editedEntry).catch(() => {});
       await refetchStaffContacts();
+      await syncClassTeacherAssignmentClient({
+        schoolId: activeSchoolId,
+        teacherId: payload.id,
+        trole: payload.trole,
+        cgrade: payload.cgrade,
+        assignedBy: profile?.id ?? null,
+      }).catch(() => {});
 
       setModalMode(null);
       setEditingTeacher(null);
-      showSuccess('Staff details updated.');
+      showSuccess(
+        payload.trole === 'class' && payload.cgrade
+          ? `Staff details updated. Class-teacher workspace synced for ${formatGradeLabel(payload.cgrade)}.`
+          : 'Staff details updated. Previous class-teacher access revoked.'
+      );
       await loadTeachers();
     } catch (err) {
       showError(err);

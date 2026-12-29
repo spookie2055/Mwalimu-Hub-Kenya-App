@@ -38,7 +38,7 @@ export function AppBar({
             </button>
           )}
 
-          <h1 className="font-[var(--font-head)] text-[22px] sm:text-[24px] font-extrabold tracking-tight text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate leading-tight">
+          <h1 className="font-[var(--font-head)] text-[clamp(1.05rem,4.5vw,1.5rem)] font-extrabold tracking-tight text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate min-w-0 leading-tight">
             {title}
           </h1>
         </div>

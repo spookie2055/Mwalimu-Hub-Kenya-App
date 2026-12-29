@@ -580,11 +580,11 @@ function mapResourceToCatalogItem(r) {
     priceKes: free ? 0 : priceKes,
     isDownloadable: false,
     previewText: r.preview_text || '',
-    hasFile: Boolean(r.file_storage_path),
+    hasFile: Boolean(r.file_storage_name),
     hasTextContent: Boolean(r.full_content_text),
     hasVideoEmbed: Boolean(extractYouTubeEmbedUrl(r.external_url || '')),
     fileName: r.file_name || '',
-    fileMimeType: r.file_mime_type || guessMimeType(r.file_name || r.file_storage_path || ''),
+    fileMimeType: r.file_mime_type || guessMimeType(r.file_name || r.file_storage_name || ''),
     externalUrl: '',
     thumbnailUrl: r.thumbnail_url || '',
     isFeatured: Boolean(r.is_featured),
@@ -874,9 +874,14 @@ async function recordEvent(sb, eventType, extra = {}) {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_ID_RE = /^[A-Za-z0-9_-]{3,120}$/;
 
 function isUuid(value) {
   return UUID_RE.test(String(value || '').trim());
+}
+
+function isSafeRecordId(value) {
+  return SAFE_ID_RE.test(String(value || '').trim());
 }
 
 async function findVisibleResourceByIdOrSlug(sb, key) {
@@ -889,8 +894,18 @@ async function findVisibleResourceByIdOrSlug(sb, key) {
     sb,
     `public_library_resources?${filter}&limit=1`
   );
-  const hit = Array.isArray(rows) ? rows[0] : null;
+  let hit = Array.isArray(rows) ? rows[0] : null;
   if (hit && isVisibleRow(hit)) return { row: hit, redirectedFromSlug: '' };
+
+  // Support legacy text primary keys (e.g. pub_...) without failing UUID-typed clones
+  if (!hit && !isUuid(safeKey) && isSafeRecordId(safeKey)) {
+    const idRows = await sbRestJson(
+      sb,
+      `public_library_resources?id=eq.${encodeURIComponent(safeKey)}&limit=1`
+    ).catch(() => []);
+    hit = Array.isArray(idRows) ? idRows[0] : null;
+    if (hit && isVisibleRow(hit)) return { row: hit, redirectedFromSlug: '' };
+  }
 
   // Fallback check previous_slugs (case-insensitive via array contains for lowercase slugs)
   const lower = safeKey.toLowerCase();
@@ -1771,7 +1786,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         const qs = new URLSearchParams();
         if (accessToken) qs.set('token', accessToken);
         else if (access.pubSession) qs.set('pubSession', access.pubSession);
-        const fileUrl = item.file_storage_path
+        const fileUrl = item.file_storage_name
           ? `/api/public-library/resources/${encodeURIComponent(item.id)}/stream${qs.toString() ? `?${qs.toString()}` : ''}`
           : '';
         return jsonResp(
@@ -1782,7 +1797,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
             authorOrPublisher: item.author_or_publisher,
             copyrightHolder: item.copyright_holder,
             fileName: item.file_name || '',
-            fileMimeType: item.file_mime_type || guessMimeType(item.file_name || item.file_storage_path || ''),
+            fileMimeType: item.file_mime_type || guessMimeType(item.file_name || item.file_storage_name || ''),
             fileUrl,
             videoEmbedUrl: extractYouTubeEmbedUrl(item.external_url || ''),
             contentText: item.full_content_text || item.preview_text || item.full_description || '',
@@ -1801,7 +1816,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
             return jsonResp({ error: 'Verified in-app payment is required to view this resource.' }, 402, corsHeaders);
           }
         }
-        const safeName = sanitizeStorageName(item.file_storage_path);
+        const safeName = sanitizeStorageName(item.file_storage_name);
         if (!safeName) {
           return jsonResp({ error: 'File is not available for inline viewing.' }, 404, corsHeaders);
         }
@@ -2566,7 +2581,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
           ...(externalUrl ? { external_url: externalUrl } : {}),
           ...(uploadedFile
             ? {
-                file_storage_path: uploadedFile.storageName,
+                file_storage_name: uploadedFile.storageName,
                 file_name: uploadedFile.fileName,
                 file_mime_type: uploadedFile.mimeType,
               }
@@ -2617,7 +2632,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         is_downloadable: false,
         preview_text: previewText,
         full_content_text: fullContentText,
-        file_storage_path: uploadedFile?.storageName || '',
+        file_storage_name: uploadedFile?.storageName || '',
         file_name: uploadedFile?.fileName || '',
         file_mime_type: uploadedFile?.mimeType || '',
         external_url: externalUrl,
@@ -2773,7 +2788,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         is_downloadable: false,
         preview_text: cleanStr(body.previewText, 4000),
         full_content_text: cleanStr(body.fullContentText, 40000),
-        file_storage_path: fileStorageName,
+        file_storage_name: fileStorageName,
         file_name: fileName,
         file_mime_type: fileMimeType,
         external_url: externalUrl,
@@ -2807,13 +2822,13 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         return jsonResp({ error: 'Authorised administrator access required.' }, 403, corsHeaders);
       }
       const id = cleanStr(decodeURIComponent(adminResMatch[1]), 100);
-      if (!isUuid(id)) return jsonResp({ error: 'Resource not found.' }, 404, corsHeaders);
-      const rows = await sbRestJson(sb, `public_library_resources?id=eq.${encodeURIComponent(id)}&limit=1`);
+      if (!isSafeRecordId(id)) return jsonResp({ error: 'Resource not found.' }, 404, corsHeaders);
+      const rows = await sbRestJson(sb, `public_library_resources?id=eq.${encodeURIComponent(id)}&limit=1`).catch(() => []);
       const item = Array.isArray(rows) ? rows[0] : null;
       if (!item) return jsonResp({ error: 'Resource not found.' }, 404, corsHeaders);
 
       if (method === 'DELETE') {
-        if (item.file_storage_path) await deleteFromStorage(sb, item.file_storage_path);
+        if (item.file_storage_name) await deleteFromStorage(sb, item.file_storage_name);
         await sbRestJson(sb, `public_library_resources?id=eq.${encodeURIComponent(id)}`, {
           method: 'DELETE',
           headers: { Prefer: 'return=minimal' },
@@ -2943,7 +2958,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         return jsonResp({ error: 'Authorised administrator access required.' }, 403, corsHeaders);
       }
       const purchaseId = cleanStr(decodeURIComponent(smsReviewMatch[1]), 120);
-      if (!isUuid(purchaseId)) return jsonResp({ error: 'Verification record not found.' }, 404, corsHeaders);
+      if (!isSafeRecordId(purchaseId)) return jsonResp({ error: 'Verification record not found.' }, 404, corsHeaders);
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return jsonResp({ error: parsed.error }, parsed.status, corsHeaders);
       const decision = cleanStr(parsed.data.decision, 20).toLowerCase();
