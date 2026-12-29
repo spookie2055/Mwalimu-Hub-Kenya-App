@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   canAccessConfidentialGnc,
@@ -315,3 +317,112 @@ test('CSV export neutralises formula injection safely', () => {
   assert.equal(escapeCsvCell('+123'), "'+123");
   assert.equal(escapeCsvCell('Normal, Text'), '"Normal, Text"');
 });
+
+test('Teacher Workspace SQL migration enforces UUID consistency, safe execution order, and strict RLS', () => {
+  const sqlPath = resolve(process.cwd(), 'supabase/migrations/20261229_teachers_workspace.sql');
+  const rawSql = readFileSync(sqlPath, 'utf8');
+  const sql = rawSql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+
+  // Safe UUID validation helper
+  assert.match(sql, /create\s+or\s+replace\s+function\s+public\.tw_try_uuid\s*\(\s*raw_value\s+text\s*\)\s*returns\s+uuid/i);
+
+  // All 6 canonical helper functions accept target_school uuid and keep safe text wrappers
+  const helperFns = [
+    'tw_is_school_staff',
+    'tw_is_school_headteacher',
+    'tw_is_deputy_delegated',
+    'tw_is_class_teacher_for',
+    'tw_is_authorised_for_grade',
+    'tw_is_gnc_counselling_officer',
+  ];
+  for (const fn of helperFns) {
+    assert.match(
+      sql,
+      new RegExp(`create\\s+or\\s+replace\\s+function\\s+public\\.${fn}\\s*\\(\\s*target_school\\s+uuid\\b`, 'i'),
+      `Missing canonical uuid overload for public.${fn}`
+    );
+    assert.match(
+      sql,
+      new RegExp(`create\\s+or\\s+replace\\s+function\\s+public\\.${fn}\\s*\\(\\s*target_school\\s+text\\b`, 'i'),
+      `Missing backward-compatible text wrapper for public.${fn}`
+    );
+  }
+
+  // Every d.school = target_school comparison must live inside a (target_school uuid) function body
+  const fnBlocks = sql.split(/create\s+or\s+replace\s+function\s+/i).slice(1);
+  let docsSchoolComparisons = 0;
+  for (const block of fnBlocks) {
+    if (/\bd\.school\s*=\s*target_school\b/i.test(block)) {
+      docsSchoolComparisons += (block.match(/\bd\.school\s*=\s*target_school\b/gi) || []).length;
+      assert.match(
+        block,
+        /^public\.\w+\s*\(\s*target_school\s+uuid\b/i,
+        'Found d.school = target_school inside a non-uuid function signature'
+      );
+    }
+  }
+  assert.equal(docsSchoolComparisons, 4, 'Expected exactly 4 UUID-matched d.school = target_school lookups');
+
+  // class_teacher_assignments table must be created BEFORE tw_is_class_teacher_for references it
+  const ctaCreateIdx = sql.search(/create\s+table\s+if\s+not\s+exists\s+public\.class_teacher_assignments\b/i);
+  const ctaFnIdx = sql.search(/create\s+or\s+replace\s+function\s+public\.tw_is_class_teacher_for\s*\(\s*target_school\s+uuid/i);
+  assert.ok(ctaCreateIdx !== -1 && ctaFnIdx !== -1 && ctaCreateIdx < ctaFnIdx, 'class_teacher_assignments must be created before tw_is_class_teacher_for');
+
+  // All 16 Teacher's Workspace tables must declare school_id uuid (zero school_id text)
+  const tables = [
+    'class_teacher_assignments',
+    'class_teacher_tasks',
+    'learner_interventions',
+    'learner_intervention_reviews',
+    'tuesday_accountability_referrals',
+    'academic_targets',
+    'class_teacher_notes',
+    'planner_events',
+    'calendar_conflicts',
+    'school_friday_rotation',
+    'cocurricular_events',
+    'cocurricular_participation',
+    'career_portfolios',
+    'gnc_sessions',
+    'gnc_participation',
+    'gnc_confidential_records',
+  ];
+  assert.doesNotMatch(sql, /\bschool_id\s+text\b/i, 'No table column should declare school_id text');
+  for (const tbl of tables) {
+    assert.match(
+      sql,
+      new RegExp(`create\\s+table\\s+if\\s+not\\s+exists\\s+public\\.${tbl}\\b[\\s\\S]*?\\bschool_id\\s+uuid\\b`, 'i'),
+      `Table public.${tbl} must declare school_id uuid`
+    );
+    assert.match(
+      sql,
+      new RegExp(`alter\\s+table\\s+public\\.${tbl}\\s+enable\\s+row\\s+level\\s+security\\s*;`, 'i'),
+      `Table public.${tbl} must enable RLS`
+    );
+  }
+
+  // Trigger must use v_school uuid and tw_try_uuid
+  assert.match(sql, /\bv_school\s+uuid\s*;/i);
+  assert.doesNotMatch(sql, /\bv_school\s+text\s*;/i);
+  assert.match(sql, /v_school\s*:=\s*public\.tw_try_uuid\s*\(\s*new\.school_id::text\s*\)\s*;/i);
+
+  // p.assign JSONB keys lookup must be guarded with jsonb_typeof(...) = 'object'
+  assert.match(sql, /jsonb_typeof\s*\(\s*to_jsonb\s*\(\s*p\.assign\s*\)\s*\)\s*=\s*'object'/i);
+
+  // Zero destructive SQL operations
+  assert.doesNotMatch(sql, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sql, /\btruncate\s+/i);
+  assert.doesNotMatch(sql, /\bdisable\s+row\s+level\s+security\b/i);
+
+  // Confidential GNC vault stays revoked from anon and strictly guarded
+  assert.match(sql, /revoke\s+all\s+on\s+public\.gnc_confidential_records\s+from\s+anon\s*;/i);
+  assert.match(sql, /create\s+policy\s+"gnc_confidential_strict_access"\s+on\s+public\.gnc_confidential_records[\s\S]*?public\.tw_is_gnc_counselling_officer\s*\(\s*school_id\s*\)/i);
+
+  // Balanced dollar-quote delimiters ($$)
+  const dollarQuotes = (rawSql.match(/\$\$/g) || []).length;
+  assert.equal(dollarQuotes % 2, 0, 'Unbalanced $$ delimiters in SQL migration');
+});
+
