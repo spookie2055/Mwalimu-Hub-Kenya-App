@@ -3,6 +3,8 @@ Allow: /
 Allow: /about
 Allow: /contact
 Allow: /library
+Allow: /library/schemes-of-work
+Allow: /library/lesson-plans
 Allow: /wafula
 Allow: /results
 Allow: /results-portal
@@ -21,5 +23,6 @@ Disallow: /login
 Disallow: /pay/
 Disallow: /change-password
 Disallow: /results/
+Disallow: /seo/
 
 Sitemap: https://mwalimuhubtool.online/sitemap.xml

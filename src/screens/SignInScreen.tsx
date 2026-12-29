@@ -666,11 +666,11 @@ export function SignInScreen() {
           {/* Unboxed teacher store quick links (separate from school login) */}
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] font-semibold text-[#6e675a]">
             <Link to="/library/schemes-of-work" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
-              Schemes of Work
+              CBC Schemes of Work
             </Link>
             <span aria-hidden="true">·</span>
             <Link to="/library/lesson-plans" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
-              Lesson Plans
+              CBC Lesson Plans
             </Link>
             <span aria-hidden="true">·</span>
             <Link to="/library/past-papers" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">

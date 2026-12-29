@@ -46,7 +46,18 @@
       "/sitemap.xml",
       "/robots.txt",
       "/llms.txt",
-      "/.well-known/*"
+      "/.well-known/*",
+      "/seo/*",
+      "/library",
+      "/library/",
+      "/library/schemes-of-work",
+      "/library/schemes-of-work/",
+      "/library/lesson-plans",
+      "/library/lesson-plans/",
+      "/about",
+      "/about/",
+      "/contact",
+      "/contact/"
     ]
   }
 }

@@ -401,6 +401,14 @@ export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
               <BookOpen className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
               <span>Public Library</span>
             </Link>
+            <Link to="/library/schemes-of-work" className="inline-flex items-center gap-1 rounded-full bg-[var(--mh-bg)] border border-[var(--mh-line)] px-3 py-1.5 hover:border-[var(--mh-primary)] transition-colors">
+              <FileText className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
+              <span>CBC Schemes of Work</span>
+            </Link>
+            <Link to="/library/lesson-plans" className="inline-flex items-center gap-1 rounded-full bg-[var(--mh-bg)] border border-[var(--mh-line)] px-3 py-1.5 hover:border-[var(--mh-primary)] transition-colors">
+              <FileText className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
+              <span>CBC Lesson Plans</span>
+            </Link>
             <Link to="/wafula" className="inline-flex items-center gap-1 rounded-full bg-[var(--mh-bg)] border border-[var(--mh-line)] px-3 py-1.5 hover:border-[var(--mh-primary)] transition-colors">
               <Sparkles className="h-3.5 w-3.5 text-[var(--mh-primary)]" aria-hidden="true" />
               <span>Wafula AI</span>

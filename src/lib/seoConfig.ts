@@ -71,6 +71,28 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     breadcrumbName: 'Public Library',
   },
   {
+    path: '/library/schemes-of-work',
+    label: 'CBC Schemes of Work',
+    title: 'Schemes of Work for CBC Kenya | Mwalimu Hub',
+    description:
+      'Explore CBC schemes of work for Kenyan teachers. Discover structured teaching plans, learning outcomes, suggested activities and educational resources with Mwalimu Hub.',
+    h1: 'Schemes of Work for CBC Kenya',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Schemes of Work',
+  },
+  {
+    path: '/library/lesson-plans',
+    label: 'CBC Lesson Plans',
+    title: 'CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub',
+    description:
+      'Explore CBC lesson planning resources for Kenyan teachers, including learning outcomes, learning experiences, assessment strategies and structured lesson preparation.',
+    h1: 'CBC Lesson Plans for Kenyan Teachers',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Lesson Plans',
+  },
+  {
     path: '/wafula',
     label: 'Wafula AI Assistant',
     title: 'Wafula AI | Kenyan CBC Study & Teaching Assistant | Mwalimu Hub Kenya',
@@ -179,13 +201,17 @@ export function getPublicSeoPage(pathname: string): PublicSeoPageConfig | null {
   if (clean === '/library-assistant') {
     return PUBLIC_SEO_PAGES.find((p) => p.path === '/wafula') ?? null;
   }
+  const exact = PUBLIC_SEO_PAGES.find((p) => p.path === clean);
+  if (exact) {
+    return exact;
+  }
   if (clean.startsWith('/library/')) {
     return PUBLIC_SEO_PAGES.find((p) => p.path === '/library') ?? null;
   }
   if (clean.startsWith('/results/')) {
     return null;
   }
-  return PUBLIC_SEO_PAGES.find((p) => p.path === clean) ?? null;
+  return null;
 }
 
 export function resolveEffectiveMeta(
@@ -263,6 +289,39 @@ export function buildBreadcrumbJsonLd(pathname: string): Record<string, unknown>
   const page = getPublicSeoPage(clean);
   if (!page || !page.breadcrumbName) return null;
 
+  if (page.path === '/library/schemes-of-work' || page.path === '/library/lesson-plans') {
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: BRAND_SITE_NAME,
+          item: `${CANONICAL_ORIGIN}/`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Mwalimu Hub Library',
+          item: `${CANONICAL_ORIGIN}/library`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: 'Teaching Resources',
+          item: `${CANONICAL_ORIGIN}/library/teaching-resources`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 4,
+          name: page.breadcrumbName,
+          item: buildCanonicalUrl(page.path),
+        },
+      ],
+    };
+  }
+
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -335,6 +394,8 @@ export function buildRobotsTxt(): string {
     'Allow: /about',
     'Allow: /contact',
     'Allow: /library',
+    'Allow: /library/schemes-of-work',
+    'Allow: /library/lesson-plans',
     'Allow: /wafula',
     'Allow: /results',
     'Allow: /results-portal',
@@ -353,6 +414,7 @@ export function buildRobotsTxt(): string {
     'Disallow: /pay/',
     'Disallow: /change-password',
     'Disallow: /results/',
+    'Disallow: /seo/',
     '',
     `Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`,
     '',
@@ -371,6 +433,8 @@ export function buildLlmsTxt(): string {
     `- About: ${CANONICAL_ORIGIN}/about`,
     `- Contact: ${CANONICAL_ORIGIN}/contact`,
     `- Library: ${CANONICAL_ORIGIN}/library`,
+    `- CBC Schemes of Work: ${CANONICAL_ORIGIN}/library/schemes-of-work`,
+    `- CBC Lesson Plans: ${CANONICAL_ORIGIN}/library/lesson-plans`,
     `- Wafula AI: ${CANONICAL_ORIGIN}/wafula`,
     `- Results portal lookup: ${CANONICAL_ORIGIN}/results`,
     `- Parent results landing: ${CANONICAL_ORIGIN}/results-portal`,
@@ -478,6 +542,34 @@ function buildSharedCatalogEntries(): ArdCatalogEntry[] {
         'Find Kenyan CBC schemes of work and lesson plans',
         'Browse past papers and revision materials on Mwalimu Hub Library',
         'Discover verified teaching notes in Kenya',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:mwalimuhubtool.online:library:schemes-of-work',
+      displayName: 'Schemes of Work for CBC Kenya',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/library/schemes-of-work`,
+      description:
+        'Structured Kenyan CBC schemes of work guide covering termly planning, strands, learning outcomes, learning areas, grade coverage, and published teacher resources.',
+      tags: ['schemes-of-work', 'cbc', 'kenya', 'teachers'],
+      representativeQueries: [
+        'Schemes of work for CBC Kenya teachers',
+        'How to prepare a Kenyan CBC scheme of work on Mwalimu Hub',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:mwalimuhubtool.online:library:lesson-plans',
+      displayName: 'CBC Lesson Plans for Kenyan Teachers',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/library/lesson-plans`,
+      description:
+        'CBC lesson planning guide for Kenyan teachers covering essential components, learning outcomes, learning experiences, assessment strategies, and published lesson plans.',
+      tags: ['lesson-plans', 'cbc', 'kenya', 'teachers'],
+      representativeQueries: [
+        'CBC lesson plans for Kenyan teachers',
+        'Essential components of a Kenyan CBC lesson plan',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
     },

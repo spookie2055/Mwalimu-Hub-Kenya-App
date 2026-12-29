@@ -168,6 +168,21 @@ export function MarketplaceHeroBanner({
           <ArrowRight className="h-4 w-4 text-[#0f766e] shrink-0" aria-hidden="true" />
         </Link>
       </div>
+
+      <nav aria-label="Featured CBC teaching guides" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-[11.5px] font-bold text-[#1e40af]">
+        <span className="text-slate-500 font-semibold">Popular guides:</span>
+        <Link to="/library/schemes-of-work" className="hover:underline">
+          CBC Schemes of Work
+        </Link>
+        <span className="text-slate-300" aria-hidden="true">·</span>
+        <Link to="/library/lesson-plans" className="hover:underline">
+          CBC Lesson Plans
+        </Link>
+        <span className="text-slate-300" aria-hidden="true">·</span>
+        <Link to="/library/teaching-resources" className="hover:underline">
+          Teaching Resources for Kenyan Teachers
+        </Link>
+      </nav>
     </section>
   );
 }
@@ -329,7 +344,9 @@ export function CategoryLandingPanel({
       {itemCount === 0 && (
         <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 px-3.5 py-2.5 text-xs text-amber-900 font-medium flex flex-wrap items-center justify-between gap-2">
           <span>
-            No approved {category.label.toLowerCase()} are published yet. This page stays excluded from search indexing until verified educators publish real items.
+            {category.alwaysIndexable
+              ? `No approved ${category.label.toLowerCase()} are listed in the Public Library yet. You can read the guide below, prepare plans inside the Mwalimu Hub Teacher’s Workspace, or explore Wafula AI while new educator uploads are reviewed.`
+              : `No approved ${category.label.toLowerCase()} are published yet. This page stays excluded from search indexing until verified educators publish real items.`}
           </span>
           <Link
             to="/wafula"
@@ -365,6 +382,36 @@ export function CategoryLandingPanel({
           <p className="text-slate-600 font-medium leading-relaxed">{category.purchaseHowTo}</p>
         </div>
       </div>
+
+      {category.sections && category.sections.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 border-t border-slate-100 pt-3.5">
+          {category.sections.map((section) => (
+            <article
+              key={section.heading}
+              className="rounded-xl bg-slate-50/70 border border-slate-100 p-3.5 space-y-2"
+            >
+              <h2 className="text-sm font-extrabold text-[#0f172a] leading-snug">
+                {section.heading}
+              </h2>
+              {section.paragraphs.map((para) => (
+                <p key={para} className="text-xs text-slate-600 leading-relaxed">
+                  {para}
+                </p>
+              ))}
+              {section.bullets && section.bullets.length > 0 && (
+                <ul className="space-y-1.5 text-xs text-slate-600 pt-0.5">
+                  {section.bullets.map((bullet) => (
+                    <li key={bullet} className="flex items-start gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#0f766e] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{bullet}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
 
       {category.faqs.length > 0 && (
         <div className="space-y-2 border-t border-slate-100 pt-3">
@@ -558,12 +605,16 @@ export function MarketplaceFooter() {
             to="/library/teaching-resources"
             className="text-[11.5px] font-extrabold text-[#1e40af] hover:underline inline-block"
           >
-            Teaching Resources
+            Teaching Resources for Kenyan Teachers
           </Link>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-600">
             {teaching.map((cat) => (
               <Link key={cat.slug} to={cat.path} className="hover:text-[#1e40af] hover:underline">
-                {cat.label}
+                {cat.slug === 'schemes-of-work'
+                  ? 'CBC Schemes of Work'
+                  : cat.slug === 'lesson-plans'
+                    ? 'CBC Lesson Plans'
+                    : cat.label}
               </Link>
             ))}
           </div>

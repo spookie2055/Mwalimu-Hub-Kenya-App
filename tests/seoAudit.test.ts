@@ -216,11 +216,73 @@ test('private routes resolve to noindex, nofollow and public trust pages remain 
   assert.equal(resolveEffectiveMeta('/portal').canonicalUrl, `${CANONICAL_ORIGIN}/results-portal`);
 });
 
-test('worker redirects www.mwalimuhubtool.online page requests to canonical non-www origin with 301', async () => {
+test('Schemes of Work and Lesson Plans have independent SEO metadata, 4-level breadcrumbs, and discovery entries', () => {
+  const schemesMeta = resolveEffectiveMeta('/library/schemes-of-work');
+  const lessonsMeta = resolveEffectiveMeta('/library/lesson-plans');
+
+  assert.equal(schemesMeta.isIndexable, true);
+  assert.match(schemesMeta.robots, /^index, follow/);
+  assert.equal(schemesMeta.canonicalUrl, `${CANONICAL_ORIGIN}/library/schemes-of-work`);
+  assert.equal(schemesMeta.title, 'Schemes of Work for CBC Kenya | Mwalimu Hub');
+  assert.ok(schemesMeta.description.includes('CBC schemes of work'));
+
+  assert.equal(lessonsMeta.isIndexable, true);
+  assert.match(lessonsMeta.robots, /^index, follow/);
+  assert.equal(lessonsMeta.canonicalUrl, `${CANONICAL_ORIGIN}/library/lesson-plans`);
+  assert.equal(lessonsMeta.title, 'CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub');
+  assert.ok(lessonsMeta.description.includes('CBC lesson planning resources'));
+
+  assert.notEqual(schemesMeta.title, lessonsMeta.title);
+  assert.notEqual(schemesMeta.description, lessonsMeta.description);
+
+  const schemesCrumb = buildBreadcrumbJsonLd('/library/schemes-of-work') as { itemListElement: unknown[] };
+  assert.equal(schemesCrumb.itemListElement.length, 4);
+  const lessonsCrumb = buildBreadcrumbJsonLd('/library/lesson-plans') as { itemListElement: unknown[] };
+  assert.equal(lessonsCrumb.itemListElement.length, 4);
+
+  const sitemap = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
+  assert.ok(sitemap.includes(`<loc>${CANONICAL_ORIGIN}/library/schemes-of-work</loc>`));
+  assert.ok(sitemap.includes(`<loc>${CANONICAL_ORIGIN}/library/lesson-plans</loc>`));
+
+  const robots = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
+  assert.ok(robots.includes('Allow: /library/schemes-of-work'));
+  assert.ok(robots.includes('Allow: /library/lesson-plans'));
+  assert.ok(robots.includes('Disallow: /seo/'));
+
+  const llms = fs.readFileSync(path.join(rootDir, 'public/llms.txt'), 'utf8');
+  assert.ok(llms.includes(`${CANONICAL_ORIGIN}/library/schemes-of-work`));
+  assert.ok(llms.includes(`${CANONICAL_ORIGIN}/library/lesson-plans`));
+});
+
+test('worker redirects www.mwalimuhubtool.online and trailing-slash SEO routes with single 301, serves prerendered HTML 200, and blocks /seo/*', async () => {
   const { default: worker } = await import('../worker/index.js');
+  const distSchemes = path.join(rootDir, 'dist/seo/schemes-of-work.html');
+  const distLessons = path.join(rootDir, 'dist/seo/lesson-plans.html');
+  const mockSchemesHtml = fs.existsSync(distSchemes)
+    ? fs.readFileSync(distSchemes, 'utf8')
+    : '<!doctype html><html><head><title>Schemes of Work for CBC Kenya | Mwalimu Hub</title><link rel="canonical" href="https://mwalimuhubtool.online/library/schemes-of-work" /></head><body><div id="root"><h1>Schemes of Work for CBC Kenya</h1></div></body></html>';
+  const mockLessonsHtml = fs.existsSync(distLessons)
+    ? fs.readFileSync(distLessons, 'utf8')
+    : '<!doctype html><html><head><title>CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub</title><link rel="canonical" href="https://mwalimuhubtool.online/library/lesson-plans" /></head><body><div id="root"><h1>CBC Lesson Plans for Kenyan Teachers</h1></div></body></html>';
+
   const env = {
     ASSETS: {
-      fetch: async () => new Response('ok', { status: 200 }),
+      fetch: async (req: Request) => {
+        const pathname = new URL(req.url).pathname;
+        if (pathname === '/seo/schemes-of-work.html') {
+          return new Response(mockSchemesHtml, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        }
+        if (pathname === '/seo/lesson-plans.html') {
+          return new Response(mockLessonsHtml, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        }
+        return new Response('ok', { status: 200 });
+      },
     },
   };
 
@@ -232,7 +294,37 @@ test('worker redirects www.mwalimuhubtool.online page requests to canonical non-
   assert.equal(resultsRes.status, 301);
   assert.equal(resultsRes.headers.get('location'), 'https://mwalimuhubtool.online/results?tab=lookup');
 
+  const wwwTrailingSchemes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/library/schemes-of-work/'), env);
+  assert.equal(wwwTrailingSchemes.status, 301);
+  assert.equal(wwwTrailingSchemes.headers.get('location'), 'https://mwalimuhubtool.online/library/schemes-of-work');
+
+  const trailingLessons = await worker.fetch(new Request('https://mwalimuhubtool.online/library/lesson-plans/'), env);
+  assert.equal(trailingLessons.status, 301);
+  assert.equal(trailingLessons.headers.get('location'), 'https://mwalimuhubtool.online/library/lesson-plans');
+
+  const schemesRes = await worker.fetch(new Request('https://mwalimuhubtool.online/library/schemes-of-work'), env);
+  assert.equal(schemesRes.status, 200);
+  assert.equal(schemesRes.headers.get('x-robots-tag'), 'index, follow');
+  assert.match(schemesRes.headers.get('content-type') || '', /text\/html/);
+  const schemesBody = await schemesRes.text();
+  assert.ok(schemesBody.includes('Schemes of Work for CBC Kenya'));
+  assert.ok(schemesBody.includes('href="https://mwalimuhubtool.online/library/schemes-of-work"'));
+  assert.ok(!schemesBody.includes('noindex'));
+
+  const lessonsRes = await worker.fetch(new Request('https://mwalimuhubtool.online/library/lesson-plans'), env);
+  assert.equal(lessonsRes.status, 200);
+  assert.equal(lessonsRes.headers.get('x-robots-tag'), 'index, follow');
+  const lessonsBody = await lessonsRes.text();
+  assert.ok(lessonsBody.includes('CBC Lesson Plans for Kenyan Teachers'));
+  assert.ok(lessonsBody.includes('href="https://mwalimuhubtool.online/library/lesson-plans"'));
+  assert.ok(!lessonsBody.includes('noindex'));
+
+  const blockedSeoDir = await worker.fetch(new Request('https://mwalimuhubtool.online/seo/schemes-of-work.html'), env);
+  assert.equal(blockedSeoDir.status, 404);
+  assert.equal(blockedSeoDir.headers.get('x-robots-tag'), 'noindex, nofollow');
+
   const apiRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/api/health'), env);
   assert.notEqual(apiRes.status, 301, 'API requests should not be 301 redirected from www');
 });
+
 

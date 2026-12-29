@@ -45,6 +45,7 @@ import {
   MARKETPLACE_NAME,
   MARKETPLACE_TAGLINE,
   buildCategoryFaqJsonLd,
+  buildCollectionPageJsonLd,
   buildMarketplaceAudienceBreadcrumbJsonLd,
   buildMarketplaceBreadcrumbJsonLd,
   buildProductCanonicalUrl,
@@ -565,21 +566,23 @@ export function PublicLibraryScreen() {
     if (activeCategoryConfig) {
       const catCount = items.length;
       const hasNoisyQuery = isDuplicateFilterQuery(searchParams);
+      const isIndexableCategory = Boolean(activeCategoryConfig.alwaysIndexable) || catCount > 0;
+      const schemas: Array<Record<string, unknown>> = [
+        buildCollectionPageJsonLd(activeCategoryConfig),
+        buildMarketplaceBreadcrumbJsonLd(activeCategoryConfig),
+      ];
+      if (activeCategoryConfig.faqs.length > 0 && isIndexableCategory) {
+        schemas.push(buildCategoryFaqJsonLd(activeCategoryConfig));
+      }
       applyCustomRouteSeo({
         title: activeCategoryConfig.seoTitle,
         description: activeCategoryConfig.seoDescription,
         canonicalUrl: `${CANONICAL_ORIGIN}${activeCategoryConfig.path}`,
         robots:
-          catCount > 0 && !hasNoisyQuery
+          isIndexableCategory && !hasNoisyQuery
             ? 'index, follow, max-image-preview:large'
             : 'noindex, follow',
-        schemas:
-          catCount > 0
-            ? [
-                buildMarketplaceBreadcrumbJsonLd(activeCategoryConfig),
-                buildCategoryFaqJsonLd(activeCategoryConfig),
-              ]
-            : [buildMarketplaceBreadcrumbJsonLd(activeCategoryConfig)],
+        schemas,
       });
       return;
     }

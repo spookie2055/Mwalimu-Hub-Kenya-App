@@ -56,6 +56,12 @@ export interface MarketplaceAudienceConfig {
   faqs: MarketplaceCategoryFaq[];
 }
 
+export interface MarketplaceCategorySection {
+  heading: string;
+  paragraphs: string[];
+  bullets?: string[];
+}
+
 export interface MarketplaceCategoryConfig {
   id: MarketplaceCategoryId;
   audience: MarketplaceAudienceId;
@@ -71,10 +77,17 @@ export interface MarketplaceCategoryConfig {
   cbcGradesSummary: string;
   learningAreasSummary: string;
   purchaseHowTo: string;
+  alwaysIndexable?: boolean;
+  sections?: MarketplaceCategorySection[];
   faqs: MarketplaceCategoryFaq[];
   relatedCategorySlugs: string[];
   keywordsHint: string[];
 }
+
+export const CORE_INDEXABLE_CATEGORY_SLUGS = new Set<string>([
+  'schemes-of-work',
+  'lesson-plans',
+]);
 
 export const MARKETPLACE_AUDIENCES: readonly MarketplaceAudienceConfig[] = [
   {
@@ -150,36 +163,94 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/schemes-of-work',
     label: 'Schemes of Work',
     shortLabel: 'Schemes',
-    seoTitle: 'CBC Schemes of Work Kenya | Term 1, 2 & 3 | Mwalimu Hub Library',
+    alwaysIndexable: true,
+    seoTitle: 'Schemes of Work for CBC Kenya | Mwalimu Hub',
     seoDescription:
-      'Browse verified Kenyan CBC schemes of work by grade, learning area, and term on Mwalimu Hub Library. Clear KES pricing with protected view-only M-Pesa access.',
-    h1: 'CBC Schemes of Work for Kenyan Schools',
+      'Explore CBC schemes of work for Kenyan teachers. Discover structured teaching plans, learning outcomes, suggested activities and educational resources with Mwalimu Hub.',
+    h1: 'Schemes of Work for CBC Kenya',
     intro:
-      'Structured termly schemes of work aligned with Kenya Competency-Based Curriculum (CBC) strands, sub-strands, learning outcomes, and weekly lesson allocations.',
+      'Structured termly teaching plans that translate Kenyan Competency-Based Curriculum (CBC) strands and sub-strands into weekly lessons, learning outcomes, key inquiry questions, learning experiences, and assessment checkpoints.',
     whoBenefits: [
       'Classroom teachers preparing Term 1, Term 2, and Term 3 coverage plans',
       'Directors of Studies (DOS) standardizing subject planning across streams',
-      'Head Teachers reviewing curriculum pacing and school compliance',
+      'Head Teachers reviewing curriculum pacing and school readiness',
     ],
     cbcGradesSummary:
-      'Pre-Primary (PP1–PP2), Lower Primary (Grade 1–3), Upper Primary (Grade 4–6), and Junior School (Grade 7–9) where inventory is published.',
+      'Supports Kenyan CBC structures across Pre-Primary (PP1–PP2), Lower Primary (Grade 1–3), Upper Primary (Grade 4–6), and Junior School (Grade 7–9) as approved resources are published.',
     learningAreasSummary:
       'Mathematics, English, Kiswahili, Integrated Science, Pre-Technical Studies, Social Studies, Agriculture, CRE/IRE, and Creative Arts & Sports.',
     purchaseHowTo:
-      'Preview descriptions freely without signing in. Sign in with your Library email to keep purchased resources, then pay securely via M-Pesa STK Push or Paybill/SMS confirmation code.',
-    faqs: [
+      'Browse published scheme descriptions freely without signing in. Use a separate Library email account to keep free or purchased items and unlock paid resources via M-Pesa STK Push or confirmation code verification.',
+    sections: [
       {
-        question: 'Do I need a school login to browse or buy schemes of work?',
-        answer:
-          'No. Mwalimu Hub Library is separate from school logins. Anyone can browse freely and use a simple email sign-in to keep purchased resources.',
+        heading: 'What is a Scheme of Work in CBC Kenya?',
+        paragraphs: [
+          'A scheme of work is a teacher’s termly roadmap that breaks the official curriculum design into manageable weekly and lesson-by-lesson sessions across Term 1, Term 2, and Term 3.',
+          'Each row maps the week and lesson number to the CBC strand, sub-strand, specific learning outcomes, key inquiry questions, suggested learning experiences, required learning resources, assessment methods, and space for teacher reflection.',
+        ],
       },
       {
-        question: 'How do I pay for a scheme of work?',
-        answer:
-          'Paid resources support M-Pesa STK Push or manual Lipa na M-Pesa confirmation code verification using the instructions shown at checkout.',
+        heading: 'Why Schemes of Work Matter for CBC Implementation',
+        paragraphs: [
+          'Competency-Based Curriculum lessons emphasize hands-on activities, core competencies, values, and formative assessment rather than rote coverage. Planning termly pacing in advance helps teachers keep learners engaged while covering all required strands before termly assessments.',
+        ],
+        bullets: [
+          'Aligns weekly teaching time with actual school term dates and exam calendars.',
+          'Clarifies prerequisite learning resources before each strand begins.',
+          'Helps Heads of Departments and Directors of Studies coordinate consistency across parallel streams.',
+          'Creates a dependable foundation for daily lesson plans and weekly records of work covered.',
+        ],
+      },
+      {
+        heading: 'Learning Areas & Grade Coverage',
+        paragraphs: [
+          'On Mwalimu Hub, scheme categories organize resources across Pre-Primary (PP1–PP2), Lower Primary (Grade 1–3), Upper Primary (Grade 4–6), and Junior School (Grade 7–9). Coverage of downloadable or viewable schemes depends on resources published and approved by educators.',
+          'Core learning areas commonly planned include Mathematics, English, Kiswahili, Environmental Activities, Science & Technology, Integrated Science, Social Studies, Agriculture, Pre-Technical Studies, Religious Education (CRE/IRE), and Creative Arts & Sports.',
+        ],
+      },
+      {
+        heading: 'How Teachers Access Available Schemes',
+        paragraphs: [
+          'Visitors can browse this public Schemes of Work page and inspect any published resource summary without creating a school account. Use the grade, learning area, term, academic year, and pricing filters below to check what is currently published.',
+          'When a teacher unlocks a paid scheme, it stays linked to their Mwalimu Hub Library email account for view-only access inside the in-app reader. Listings carrying a KICD Approved label display a documented reference; independent educator uploads are labeled separately.',
+        ],
+      },
+      {
+        heading: 'How Mwalimu Hub Simplifies Scheme Preparation',
+        paragraphs: [
+          'Beyond the Public Library, registered schools on Mwalimu Hub use the Teacher’s Workspace to structure schemes of work by grade, learning area, and term, track lesson progress, link daily lesson plans directly to scheme rows, and keep curriculum records organized alongside assessments and report cards.',
+          'Educators who want quick drafting support or CBC activity ideas can also open Wafula AI directly from the public site.',
+        ],
       },
     ],
-    relatedCategorySlugs: ['lesson-plans', 'records-of-work', 'teaching-notes'],
+    faqs: [
+      {
+        question: 'Do I need a school login to browse Schemes of Work on Mwalimu Hub?',
+        answer:
+          'No. You can explore this page and view published resource summaries without signing in. Keeping free or paid items from the Public Library uses a separate email sign-in.',
+      },
+      {
+        question: 'What information is included in a CBC scheme of work?',
+        answer:
+          'A typical CBC scheme includes the week and lesson number, strand and sub-strand, specific learning outcomes, key inquiry questions, learning experiences, learning resources, assessment methods, and reflection notes.',
+      },
+      {
+        question: 'Can I prepare schemes of work inside Mwalimu Hub even if no public upload matches my subject?',
+        answer:
+          'Yes. Teachers in registered schools can build and manage schemes directly inside the Mwalimu Hub Teacher’s Workspace, and anyone can ask Wafula AI for planning guidance.',
+      },
+      {
+        question: 'Are all Schemes of Work listed in the Public Library KICD-approved?',
+        answer:
+          'No. Only resources backed by a documented approval reference display a KICD Approved label. Community and platform-verified uploads are labeled separately.',
+      },
+      {
+        question: 'How do payments work for paid schemes of work?',
+        answer:
+          'Paid resources support M-Pesa STK Push or manual Lipa na M-Pesa confirmation code verification using the instructions shown at checkout, with view-only access in the in-app reader.',
+      },
+    ],
+    relatedCategorySlugs: ['lesson-plans', 'records-of-work', 'teaching-notes', 'cbc-curriculum'],
     keywordsHint: ['CBC schemes of work Kenya', 'Grade 7 schemes of work', 'Grade 8 schemes of work', 'Term 1 schemes'],
   },
   {
@@ -189,29 +260,97 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/lesson-plans',
     label: 'Lesson Plans',
     shortLabel: 'Lesson Plans',
-    seoTitle: 'CBC Lesson Plans Kenya | Grade-by-Grade Plans | Mwalimu Hub Library',
+    alwaysIndexable: true,
+    seoTitle: 'CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub',
     seoDescription:
-      'Discover practical Kenyan CBC lesson plans organized by grade, learning area, and term on Mwalimu Hub Library. Affordable digital teaching resources via M-Pesa.',
+      'Explore CBC lesson planning resources for Kenyan teachers, including learning outcomes, learning experiences, assessment strategies and structured lesson preparation.',
     h1: 'CBC Lesson Plans for Kenyan Teachers',
     intro:
-      'Ready-to-adapt daily lesson plans structured with core competencies, values, key inquiry questions, learning resources, and formative reflection prompts.',
+      'Structured daily lesson planning resources built around Kenyan CBC learning outcomes, learner-centered experiences, key inquiry questions, practical teaching aids, formative assessment strategies, and post-lesson reflection.',
     whoBenefits: [
       'Teachers saving weekly lesson preparation time while staying CBC-aligned',
       'Student teachers and newly posted educators seeking practical classroom structures',
       'Heads of Departments harmonizing daily lesson delivery',
     ],
-    cbcGradesSummary: 'Covers published grades across Pre-Primary, Primary, and Junior School.',
-    learningAreasSummary: 'Core and optional CBC learning areas as contributed and approved by educators.',
+    cbcGradesSummary:
+      'Organized across Pre-Primary, Primary (Grades 1–6), and Junior School (Grades 7–9) as approved educator resources are published.',
+    learningAreasSummary:
+      'Core and optional CBC learning areas including Languages, Mathematics, Sciences, Social Studies, Pre-Technical Studies, Agriculture, Religious Education, and Creative Arts.',
     purchaseHowTo:
-      'Select any published lesson plan to read its contents summary and available preview, then unlock full in-app access via M-Pesa STK Push or SMS confirmation code.',
-    faqs: [
+      'Open any published lesson plan summary freely without signing in. Sign in with your Library email to keep free items or unlock paid plans via M-Pesa STK Push or SMS confirmation code.',
+    sections: [
       {
-        question: 'Are lesson plans organized by grade and subject?',
-        answer:
-          'Yes. Use the grade, learning area, term, and year filters inside the Library to find relevant lesson plans quickly.',
+        heading: 'What is a CBC Lesson Plan?',
+        paragraphs: [
+          'A CBC lesson plan is a practical, single-session guide derived from a school’s scheme of work. It translates broad weekly outcomes into a clear sequence of classroom activities tailored to the grade, lesson duration, and learners’ abilities.',
+          'Rather than focusing only on teacher talk, a Competency-Based Curriculum lesson plan centers on what learners will actively do, explore, discuss, create, and demonstrate during the lesson.',
+        ],
+      },
+      {
+        heading: 'Essential Components of a Kenyan CBC Lesson Plan',
+        paragraphs: [
+          'Well-structured Kenyan CBC lesson plans follow a clear flow so teachers can step into the classroom prepared and reflect accurately afterwards.',
+        ],
+        bullets: [
+          'Administrative details: school, grade, learning area, date, time, roll, and term.',
+          'Strand, sub-strand, and specific learning outcomes stated as observable learner actions.',
+          'Core competencies, values, and pertinent and contemporary issues (PCIs) embedded naturally.',
+          'Key inquiry questions that spark curiosity and guide classroom discussion.',
+          'Learning resources and aids required for demonstrations, group work, or practice.',
+          'Lesson progression: introduction, lesson development steps, conclusion, and extended activity.',
+          'Post-lesson reflection noting what worked well and which learners need extra support.',
+        ],
+      },
+      {
+        heading: 'Learning Outcomes & Assessment Strategies',
+        paragraphs: [
+          'In CBC planning, every specific learning outcome pairs with a realistic way to check understanding during the lesson. Effective formative checks avoid relying solely on end-of-term tests.',
+          'Teachers commonly combine oral questioning, observation checklists, group presentations, practical tasks, short written exercises, and peer feedback to identify learners who need reinforcement or extension.',
+        ],
+      },
+      {
+        heading: 'Learning Experiences & Classroom Resources',
+        paragraphs: [
+          'Strong learning experiences keep learners active through think-pair-share prompts, hands-on experiments, role play, guided reading, community-linked examples, and collaborative problem solving.',
+          'Pairing each step with low-cost, locally available materials alongside textbooks, visual charts, and approved digital resources keeps preparation realistic for everyday Kenyan classrooms.',
+        ],
+      },
+      {
+        heading: 'How Mwalimu Hub Helps Teachers Prepare Lessons',
+        paragraphs: [
+          'Registered schools on Mwalimu Hub can plan lessons inside the Teacher’s Workspace directly linked to their schemes of work, tracking taught lessons and keeping planning records tidy alongside timetables and learner assessments.',
+          'On the public side, this page surfaces approved lesson planning resources as educators publish them, and teachers can use Wafula AI anytime to brainstorm learning experiences, inquiry questions, and formative checks.',
+        ],
       },
     ],
-    relatedCategorySlugs: ['schemes-of-work', 'teaching-notes', 'teaching-aids'],
+    faqs: [
+      {
+        question: 'Do I need to sign in to read this CBC Lesson Plans guide or browse listings?',
+        answer:
+          'No. This page and published resource summaries are publicly accessible without signing in. Only saving or purchasing items inside the Library requires a separate email login.',
+      },
+      {
+        question: 'How does a lesson plan differ from a scheme of work?',
+        answer:
+          'A scheme of work maps out curriculum coverage across an entire term (weeks and lessons), while a lesson plan details the exact steps, activities, resources, and assessment for one specific lesson.',
+      },
+      {
+        question: 'Can I filter published lesson plans by grade and learning area?',
+        answer:
+          'Yes. When lesson plans are published, use the grade, learning area, term, academic year, and pricing filters below to narrow results quickly.',
+      },
+      {
+        question: 'What if no published lesson plan matches my topic yet?',
+        answer:
+          'Only approved resources appear in the Public Library. Teachers in registered schools can author lesson plans directly inside the Teacher’s Workspace, or use Wafula AI to draft ideas for classroom review.',
+      },
+      {
+        question: 'Should teachers review lesson plan drafts against official curriculum designs?',
+        answer:
+          'Yes. Teachers and Heads of Departments should always verify lesson outcomes, time allocations, and learning activities against current KICD curriculum designs and their learners’ needs.',
+      },
+    ],
+    relatedCategorySlugs: ['schemes-of-work', 'teaching-notes', 'teaching-aids', 'records-of-work'],
     keywordsHint: ['CBC lesson plans Kenya', 'Grade 8 lesson plans', 'subject lesson plans'],
   },
   {
@@ -1090,6 +1229,37 @@ export function buildMarketplaceBreadcrumbJsonLd(
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: items,
+  };
+}
+
+export function buildCollectionPageJsonLd(
+  category: MarketplaceCategoryConfig
+): Record<string, unknown> {
+  const canonicalUrl = `${CANONICAL_ORIGIN}${category.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    '@id': `${canonicalUrl}#collectionpage`,
+    name: category.h1,
+    description: category.seoDescription,
+    url: canonicalUrl,
+    inLanguage: 'en-KE',
+    isPartOf: {
+      '@type': 'WebSite',
+      '@id': `${CANONICAL_ORIGIN}/#website`,
+      name: BRAND_SITE_NAME,
+      url: CANONICAL_ORIGIN,
+    },
+    publisher: {
+      '@type': 'Organization',
+      name: 'Mwalimu Hub',
+      legalName: 'Hart Technologies Kenya',
+      url: CANONICAL_ORIGIN,
+    },
+    about: {
+      '@type': 'Thing',
+      name: `${category.label} for Kenyan CBC Education`,
+    },
   };
 }
 

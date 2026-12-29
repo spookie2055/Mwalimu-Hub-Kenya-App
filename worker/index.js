@@ -793,6 +793,86 @@ const DISCOVERY_ROUTES = {
   '/.well-known/ai-catalog.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
 };
 
+const PRERENDERED_SEO_ROUTES = {
+  '/library/schemes-of-work': '/seo/schemes-of-work.html',
+  '/library/lesson-plans': '/seo/lesson-plans.html',
+  '/library': '/seo/library.html',
+  '/about': '/seo/about.html',
+  '/contact': '/seo/contact.html',
+};
+
+const COURSE_CATEGORIES = new Set([
+  'online_courses',
+  'teacher_courses',
+  'learner_courses',
+]);
+
+function escapeXml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function appendPublishedResourcesToSitemap(baseXml, env) {
+  const supabaseUrl = typeof env?.SUPABASE_URL === 'string' ? env.SUPABASE_URL.trim().replace(/\/+$/, '') : '';
+  const serviceKey = typeof env?.SUPABASE_SERVICE_ROLE_KEY === 'string' ? env.SUPABASE_SERVICE_ROLE_KEY.trim() : '';
+  if (!supabaseUrl || !serviceKey || serviceKey.startsWith('sb_publishable_')) {
+    return baseXml;
+  }
+  if (!/^https:\/\//i.test(supabaseUrl)) return baseXml;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const endpoint = `${supabaseUrl}/rest/v1/public_library_resources?is_published=eq.true&select=id,slug,category,product_type,verification_status,updated_at&limit=500`;
+    const res = await fetch(endpoint, {
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return baseXml;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return baseXml;
+
+    const existingLocs = new Set(
+      Array.from(baseXml.matchAll(/<loc>([^<]+)<\/loc>/g)).map((m) => m[1])
+    );
+    const extraEntries = [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      if (row.verification_status === 'pending' || row.verification_status === 'rejected') continue;
+      const slugOrId = String(row.slug || row.id || '').trim();
+      if (!slugOrId) continue;
+      const isCourse =
+        COURSE_CATEGORIES.has(String(row.category || '')) ||
+        String(row.product_type || '') === 'online_course';
+      const loc = `https://mwalimuhubtool.online/library/${isCourse ? 'course' : 'resource'}/${encodeURIComponent(slugOrId)}`;
+      if (existingLocs.has(loc)) continue;
+      existingLocs.add(loc);
+      const lm =
+        typeof row.updated_at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.updated_at)
+          ? row.updated_at.slice(0, 10)
+          : '';
+      extraEntries.push(
+        lm
+          ? `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${lm}</lastmod>\n  </url>`
+          : `  <url>\n    <loc>${escapeXml(loc)}</loc>\n  </url>`
+      );
+    }
+    if (extraEntries.length === 0) return baseXml;
+    return baseXml.replace('</urlset>', `${extraEntries.join('\n')}\n</urlset>`);
+  } catch {
+    return baseXml;
+  }
+}
+
 function isValidDiscoveryPayload(kind, bodyText, contentTypeHeader) {
   const lowerType = String(contentTypeHeader || '').toLowerCase();
   if (lowerType.includes('text/html')) return false;
@@ -873,8 +953,11 @@ async function handleDiscoveryFile(request, env, url) {
 
   const assetRes = await env.ASSETS.fetch(request);
   if (assetRes.ok) {
-    const text = await assetRes.text();
+    let text = await assetRes.text();
     if (isValidDiscoveryPayload(spec.kind, text, assetRes.headers.get('content-type'))) {
+      if (url.pathname === '/sitemap.xml') {
+        text = await appendPublishedResourcesToSitemap(text, env);
+      }
       return buildDiscoveryResponse(request.method === 'HEAD' ? null : text, spec.contentType, 200);
     }
   }
@@ -898,20 +981,32 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Consolidate www to the single canonical non-www HTTPS origin for page/asset navigation
+    // Consolidate www to canonical non-www HTTPS origin and strip trailing slash on canonical SEO routes in a single 301 hop.
+    // Keep /api/* and crawler discovery files (/sitemap.xml, /robots.txt, /llms.txt, /.well-known/*) directly reachable with 200.
+    const isDiscoveryPath = Boolean(DISCOVERY_ROUTES[url.pathname]) || url.pathname.startsWith('/.well-known/');
     if (
-      url.hostname === 'www.mwalimuhubtool.online' &&
       !url.pathname.startsWith('/api/') &&
+      !isDiscoveryPath &&
       (request.method === 'GET' || request.method === 'HEAD')
     ) {
-      const target = `https://mwalimuhubtool.online${url.pathname}${url.search}`;
-      return new Response(null, {
-        status: 301,
-        headers: {
-          Location: target,
-          'Cache-Control': 'public, max-age=3600',
-        },
-      });
+      const normalizedNoSlash = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
+      const isTrailingSlashOnCanonicalSeo =
+        url.pathname.length > 1 &&
+        url.pathname !== normalizedNoSlash &&
+        Object.prototype.hasOwnProperty.call(PRERENDERED_SEO_ROUTES, normalizedNoSlash.toLowerCase());
+      const isWwwHost = url.hostname === 'www.mwalimuhubtool.online';
+
+      if (isWwwHost || isTrailingSlashOnCanonicalSeo) {
+        const targetPath = isTrailingSlashOnCanonicalSeo ? normalizedNoSlash.toLowerCase() : url.pathname;
+        const target = `https://mwalimuhubtool.online${targetPath}${url.search}`;
+        return new Response(null, {
+          status: 301,
+          headers: {
+            Location: target,
+            'Cache-Control': 'public, max-age=3600',
+          },
+        });
+      }
     }
 
     // Handle same-domain CORS preflight cleanly for Gemini, Wafula, and Public Library endpoints
@@ -1110,9 +1205,43 @@ export default {
       return handleDiscoveryFile(request, env, url);
     }
 
+    // Block direct access to internal prerender HTML templates so they are never indexed as duplicates
+    const cleanPath = url.pathname.toLowerCase();
+    if (cleanPath === '/seo' || cleanPath.startsWith('/seo/')) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    // Serve prerendered semantic HTML for public SEO landing pages with HTTP 200 and zero SPA-shell delay
+    const prerenderAssetPath = PRERENDERED_SEO_ROUTES[cleanPath];
+    if (prerenderAssetPath && (request.method === 'GET' || request.method === 'HEAD')) {
+      const prerenderUrl = new URL(prerenderAssetPath, url.origin);
+      const prerenderRes = await env.ASSETS.fetch(new Request(prerenderUrl.toString(), { method: 'GET' }));
+      if (prerenderRes.ok) {
+        const htmlText = await prerenderRes.text();
+        if (htmlText && htmlText.includes('<link rel="canonical"')) {
+          const headers = new Headers();
+          headers.set('Content-Type', 'text/html; charset=utf-8');
+          headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+          headers.set('X-Content-Type-Options', 'nosniff');
+          headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+          headers.set('X-Robots-Tag', 'index, follow');
+          return new Response(request.method === 'HEAD' ? null : htmlText, {
+            status: 200,
+            headers,
+          });
+        }
+      }
+    }
+
     // Serve Vite SPA assets for all non-API routes
     const assetResponse = await env.ASSETS.fetch(request);
-    const cleanPath = url.pathname.toLowerCase();
     const isPrivateRoute = ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password'].some(
       (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
     ) || cleanPath.startsWith('/results/');

@@ -83,6 +83,42 @@
       "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
+      "identifier": "urn:air:mwalimuhubtool.online:library:schemes-of-work",
+      "displayName": "Schemes of Work for CBC Kenya",
+      "type": "text/html",
+      "url": "https://mwalimuhubtool.online/library/schemes-of-work",
+      "description": "Structured Kenyan CBC schemes of work guide covering termly planning, strands, learning outcomes, learning areas, grade coverage, and published teacher resources.",
+      "tags": [
+        "schemes-of-work",
+        "cbc",
+        "kenya",
+        "teachers"
+      ],
+      "representativeQueries": [
+        "Schemes of work for CBC Kenya teachers",
+        "How to prepare a Kenyan CBC scheme of work on Mwalimu Hub"
+      ],
+      "updatedAt": "2026-12-29T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:mwalimuhubtool.online:library:lesson-plans",
+      "displayName": "CBC Lesson Plans for Kenyan Teachers",
+      "type": "text/html",
+      "url": "https://mwalimuhubtool.online/library/lesson-plans",
+      "description": "CBC lesson planning guide for Kenyan teachers covering essential components, learning outcomes, learning experiences, assessment strategies, and published lesson plans.",
+      "tags": [
+        "lesson-plans",
+        "cbc",
+        "kenya",
+        "teachers"
+      ],
+      "representativeQueries": [
+        "CBC lesson plans for Kenyan teachers",
+        "Essential components of a Kenyan CBC lesson plan"
+      ],
+      "updatedAt": "2026-12-29T00:00:00Z"
+    },
+    {
       "identifier": "urn:air:mwalimuhubtool.online:wafula:assistant",
       "displayName": "Wafula AI — Kenyan CBC Study & Teaching Assistant",
       "type": "text/html",

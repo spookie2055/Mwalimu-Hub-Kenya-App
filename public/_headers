@@ -37,6 +37,8 @@
   X-Robots-Tag: noindex, nofollow
 /results/*
   X-Robots-Tag: noindex, nofollow
+/seo/*
+  X-Robots-Tag: noindex, nofollow
 /login
   X-Robots-Tag: noindex, nofollow
 /teach/*

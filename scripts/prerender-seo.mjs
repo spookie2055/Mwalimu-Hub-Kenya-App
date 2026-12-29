@@ -1,0 +1,387 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BRAND_OWNER,
+  BRAND_SITE_NAME,
+  CANONICAL_ORIGIN,
+  DEFAULT_LOGO_URL,
+  PUBLIC_SEO_PAGES,
+  buildBaseGraphJsonLd,
+  buildBreadcrumbJsonLd,
+} from '../src/lib/seoConfig.ts';
+import {
+  MARKETPLACE_DESCRIPTION,
+  MARKETPLACE_NAME,
+  MARKETPLACE_TAGLINE,
+  buildCategoryFaqJsonLd,
+  buildCollectionPageJsonLd,
+  getCategoriesForAudience,
+  getMarketplaceCategoryBySlug,
+} from '../src/lib/marketplaceSeo.ts';
+
+const rootDir = path.resolve(process.cwd());
+const distDir = path.join(rootDir, 'dist');
+const templatePath = path.join(distDir, 'index.html');
+const seoOutDir = path.join(distDir, 'seo');
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function stripContext(node) {
+  if (!node || typeof node !== 'object') return node;
+  const { '@context': _ctx, ...rest } = node;
+  return rest;
+}
+
+function replaceTag(html, regex, replacement) {
+  return regex.test(html) ? html.replace(regex, replacement) : html;
+}
+
+function buildPageHtml(template, opts) {
+  const {
+    title,
+    description,
+    canonicalUrl,
+    ogType = 'website',
+    robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    jsonLdGraph,
+    bodyHtml,
+  } = opts;
+
+  let html = template;
+
+  html = replaceTag(html, /<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
+  html = replaceTag(
+    html,
+    /<meta\s+name="description"[\s\S]*?\/?>/i,
+    `<meta name="description" content="${escapeHtml(description)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+name="robots"[\s\S]*?\/?>/i,
+    `<meta name="robots" content="${escapeHtml(robots)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<link\s+rel="canonical"[\s\S]*?\/?>/i,
+    `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`
+  );
+
+  html = replaceTag(
+    html,
+    /<meta\s+property="og:type"[\s\S]*?\/?>/i,
+    `<meta property="og:type" content="${escapeHtml(ogType)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+property="og:title"[\s\S]*?\/?>/i,
+    `<meta property="og:title" content="${escapeHtml(title)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+property="og:description"[\s\S]*?\/?>/i,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+property="og:url"[\s\S]*?\/?>/i,
+    `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+property="og:image"[\s\S]*?\/?>/i,
+    `<meta property="og:image" content="${escapeHtml(DEFAULT_LOGO_URL)}" />`
+  );
+
+  html = replaceTag(
+    html,
+    /<meta\s+name="twitter:title"[\s\S]*?\/?>/i,
+    `<meta name="twitter:title" content="${escapeHtml(title)}" />`
+  );
+  html = replaceTag(
+    html,
+    /<meta\s+name="twitter:description"[\s\S]*?\/?>/i,
+    `<meta name="twitter:description" content="${escapeHtml(description)}" />`
+  );
+
+  const jsonLdScript = `<script type="application/ld+json">\n      ${JSON.stringify(jsonLdGraph)}\n    </script>`;
+  html = replaceTag(
+    html,
+    /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
+    jsonLdScript
+  );
+
+  const rootMarker = /<div id="root">[\s\S]*?<\/div>\s*(?=<noscript>)/i;
+  if (!rootMarker.test(html)) {
+    throw new Error('Could not locate <div id="root">...</div> before <noscript> in dist/index.html');
+  }
+  html = html.replace(rootMarker, `<div id="root">\n      ${bodyHtml}\n    </div>\n    `);
+
+  return html;
+}
+
+function buildPublicHeaderNav() {
+  return `<nav aria-label="Public pages" style="margin-bottom:1.25rem;font-size:0.9rem">
+        <a href="${CANONICAL_ORIGIN}/">Home</a> ·
+        <a href="${CANONICAL_ORIGIN}/library">Public Library</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/schemes-of-work">CBC Schemes of Work</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/lesson-plans">CBC Lesson Plans</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/teaching-resources">Teaching Resources for Kenyan Teachers</a> ·
+        <a href="${CANONICAL_ORIGIN}/wafula">Wafula AI</a> ·
+        <a href="${CANONICAL_ORIGIN}/results">Exam Results Portal</a>
+      </nav>`;
+}
+
+function buildPublicFooterNav() {
+  return `<footer style="margin-top:2rem;padding-top:1rem;border-top:1px solid #e5e7eb;font-size:0.875rem;color:#4b5563">
+        <p>${escapeHtml(BRAND_SITE_NAME)} · ${escapeHtml(BRAND_OWNER)} Kenya</p>
+        <p>
+          <a href="${CANONICAL_ORIGIN}/about">About</a> ·
+          <a href="${CANONICAL_ORIGIN}/contact">Contact</a> ·
+          <a href="${CANONICAL_ORIGIN}/support">Support</a> ·
+          <a href="${CANONICAL_ORIGIN}/privacy">Privacy Policy</a> ·
+          <a href="${CANONICAL_ORIGIN}/terms">Terms &amp; Conditions</a>
+        </p>
+      </footer>`;
+}
+
+function buildCategoryBodyHtml(category) {
+  const sectionsHtml = (category.sections ?? [])
+    .map((sec) => {
+      const paras = sec.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n          ');
+      const bullets =
+        sec.bullets && sec.bullets.length > 0
+          ? `<ul>\n            ${sec.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('\n            ')}\n          </ul>`
+          : '';
+      return `<section style="margin-top:1.5rem">
+          <h2>${escapeHtml(sec.heading)}</h2>
+          ${paras}
+          ${bullets}
+        </section>`;
+    })
+    .join('\n        ');
+
+  const faqsHtml = category.faqs
+    .map(
+      (faq) => `<div style="margin-top:0.75rem">
+            <h3>${escapeHtml(faq.question)}</h3>
+            <p>${escapeHtml(faq.answer)}</p>
+          </div>`
+    )
+    .join('\n          ');
+
+  const relatedLinks = category.relatedCategorySlugs
+    .map((slug) => getMarketplaceCategoryBySlug(slug))
+    .filter(Boolean)
+    .map((rel) => `<a href="${CANONICAL_ORIGIN}${rel.path}">${escapeHtml(rel.slug === 'schemes-of-work' ? 'CBC Schemes of Work' : rel.slug === 'lesson-plans' ? 'CBC Lesson Plans' : rel.label)}</a>`)
+    .join(' · ');
+
+  return `<main style="max-width:780px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <nav aria-label="Breadcrumb" style="font-size:0.85rem;color:#4b5563;margin-bottom:0.75rem">
+          <a href="${CANONICAL_ORIGIN}/">Home</a> /
+          <a href="${CANONICAL_ORIGIN}/library">${escapeHtml(MARKETPLACE_NAME)}</a> /
+          <a href="${CANONICAL_ORIGIN}/library/teaching-resources">Teaching Resources</a> /
+          <span>${escapeHtml(category.label)}</span>
+        </nav>
+        <h1>${escapeHtml(category.h1)}</h1>
+        <p>${escapeHtml(category.intro)}</p>
+        <section style="margin-top:1.25rem">
+          <h2>Who Benefits</h2>
+          <ul>
+            ${category.whoBenefits.map((w) => `<li>${escapeHtml(w)}</li>`).join('\n            ')}
+          </ul>
+          <h2>Grades &amp; Learning Areas</h2>
+          <p>${escapeHtml(category.cbcGradesSummary)}</p>
+          <p>${escapeHtml(category.learningAreasSummary)}</p>
+          <h2>How to Access Available Resources</h2>
+          <p>${escapeHtml(category.purchaseHowTo)}</p>
+        </section>
+        ${sectionsHtml}
+        <section style="margin-top:1.75rem">
+          <h2>Frequently Asked Questions</h2>
+          ${faqsHtml}
+        </section>
+        <section style="margin-top:1.5rem">
+          <h2>Related Teaching Resources</h2>
+          <p>${relatedLinks}</p>
+        </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildLibraryBodyHtml() {
+  const teachingLinks = getCategoriesForAudience('teaching')
+    .map((cat) => `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(cat.slug === 'schemes-of-work' ? 'CBC Schemes of Work' : cat.slug === 'lesson-plans' ? 'CBC Lesson Plans' : cat.label)}</a></li>`)
+    .join('\n            ');
+  const learningLinks = getCategoriesForAudience('learning')
+    .map((cat) => `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(cat.label)}</a></li>`)
+    .join('\n            ');
+
+  return `<main style="max-width:780px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>${escapeHtml(MARKETPLACE_NAME)}</h1>
+        <p><strong>${escapeHtml(MARKETPLACE_TAGLINE)}</strong></p>
+        <p>${escapeHtml(MARKETPLACE_DESCRIPTION)}</p>
+        <section style="margin-top:1.5rem">
+          <h2><a href="${CANONICAL_ORIGIN}/library/teaching-resources">Teaching Resources for Kenyan Teachers</a></h2>
+          <ul>
+            ${teachingLinks}
+          </ul>
+        </section>
+        <section style="margin-top:1.5rem">
+          <h2><a href="${CANONICAL_ORIGIN}/library/learning-resources">Learning Resources for Kenyan Learners &amp; Parents</a></h2>
+          <ul>
+            ${learningLinks}
+          </ul>
+        </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildAboutBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>About Mwalimu Hub Kenya</h1>
+        <p>${escapeHtml(BRAND_SITE_NAME)} (${CANONICAL_ORIGIN}) is an educational platform created by ${escapeHtml(BRAND_OWNER)} Kenya for Kenyan Competency-Based Curriculum (CBC) schools. It brings together exam result processing, learner records, class timetables, merit lists, digital report cards, and day-to-day teacher workflows.</p>
+        <section style="margin-top:1.25rem">
+          <h2>Who We Serve</h2>
+          <ul>
+            <li><strong>School Leaders:</strong> Manage classes, staff allocations, term calendars, exam publication, and school-wide performance summaries.</li>
+            <li><strong>Teachers &amp; Learners:</strong> Prepare CBC schemes of work and lesson plans, record assessments, generate class reports, and study with guided educational tools.</li>
+            <li><strong>Parents &amp; Guardians:</strong> Verify published exam results privately online and download official PDF report cards when released by the school.</li>
+          </ul>
+        </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildContactBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Contact Mwalimu Hub Kenya</h1>
+        <p>Reach our team for school onboarding, parent results portal assistance, privacy requests, or general questions.</p>
+        <ul>
+          <li><strong>Technical Support Desk:</strong> <a href="mailto:supportdesk@mwalimuhubkenya.co.ke">supportdesk@mwalimuhubkenya.co.ke</a></li>
+          <li><strong>General Inquiries:</strong> <a href="mailto:info@mwalimuhubkenya.co.ke">info@mwalimuhubkenya.co.ke</a></li>
+          <li><strong>School Onboarding:</strong> <a href="mailto:schools@mwalimuhubkenya.co.ke">schools@mwalimuhubkenya.co.ke</a></li>
+          <li><strong>Customer Service:</strong> <a href="mailto:customerservice@mwalimuhubkenya.co.ke">customerservice@mwalimuhubkenya.co.ke</a></li>
+        </ul>
+        <p>Parents checking published results can open the <a href="${CANONICAL_ORIGIN}/results">Exam Results Portal</a> and verify using the learner admission number and first name.</p>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildJsonLd(extraNodes) {
+  const baseGraph = buildBaseGraphJsonLd()['@graph'] ?? [];
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [...baseGraph, ...extraNodes.filter(Boolean).map(stripContext)],
+  };
+}
+
+function main() {
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Missing built template at ${templatePath}. Run vite build first.`);
+  }
+  const template = fs.readFileSync(templatePath, 'utf8');
+  fs.mkdirSync(seoOutDir, { recursive: true });
+
+  const outputs = [];
+
+  for (const slug of ['schemes-of-work', 'lesson-plans']) {
+    const category = getMarketplaceCategoryBySlug(slug);
+    if (!category) throw new Error(`Missing marketplace category config for ${slug}`);
+    const pageHtml = buildPageHtml(template, {
+      title: category.seoTitle,
+      description: category.seoDescription,
+      canonicalUrl: `${CANONICAL_ORIGIN}${category.path}`,
+      jsonLdGraph: buildJsonLd([
+        buildCollectionPageJsonLd(category),
+        buildBreadcrumbJsonLd(category.path),
+        buildCategoryFaqJsonLd(category),
+      ]),
+      bodyHtml: buildCategoryBodyHtml(category),
+    });
+    const outPath = path.join(seoOutDir, `${slug}.html`);
+    fs.writeFileSync(outPath, pageHtml, 'utf8');
+    outputs.push(outPath);
+  }
+
+  const libraryPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/library');
+  if (libraryPage) {
+    const outPath = path.join(seoOutDir, 'library.html');
+    fs.writeFileSync(
+      outPath,
+      buildPageHtml(template, {
+        title: `${MARKETPLACE_NAME} | ${MARKETPLACE_TAGLINE}`,
+        description: MARKETPLACE_DESCRIPTION,
+        canonicalUrl: `${CANONICAL_ORIGIN}/library`,
+        jsonLdGraph: buildJsonLd([
+          {
+            '@type': 'CollectionPage',
+            '@id': `${CANONICAL_ORIGIN}/library#collectionpage`,
+            name: MARKETPLACE_NAME,
+            description: MARKETPLACE_DESCRIPTION,
+            url: `${CANONICAL_ORIGIN}/library`,
+            inLanguage: 'en-KE',
+            publisher: {
+              '@type': 'Organization',
+              name: 'Mwalimu Hub',
+              legalName: 'Hart Technologies Kenya',
+              url: CANONICAL_ORIGIN,
+            },
+          },
+          buildBreadcrumbJsonLd('/library'),
+        ]),
+        bodyHtml: buildLibraryBodyHtml(),
+      }),
+      'utf8'
+    );
+    outputs.push(outPath);
+  }
+
+  const aboutPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/about');
+  if (aboutPage) {
+    const outPath = path.join(seoOutDir, 'about.html');
+    fs.writeFileSync(
+      outPath,
+      buildPageHtml(template, {
+        title: aboutPage.title,
+        description: aboutPage.description,
+        canonicalUrl: `${CANONICAL_ORIGIN}/about`,
+        jsonLdGraph: buildJsonLd([buildBreadcrumbJsonLd('/about')]),
+        bodyHtml: buildAboutBodyHtml(),
+      }),
+      'utf8'
+    );
+    outputs.push(outPath);
+  }
+
+  const contactPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/contact');
+  if (contactPage) {
+    const outPath = path.join(seoOutDir, 'contact.html');
+    fs.writeFileSync(
+      outPath,
+      buildPageHtml(template, {
+        title: contactPage.title,
+        description: contactPage.description,
+        canonicalUrl: `${CANONICAL_ORIGIN}/contact`,
+        jsonLdGraph: buildJsonLd([buildBreadcrumbJsonLd('/contact')]),
+        bodyHtml: buildContactBodyHtml(),
+      }),
+      'utf8'
+    );
+    outputs.push(outPath);
+  }
+
+  console.log(`Prerendered ${outputs.length} SEO HTML pages into dist/seo/`);
+}
+
+main();

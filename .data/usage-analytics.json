@@ -569,6 +569,51 @@
       "feature": "",
       "label": "",
       "ts": 1798536917442
+    },
+    {
+      "id": "ua_my8jztl6_rs2g",
+      "sessionId": "ses_my8gu58n_prtd95",
+      "userId": "5f0eb6e8-d260-44e3-9512-ef552e885406",
+      "username": "heskeyhamstring@teacher.rcs",
+      "name": "Heskey Hamstring",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798539522954
+    },
+    {
+      "id": "ua_my8k13vw_19b5",
+      "sessionId": "ses_my8gu58n_prtd95",
+      "userId": "5f0eb6e8-d260-44e3-9512-ef552e885406",
+      "username": "heskeyhamstring@teacher.rcs",
+      "name": "Heskey Hamstring",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798539582956
+    },
+    {
+      "id": "ua_my8k2e6i_hs81",
+      "sessionId": "ses_my8gu58n_prtd95",
+      "userId": "5f0eb6e8-d260-44e3-9512-ef552e885406",
+      "username": "heskeyhamstring@teacher.rcs",
+      "name": "Heskey Hamstring",
+      "role": "teacher",
+      "trole": "class",
+      "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
+      "type": "heartbeat",
+      "path": "/teach",
+      "feature": "",
+      "label": "",
+      "ts": 1798539642954
     }
   ],
   "users": {
@@ -620,11 +665,11 @@
       "schoolId": "aa9b9f45-ff33-410b-aa19-fa27cfdb16a4",
       "loginCount": 0,
       "lastLoginAt": 0,
-      "lastSeenAt": 1798536917442,
-      "totalEvents": 14,
+      "lastSeenAt": 1798539642954,
+      "totalEvents": 17,
       "dailyVisits": {
         "2026-12-27": 1,
-        "2026-12-29": 13
+        "2026-12-29": 16
       },
       "screenCounts": {
         "/teach": 3,
