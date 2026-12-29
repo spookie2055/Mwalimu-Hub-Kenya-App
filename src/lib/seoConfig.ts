@@ -1,4 +1,4 @@
-export const CANONICAL_ORIGIN = 'https://mwalimuhubtool.online';
+export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
 export const BRAND_OWNER = 'Hart Technologies';
 export const BRAND_SITE_NAME = 'Mwalimu Hub Kenya';
 export const BRAND_ALTERNATE_NAME = 'mwalimuhubtool.online';
@@ -71,6 +71,28 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     breadcrumbName: 'Public Library',
   },
   {
+    path: '/library/teaching-resources',
+    label: 'Teaching Resources',
+    title: 'Teaching Resources Kenya | Schemes, Lesson Plans & Notes | Mwalimu Hub',
+    description:
+      'Explore verified teaching resources for Kenyan educators on Mwalimu Hub Library: CBC schemes of work, lesson plans, teaching notes, records of work, aids, and teacher e-courses.',
+    h1: 'Teaching Resources for Kenyan Educators',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Teaching Resources',
+  },
+  {
+    path: '/library/learning-resources',
+    label: 'Learning Resources',
+    title: 'Learning Resources Kenya | Textbooks, Set Books & Past Papers | Mwalimu Hub',
+    description:
+      'Discover verified learning resources for Kenyan learners and parents on Mwalimu Hub Library: textbooks, set books, past papers, termly exams, revision papers, and study notes.',
+    h1: 'Learning Resources for Kenyan Learners & Parents',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Learning Resources',
+  },
+  {
     path: '/library/schemes-of-work',
     label: 'CBC Schemes of Work',
     title: 'Schemes of Work for CBC Kenya | Mwalimu Hub',
@@ -91,6 +113,105 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Lesson Plans',
+  },
+  {
+    path: '/library/revision-resources',
+    label: 'Revision Resources',
+    title: 'CBC Revision Papers & Practice Packs Kenya | Mwalimu Hub Library',
+    description:
+      'Explore targeted CBC revision papers, holiday assignments, and topical practice packs for Kenyan learners on Mwalimu Hub Library.',
+    h1: 'Revision Papers & Topical Practice Packs',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Revision Papers',
+  },
+  {
+    path: '/library/marking-schemes',
+    label: 'Marking Schemes',
+    title: 'CBC Marking Schemes & Answer Guides Kenya | Mwalimu Hub Library',
+    description:
+      'Access verified marking schemes, worked solutions, and scoring rubrics for Kenyan examinations and past papers on Mwalimu Hub Library.',
+    h1: 'Marking Schemes & Worked Answer Guides',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Marking Schemes',
+  },
+  {
+    path: '/library/study-notes',
+    label: 'Study Notes',
+    title: 'Student Study Notes & Summaries Kenya | Mwalimu Hub Library',
+    description:
+      'Discover concise student study notes, concept summaries, and revision booklets for Kenyan learners on Mwalimu Hub Library.',
+    h1: 'Study Notes & Concise Concept Summaries',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Study Notes',
+  },
+  {
+    path: '/library/ebooks',
+    label: 'E-Books',
+    title: 'Educational E-Books Kenya | Mwalimu Hub Library',
+    description:
+      'Browse educational e-books, storybooks, and digital reading titles for Kenyan learners on Mwalimu Hub Library.',
+    h1: 'Educational E-Books & Digital Readers',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'E-Books',
+  },
+  {
+    path: '/library/learner-courses',
+    label: 'Learner E-Courses',
+    title: 'Online E-Courses for Learners Kenya | Mwalimu Hub Library',
+    description:
+      'Join structured online e-courses covering study skills, digital literacy, and CBC subject mastery for Kenyan learners on Mwalimu Hub Library.',
+    h1: 'Online E-Courses for Kenyan Learners',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Learner E-Courses',
+  },
+  {
+    path: '/library/other-learning',
+    label: 'Other Learning Materials',
+    title: 'Other Learning Materials Kenya | Mwalimu Hub Library',
+    description:
+      'Explore supplementary worksheets, career guidance booklets, and general learning materials on Mwalimu Hub Library.',
+    h1: 'Other Learning Materials & Reference Guides',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Other Learning Materials',
+  },
+  {
+    path: '/library/teacher-development',
+    label: 'Teacher Development',
+    title: 'Teacher Professional Development Resources Kenya | Mwalimu Hub Library',
+    description:
+      'Explore teacher professional development guides, classroom leadership toolkits, and reflective practice resources for Kenyan educators on Mwalimu Hub Library.',
+    h1: 'Teacher Professional Development Resources',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Teacher Development',
+  },
+  {
+    path: '/library/teacher-courses',
+    label: 'Teacher E-Courses',
+    title: 'Teacher E-Courses & Online Training Kenya | Mwalimu Hub Library',
+    description:
+      'Join self-paced teacher e-courses covering CBC pedagogy, digital literacy, and educational technology on Mwalimu Hub Library.',
+    h1: 'E-Courses for Kenyan Teachers',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Teacher E-Courses',
+  },
+  {
+    path: '/library/online-courses',
+    label: 'Online Courses',
+    title: 'Online Courses & Digital Learning Kenya | Mwalimu Hub Library',
+    description:
+      'Explore online teacher training, digital literacy, and learner e-courses built for Kenya on Mwalimu Hub Library by Hart Technologies.',
+    h1: 'E-Courses & Online Learning on Mwalimu Hub',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Online Courses',
   },
   {
     path: '/wafula',
@@ -289,7 +410,23 @@ export function buildBreadcrumbJsonLd(pathname: string): Record<string, unknown>
   const page = getPublicSeoPage(clean);
   if (!page || !page.breadcrumbName) return null;
 
-  if (page.path === '/library/schemes-of-work' || page.path === '/library/lesson-plans') {
+  const TEACHING_SUB_PATHS = new Set([
+    '/library/schemes-of-work',
+    '/library/lesson-plans',
+    '/library/teacher-development',
+    '/library/teacher-courses',
+    '/library/online-courses',
+  ]);
+  const LEARNING_SUB_PATHS = new Set([
+    '/library/revision-resources',
+    '/library/marking-schemes',
+    '/library/study-notes',
+    '/library/ebooks',
+    '/library/learner-courses',
+    '/library/other-learning',
+  ]);
+
+  if (page.path === '/library/teaching-resources' || page.path === '/library/learning-resources') {
     return {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
@@ -309,8 +446,36 @@ export function buildBreadcrumbJsonLd(pathname: string): Record<string, unknown>
         {
           '@type': 'ListItem',
           position: 3,
-          name: 'Teaching Resources',
-          item: `${CANONICAL_ORIGIN}/library/teaching-resources`,
+          name: page.breadcrumbName,
+          item: buildCanonicalUrl(page.path),
+        },
+      ],
+    };
+  }
+
+  if (TEACHING_SUB_PATHS.has(page.path) || LEARNING_SUB_PATHS.has(page.path)) {
+    const isTeaching = TEACHING_SUB_PATHS.has(page.path);
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: BRAND_SITE_NAME,
+          item: `${CANONICAL_ORIGIN}/`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Mwalimu Hub Library',
+          item: `${CANONICAL_ORIGIN}/library`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: isTeaching ? 'Teaching Resources' : 'Learning Resources',
+          item: `${CANONICAL_ORIGIN}${isTeaching ? '/library/teaching-resources' : '/library/learning-resources'}`,
         },
         {
           '@type': 'ListItem',
@@ -394,6 +559,7 @@ export function buildRobotsTxt(): string {
     'Allow: /about',
     'Allow: /contact',
     'Allow: /library',
+    'Allow: /library/',
     'Allow: /library/schemes-of-work',
     'Allow: /library/lesson-plans',
     'Allow: /wafula',
@@ -433,8 +599,19 @@ export function buildLlmsTxt(): string {
     `- About: ${CANONICAL_ORIGIN}/about`,
     `- Contact: ${CANONICAL_ORIGIN}/contact`,
     `- Library: ${CANONICAL_ORIGIN}/library`,
+    `- Teaching Resources: ${CANONICAL_ORIGIN}/library/teaching-resources`,
+    `- Learning Resources: ${CANONICAL_ORIGIN}/library/learning-resources`,
     `- CBC Schemes of Work: ${CANONICAL_ORIGIN}/library/schemes-of-work`,
     `- CBC Lesson Plans: ${CANONICAL_ORIGIN}/library/lesson-plans`,
+    `- Revision Papers: ${CANONICAL_ORIGIN}/library/revision-resources`,
+    `- Marking Schemes: ${CANONICAL_ORIGIN}/library/marking-schemes`,
+    `- Study Notes: ${CANONICAL_ORIGIN}/library/study-notes`,
+    `- E-Books: ${CANONICAL_ORIGIN}/library/ebooks`,
+    `- Teacher Development: ${CANONICAL_ORIGIN}/library/teacher-development`,
+    `- Teacher E-Courses: ${CANONICAL_ORIGIN}/library/teacher-courses`,
+    `- Learner E-Courses: ${CANONICAL_ORIGIN}/library/learner-courses`,
+    `- Online Courses: ${CANONICAL_ORIGIN}/library/online-courses`,
+    `- Other Learning Materials: ${CANONICAL_ORIGIN}/library/other-learning`,
     `- Wafula AI: ${CANONICAL_ORIGIN}/wafula`,
     `- Results portal lookup: ${CANONICAL_ORIGIN}/results`,
     `- Parent results landing: ${CANONICAL_ORIGIN}/results-portal`,
@@ -449,10 +626,10 @@ export function buildLlmsTxt(): string {
     '- Lesson plans.',
     '- Teaching notes.',
     '- Textbooks and set books.',
-    '- Past papers.',
+    '- Past papers and marking schemes.',
     '- Termly examinations.',
-    '- Revision materials.',
-    '- Educational e-courses.',
+    '- Revision materials and study notes.',
+    '- E-books and educational e-courses.',
     '',
     '## Access Boundaries',
     '',
@@ -625,7 +802,7 @@ export function buildArdManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:mwalimuhubtool.online',
+      identifier: 'did:web:www.mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/llms.txt`,
       logoUrl: DEFAULT_LOGO_URL,
     },
@@ -638,7 +815,7 @@ export function buildAiCatalogManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:mwalimuhubtool.online',
+      identifier: 'did:web:www.mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/support`,
       logoUrl: DEFAULT_LOGO_URL,
     },

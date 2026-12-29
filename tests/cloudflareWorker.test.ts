@@ -222,11 +222,11 @@ test('worker /api/wafula/chat/stream emits meta, delta, and done SSE events', as
 test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API routes', async () => {
   const assets = createMockAssets();
   const spaRes = await worker.fetch(
-    new Request('https://mwalimuhubtool.online/library?category=schemes_of_work'),
+    new Request('https://www.mwalimuhubtool.online/library?category=schemes_of_work'),
     { ASSETS: assets }
   );
   assert.equal(spaRes.status, 200);
-  assert.equal(assets.calledWith, '/library');
+  assert.equal(assets.calledWith, '/index.html');
 
   const apiRes = await worker.fetch(
     new Request('https://mwalimuhubtool.online/api/unknown-route'),

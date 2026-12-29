@@ -10,11 +10,13 @@ import {
   buildBreadcrumbJsonLd,
 } from '../src/lib/seoConfig.ts';
 import {
+  MARKETPLACE_AUDIENCES,
   MARKETPLACE_DESCRIPTION,
   MARKETPLACE_NAME,
   MARKETPLACE_TAGLINE,
   buildCategoryFaqJsonLd,
   buildCollectionPageJsonLd,
+  buildMarketplaceAudienceBreadcrumbJsonLd,
   getCategoriesForAudience,
   getMarketplaceCategoryBySlug,
 } from '../src/lib/marketplaceSeo.ts';
@@ -23,6 +25,20 @@ const rootDir = path.resolve(process.cwd());
 const distDir = path.join(rootDir, 'dist');
 const templatePath = path.join(distDir, 'index.html');
 const seoOutDir = path.join(distDir, 'seo');
+
+const PRERENDER_CATEGORY_SLUGS = [
+  'schemes-of-work',
+  'lesson-plans',
+  'revision-resources',
+  'marking-schemes',
+  'study-notes',
+  'ebooks',
+  'learner-courses',
+  'other-learning',
+  'teacher-development',
+  'teacher-courses',
+  'online-courses',
+];
 
 function escapeHtml(raw) {
   return String(raw ?? '')
@@ -130,11 +146,15 @@ function buildPublicHeaderNav() {
   return `<nav aria-label="Public pages" style="margin-bottom:1.25rem;font-size:0.9rem">
         <a href="${CANONICAL_ORIGIN}/">Home</a> ·
         <a href="${CANONICAL_ORIGIN}/library">Public Library</a> ·
-        <a href="${CANONICAL_ORIGIN}/library/schemes-of-work">CBC Schemes of Work</a> ·
-        <a href="${CANONICAL_ORIGIN}/library/lesson-plans">CBC Lesson Plans</a> ·
-        <a href="${CANONICAL_ORIGIN}/library/teaching-resources">Teaching Resources for Kenyan Teachers</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/schemes-of-work">Schemes of Work</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/lesson-plans">Lesson Plans</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/revision-resources">Revision Papers</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/marking-schemes">Marking Schemes</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/study-notes">Study Notes</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/ebooks">E-Books</a> ·
+        <a href="${CANONICAL_ORIGIN}/library/online-courses">Online Courses</a> ·
         <a href="${CANONICAL_ORIGIN}/wafula">Wafula AI</a> ·
-        <a href="${CANONICAL_ORIGIN}/results">Exam Results Portal</a>
+        <a href="${CANONICAL_ORIGIN}/results-portal">Results Portal</a>
       </nav>`;
 }
 
@@ -152,6 +172,12 @@ function buildPublicFooterNav() {
 }
 
 function buildCategoryBodyHtml(category) {
+  const isTeaching = category.audience === 'teaching';
+  const audienceUrl = isTeaching
+    ? `${CANONICAL_ORIGIN}/library/teaching-resources`
+    : `${CANONICAL_ORIGIN}/library/learning-resources`;
+  const audienceLabel = isTeaching ? 'Teaching Resources' : 'Learning Resources';
+
   const sectionsHtml = (category.sections ?? [])
     .map((sec) => {
       const paras = sec.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n          ');
@@ -179,7 +205,16 @@ function buildCategoryBodyHtml(category) {
   const relatedLinks = category.relatedCategorySlugs
     .map((slug) => getMarketplaceCategoryBySlug(slug))
     .filter(Boolean)
-    .map((rel) => `<a href="${CANONICAL_ORIGIN}${rel.path}">${escapeHtml(rel.slug === 'schemes-of-work' ? 'CBC Schemes of Work' : rel.slug === 'lesson-plans' ? 'CBC Lesson Plans' : rel.label)}</a>`)
+    .map(
+      (rel) =>
+        `<a href="${CANONICAL_ORIGIN}${rel.path}">${escapeHtml(
+          rel.slug === 'schemes-of-work'
+            ? 'CBC Schemes of Work'
+            : rel.slug === 'lesson-plans'
+              ? 'CBC Lesson Plans'
+              : rel.label
+        )}</a>`
+    )
     .join(' · ');
 
   return `<main style="max-width:780px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
@@ -187,7 +222,7 @@ function buildCategoryBodyHtml(category) {
         <nav aria-label="Breadcrumb" style="font-size:0.85rem;color:#4b5563;margin-bottom:0.75rem">
           <a href="${CANONICAL_ORIGIN}/">Home</a> /
           <a href="${CANONICAL_ORIGIN}/library">${escapeHtml(MARKETPLACE_NAME)}</a> /
-          <a href="${CANONICAL_ORIGIN}/library/teaching-resources">Teaching Resources</a> /
+          <a href="${audienceUrl}">${audienceLabel}</a> /
           <span>${escapeHtml(category.label)}</span>
         </nav>
         <h1>${escapeHtml(category.h1)}</h1>
@@ -209,8 +244,54 @@ function buildCategoryBodyHtml(category) {
           ${faqsHtml}
         </section>
         <section style="margin-top:1.5rem">
-          <h2>Related Teaching Resources</h2>
+          <h2>Related ${audienceLabel}</h2>
           <p>${relatedLinks}</p>
+        </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildAudienceBodyHtml(audience) {
+  const categories = getCategoriesForAudience(audience.id);
+  const catList = categories
+    .map(
+      (cat) =>
+        `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(cat.label)}</a> — ${escapeHtml(cat.seoDescription)}</li>`
+    )
+    .join('\n            ');
+  const faqsHtml = audience.faqs
+    .map(
+      (faq) => `<div style="margin-top:0.75rem">
+            <h3>${escapeHtml(faq.question)}</h3>
+            <p>${escapeHtml(faq.answer)}</p>
+          </div>`
+    )
+    .join('\n          ');
+
+  return `<main style="max-width:780px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <nav aria-label="Breadcrumb" style="font-size:0.85rem;color:#4b5563;margin-bottom:0.75rem">
+          <a href="${CANONICAL_ORIGIN}/">Home</a> /
+          <a href="${CANONICAL_ORIGIN}/library">${escapeHtml(MARKETPLACE_NAME)}</a> /
+          <span>${escapeHtml(audience.label)}</span>
+        </nav>
+        <h1>${escapeHtml(audience.h1)}</h1>
+        <p>${escapeHtml(audience.intro)}</p>
+        <section style="margin-top:1.25rem">
+          <h2>Key Highlights</h2>
+          <ul>
+            ${audience.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('\n            ')}
+          </ul>
+        </section>
+        <section style="margin-top:1.5rem">
+          <h2>Browse ${escapeHtml(audience.label)} Categories</h2>
+          <ul>
+            ${catList}
+          </ul>
+        </section>
+        <section style="margin-top:1.75rem">
+          <h2>Frequently Asked Questions</h2>
+          ${faqsHtml}
         </section>
         ${buildPublicFooterNav()}
       </main>`;
@@ -218,7 +299,16 @@ function buildCategoryBodyHtml(category) {
 
 function buildLibraryBodyHtml() {
   const teachingLinks = getCategoriesForAudience('teaching')
-    .map((cat) => `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(cat.slug === 'schemes-of-work' ? 'CBC Schemes of Work' : cat.slug === 'lesson-plans' ? 'CBC Lesson Plans' : cat.label)}</a></li>`)
+    .map(
+      (cat) =>
+        `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(
+          cat.slug === 'schemes-of-work'
+            ? 'CBC Schemes of Work'
+            : cat.slug === 'lesson-plans'
+              ? 'CBC Lesson Plans'
+              : cat.label
+        )}</a></li>`
+    )
     .join('\n            ');
   const learningLinks = getCategoriesForAudience('learning')
     .map((cat) => `<li><a href="${CANONICAL_ORIGIN}${cat.path}">${escapeHtml(cat.label)}</a></li>`)
@@ -241,6 +331,56 @@ function buildLibraryBodyHtml() {
             ${learningLinks}
           </ul>
         </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildResultsPortalBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Parent Results Portal</h1>
+        <p>Access official Kenyan Competency-Based Curriculum (CBC) examination results and downloadable PDF report cards published by partner schools on ${escapeHtml(BRAND_SITE_NAME)}.</p>
+        <section style="margin-top:1.25rem">
+          <h2>How Parents &amp; Guardians Check Published Results</h2>
+          <ol>
+            <li>Open the <a href="${CANONICAL_ORIGIN}/results">Online Exam Results Portal</a> lookup page.</li>
+            <li>Select your child’s school or open the direct link shared by the school office.</li>
+            <li>Verify using the learner admission number and first name to view published assessments securely.</li>
+          </ol>
+        </section>
+        <section style="margin-top:1.25rem">
+          <h2>Learner Privacy &amp; Data Protection</h2>
+          <p>Individual learner exam results, report cards, and school assessment records are strictly private and excluded from search engine indexing. Only this public overview and lookup screen are discoverable online.</p>
+        </section>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildResultsLookupBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Online Exam Results Portal</h1>
+        <p>Verify and view official Kenyan CBC examination results and downloadable PDF report cards published by partner schools on ${escapeHtml(BRAND_SITE_NAME)}.</p>
+        <p>Parents and guardians need the school’s published portal details together with the learner’s admission number and first name. Individual learner records are never indexed by search engines.</p>
+        <p>New to checking results online? Read the <a href="${CANONICAL_ORIGIN}/results-portal">Parent Results Portal guide</a> or visit <a href="${CANONICAL_ORIGIN}/support">Support</a>.</p>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildWafulaBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Wafula AI Assistant</h1>
+        <p>Wafula AI is the Kenyan CBC study and teaching assistant on ${escapeHtml(BRAND_SITE_NAME)}. It supports educators with lesson planning, activity ideas, and curriculum research, and helps learners revise topics step by step.</p>
+        <section style="margin-top:1.25rem">
+          <h2>What Wafula Helps With</h2>
+          <ul>
+            <li>Drafting CBC schemes of work ideas, lesson activities, and formative assessment prompts.</li>
+            <li>Explaining difficult concepts clearly in English and Kiswahili for learners.</li>
+            <li>Supporting homework guidance, revision quizzes, and structured study routines.</li>
+          </ul>
+        </section>
+        <p>Explore published educator materials in the <a href="${CANONICAL_ORIGIN}/library">Mwalimu Hub Library</a>, including <a href="${CANONICAL_ORIGIN}/library/schemes-of-work">Schemes of Work</a> and <a href="${CANONICAL_ORIGIN}/library/lesson-plans">Lesson Plans</a>.</p>
         ${buildPublicFooterNav()}
       </main>`;
 }
@@ -273,7 +413,42 @@ function buildContactBodyHtml() {
           <li><strong>School Onboarding:</strong> <a href="mailto:schools@mwalimuhubkenya.co.ke">schools@mwalimuhubkenya.co.ke</a></li>
           <li><strong>Customer Service:</strong> <a href="mailto:customerservice@mwalimuhubkenya.co.ke">customerservice@mwalimuhubkenya.co.ke</a></li>
         </ul>
-        <p>Parents checking published results can open the <a href="${CANONICAL_ORIGIN}/results">Exam Results Portal</a> and verify using the learner admission number and first name.</p>
+        <p>Parents checking published results can open the <a href="${CANONICAL_ORIGIN}/results-portal">Parent Results Portal</a> and verify using the learner admission number and first name.</p>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildSupportBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Mwalimu Hub Support Centre</h1>
+        <p>Get technical support, customer assistance, and CBC school onboarding guidance for ${escapeHtml(BRAND_SITE_NAME)}.</p>
+        <ul>
+          <li><strong>School Onboarding:</strong> <a href="mailto:schools@mwalimuhubkenya.co.ke">schools@mwalimuhubkenya.co.ke</a></li>
+          <li><strong>Technical Helpdesk:</strong> <a href="mailto:supportdesk@mwalimuhubkenya.co.ke">supportdesk@mwalimuhubkenya.co.ke</a></li>
+          <li><strong>Parent Results Guidance:</strong> Visit the <a href="${CANONICAL_ORIGIN}/results-portal">Parent Results Portal</a>.</li>
+        </ul>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildPrivacyBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Privacy Policy</h1>
+        <p>${escapeHtml(BRAND_SITE_NAME)}, operated by ${escapeHtml(BRAND_OWNER)} Kenya, safeguards school records, teacher accounts, and learner personal data in alignment with the Kenya Data Protection Act, 2019.</p>
+        <p>Authenticated school workspaces, individual learner marks, report cards, staff accounts, wallet transactions, and private messages are never indexed by search engines. Private routes enforce authentication and <code>noindex, nofollow</code> directives.</p>
+        <p>For privacy requests, contact <a href="mailto:info@mwalimuhubkenya.co.ke">info@mwalimuhubkenya.co.ke</a>.</p>
+        ${buildPublicFooterNav()}
+      </main>`;
+}
+
+function buildTermsBodyHtml() {
+  return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
+        ${buildPublicHeaderNav()}
+        <h1>Terms &amp; Conditions</h1>
+        <p>These terms govern access to ${escapeHtml(BRAND_SITE_NAME)}, including partner school workspaces, the Parent Results Portal, Wafula AI, and the Mwalimu Hub Library operated by ${escapeHtml(BRAND_OWNER)} Kenya.</p>
+        <p>For account or licensing inquiries, reach us via the <a href="${CANONICAL_ORIGIN}/contact">Contact page</a>.</p>
         ${buildPublicFooterNav()}
       </main>`;
 }
@@ -295,7 +470,7 @@ function main() {
 
   const outputs = [];
 
-  for (const slug of ['schemes-of-work', 'lesson-plans']) {
+  for (const slug of PRERENDER_CATEGORY_SLUGS) {
     const category = getMarketplaceCategoryBySlug(slug);
     if (!category) throw new Error(`Missing marketplace category config for ${slug}`);
     const pageHtml = buildPageHtml(template, {
@@ -314,22 +489,21 @@ function main() {
     outputs.push(outPath);
   }
 
-  const libraryPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/library');
-  if (libraryPage) {
-    const outPath = path.join(seoOutDir, 'library.html');
+  for (const audience of MARKETPLACE_AUDIENCES) {
+    const outPath = path.join(seoOutDir, `${audience.slug}.html`);
     fs.writeFileSync(
       outPath,
       buildPageHtml(template, {
-        title: `${MARKETPLACE_NAME} | ${MARKETPLACE_TAGLINE}`,
-        description: MARKETPLACE_DESCRIPTION,
-        canonicalUrl: `${CANONICAL_ORIGIN}/library`,
+        title: audience.seoTitle,
+        description: audience.seoDescription,
+        canonicalUrl: `${CANONICAL_ORIGIN}${audience.path}`,
         jsonLdGraph: buildJsonLd([
           {
             '@type': 'CollectionPage',
-            '@id': `${CANONICAL_ORIGIN}/library#collectionpage`,
-            name: MARKETPLACE_NAME,
-            description: MARKETPLACE_DESCRIPTION,
-            url: `${CANONICAL_ORIGIN}/library`,
+            '@id': `${CANONICAL_ORIGIN}${audience.path}#collectionpage`,
+            name: audience.h1,
+            description: audience.seoDescription,
+            url: `${CANONICAL_ORIGIN}${audience.path}`,
             inLanguage: 'en-KE',
             publisher: {
               '@type': 'Organization',
@@ -338,43 +512,63 @@ function main() {
               url: CANONICAL_ORIGIN,
             },
           },
-          buildBreadcrumbJsonLd('/library'),
+          buildMarketplaceAudienceBreadcrumbJsonLd(audience),
+          buildCategoryFaqJsonLd(audience),
         ]),
-        bodyHtml: buildLibraryBodyHtml(),
+        bodyHtml: buildAudienceBodyHtml(audience),
       }),
       'utf8'
     );
     outputs.push(outPath);
   }
 
-  const aboutPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/about');
-  if (aboutPage) {
-    const outPath = path.join(seoOutDir, 'about.html');
-    fs.writeFileSync(
-      outPath,
-      buildPageHtml(template, {
-        title: aboutPage.title,
-        description: aboutPage.description,
-        canonicalUrl: `${CANONICAL_ORIGIN}/about`,
-        jsonLdGraph: buildJsonLd([buildBreadcrumbJsonLd('/about')]),
-        bodyHtml: buildAboutBodyHtml(),
-      }),
-      'utf8'
-    );
-    outputs.push(outPath);
-  }
+  const staticPages = [
+    {
+      path: '/library',
+      file: 'library.html',
+      title: `${MARKETPLACE_NAME} | ${MARKETPLACE_TAGLINE}`,
+      description: MARKETPLACE_DESCRIPTION,
+      extraJsonLd: [
+        {
+          '@type': 'CollectionPage',
+          '@id': `${CANONICAL_ORIGIN}/library#collectionpage`,
+          name: MARKETPLACE_NAME,
+          description: MARKETPLACE_DESCRIPTION,
+          url: `${CANONICAL_ORIGIN}/library`,
+          inLanguage: 'en-KE',
+          publisher: {
+            '@type': 'Organization',
+            name: 'Mwalimu Hub',
+            legalName: 'Hart Technologies Kenya',
+            url: CANONICAL_ORIGIN,
+          },
+        },
+        buildBreadcrumbJsonLd('/library'),
+      ],
+      bodyHtml: buildLibraryBodyHtml(),
+    },
+    { path: '/results-portal', file: 'results-portal.html', bodyHtml: buildResultsPortalBodyHtml() },
+    { path: '/results', file: 'results.html', bodyHtml: buildResultsLookupBodyHtml() },
+    { path: '/wafula', file: 'wafula.html', bodyHtml: buildWafulaBodyHtml() },
+    { path: '/about', file: 'about.html', bodyHtml: buildAboutBodyHtml() },
+    { path: '/contact', file: 'contact.html', bodyHtml: buildContactBodyHtml() },
+    { path: '/support', file: 'support.html', bodyHtml: buildSupportBodyHtml() },
+    { path: '/privacy', file: 'privacy.html', bodyHtml: buildPrivacyBodyHtml() },
+    { path: '/terms', file: 'terms.html', bodyHtml: buildTermsBodyHtml() },
+  ];
 
-  const contactPage = PUBLIC_SEO_PAGES.find((p) => p.path === '/contact');
-  if (contactPage) {
-    const outPath = path.join(seoOutDir, 'contact.html');
+  for (const spec of staticPages) {
+    const cfg = PUBLIC_SEO_PAGES.find((p) => p.path === spec.path);
+    if (!cfg) continue;
+    const outPath = path.join(seoOutDir, spec.file);
     fs.writeFileSync(
       outPath,
       buildPageHtml(template, {
-        title: contactPage.title,
-        description: contactPage.description,
-        canonicalUrl: `${CANONICAL_ORIGIN}/contact`,
-        jsonLdGraph: buildJsonLd([buildBreadcrumbJsonLd('/contact')]),
-        bodyHtml: buildContactBodyHtml(),
+        title: spec.title || cfg.title,
+        description: spec.description || cfg.description,
+        canonicalUrl: `${CANONICAL_ORIGIN}${spec.path}`,
+        jsonLdGraph: buildJsonLd(spec.extraJsonLd || [buildBreadcrumbJsonLd(spec.path)]),
+        bodyHtml: spec.bodyHtml,
       }),
       'utf8'
     );

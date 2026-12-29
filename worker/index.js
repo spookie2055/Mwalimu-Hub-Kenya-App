@@ -793,12 +793,33 @@ const DISCOVERY_ROUTES = {
   '/.well-known/ai-catalog.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
 };
 
+const CANONICAL_HOST = 'www.mwalimuhubtool.online';
+const APEX_HOST = 'mwalimuhubtool.online';
+const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
+
 const PRERENDERED_SEO_ROUTES = {
   '/library/schemes-of-work': '/seo/schemes-of-work.html',
   '/library/lesson-plans': '/seo/lesson-plans.html',
+  '/library/revision-resources': '/seo/revision-resources.html',
+  '/library/marking-schemes': '/seo/marking-schemes.html',
+  '/library/study-notes': '/seo/study-notes.html',
+  '/library/ebooks': '/seo/ebooks.html',
+  '/library/learner-courses': '/seo/learner-courses.html',
+  '/library/other-learning': '/seo/other-learning.html',
+  '/library/teacher-development': '/seo/teacher-development.html',
+  '/library/teacher-courses': '/seo/teacher-courses.html',
+  '/library/online-courses': '/seo/online-courses.html',
+  '/library/teaching-resources': '/seo/teaching-resources.html',
+  '/library/learning-resources': '/seo/learning-resources.html',
   '/library': '/seo/library.html',
+  '/results-portal': '/seo/results-portal.html',
+  '/results': '/seo/results.html',
+  '/wafula': '/seo/wafula.html',
   '/about': '/seo/about.html',
   '/contact': '/seo/contact.html',
+  '/support': '/seo/support.html',
+  '/privacy': '/seo/privacy.html',
+  '/terms': '/seo/terms.html',
 };
 
 const COURSE_CATEGORIES = new Set([
@@ -853,7 +874,7 @@ async function appendPublishedResourcesToSitemap(baseXml, env) {
       const isCourse =
         COURSE_CATEGORIES.has(String(row.category || '')) ||
         String(row.product_type || '') === 'online_course';
-      const loc = `https://mwalimuhubtool.online/library/${isCourse ? 'course' : 'resource'}/${encodeURIComponent(slugOrId)}`;
+      const loc = `${CANONICAL_ORIGIN}/library/${isCourse ? 'course' : 'resource'}/${encodeURIComponent(slugOrId)}`;
       if (existingLocs.has(loc)) continue;
       existingLocs.add(loc);
       const lm =
@@ -981,7 +1002,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Consolidate www to canonical non-www HTTPS origin and strip trailing slash on canonical SEO routes in a single 301 hop.
+    // Consolidate bare apex host to the live canonical https://www.mwalimuhubtool.online origin
+    // and strip trailing slashes on canonical SEO routes in a single 301 hop.
     // Keep /api/* and crawler discovery files (/sitemap.xml, /robots.txt, /llms.txt, /.well-known/*) directly reachable with 200.
     const isDiscoveryPath = Boolean(DISCOVERY_ROUTES[url.pathname]) || url.pathname.startsWith('/.well-known/');
     if (
@@ -994,11 +1016,11 @@ export default {
         url.pathname.length > 1 &&
         url.pathname !== normalizedNoSlash &&
         Object.prototype.hasOwnProperty.call(PRERENDERED_SEO_ROUTES, normalizedNoSlash.toLowerCase());
-      const isWwwHost = url.hostname === 'www.mwalimuhubtool.online';
+      const isApexHost = url.hostname === APEX_HOST;
 
-      if (isWwwHost || isTrailingSlashOnCanonicalSeo) {
+      if (isApexHost || isTrailingSlashOnCanonicalSeo) {
         const targetPath = isTrailingSlashOnCanonicalSeo ? normalizedNoSlash.toLowerCase() : url.pathname;
-        const target = `https://mwalimuhubtool.online${targetPath}${url.search}`;
+        const target = `${CANONICAL_ORIGIN}${targetPath}${url.search}`;
         return new Response(null, {
           status: 301,
           headers: {
@@ -1218,6 +1240,60 @@ export default {
       });
     }
 
+    // Helper to return genuine HTTP 404 with branded 404.html when available
+    const serveGenuine404 = async () => {
+      try {
+        const notFoundRes = await env.ASSETS.fetch(new Request(new URL('/404.html', url.origin).toString(), { method: 'GET' }));
+        if (notFoundRes.ok) {
+          const body = await notFoundRes.text();
+          if (body && body.includes('404')) {
+            return new Response(request.method === 'HEAD' ? null : body, {
+              status: 404,
+              headers: {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'X-Content-Type-Options': 'nosniff',
+                'X-Robots-Tag': 'noindex, nofollow',
+              },
+            });
+          }
+        }
+      } catch {
+        // Fall back to plain text 404
+      }
+      return new Response('Page Not Found', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    };
+
+    // Helper to serve the SPA shell (/index.html) explicitly since not_found_handling is "404-page"
+    const serveSpaShell = async (isPrivate) => {
+      const spaRes = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin).toString(), { method: 'GET' }));
+      if (!spaRes.ok) {
+        return env.ASSETS.fetch(request);
+      }
+      const headers = new Headers(spaRes.headers);
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      headers.delete('X-Powered-By');
+      headers.delete('Server');
+      if (isPrivate) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow');
+      }
+      return new Response(request.method === 'HEAD' ? null : spaRes.body, {
+        status: 200,
+        headers,
+      });
+    };
+
     // Serve prerendered semantic HTML for public SEO landing pages with HTTP 200 and zero SPA-shell delay
     const prerenderAssetPath = PRERENDERED_SEO_ROUTES[cleanPath];
     if (prerenderAssetPath && (request.method === 'GET' || request.method === 'HEAD')) {
@@ -1238,17 +1314,104 @@ export default {
           });
         }
       }
+      return serveSpaShell(false);
     }
 
-    // Serve Vite SPA assets for all non-API routes
+    // Handle /library/* routes that are not prerendered category/audience hubs:
+    // - /library/resource/:slug and /library/course/:slug serve SSR-aware SPA (or 404 when confirmed missing)
+    // - Unknown /library/:unknown slugs return genuine HTTP 404 (unless published flat slug redirects 301)
+    if (cleanPath.startsWith('/library/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      const rest = url.pathname.slice('/library/'.length).replace(/\/+$/, '');
+      const segments = rest.split('/').filter(Boolean);
+      const isCanonicalItemRoute =
+        segments.length === 2 && (segments[0] === 'resource' || segments[0] === 'course');
+      const supabaseUrl = String(env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      const supabaseKey = String(
+        env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_ANON_KEY || env?.VITE_SUPABASE_ANON_KEY || ''
+      ).trim();
+
+      const lookupResourceBySlug = async (slug) => {
+        if (!/^https:\/\//i.test(supabaseUrl) || !supabaseKey) return { state: 'unconfigured' };
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2500);
+          const safeSlug = encodeURIComponent(slug);
+          const endpoint = `${supabaseUrl}/rest/v1/public_library_resources?is_published=eq.true&or=(slug.eq.${safeSlug},id.eq.${safeSlug})&select=id,slug,title,short_description,category,product_type,verification_status&limit=1`;
+          const res = await fetch(endpoint, {
+            headers: {
+              apikey: supabaseKey,
+              Authorization: `Bearer ${supabaseKey}`,
+              Accept: 'application/json',
+            },
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (!res.ok) return { state: 'error' };
+          const rows = await res.json();
+          if (!Array.isArray(rows) || rows.length === 0) return { state: 'missing' };
+          const row = rows[0];
+          if (row.verification_status === 'pending' || row.verification_status === 'rejected') {
+            return { state: 'missing' };
+          }
+          return { state: 'found', row };
+        } catch {
+          return { state: 'error' };
+        }
+      };
+
+      if (isCanonicalItemRoute) {
+        const result = await lookupResourceBySlug(decodeURIComponent(segments[1]));
+        if (result.state === 'missing') {
+          return serveGenuine404();
+        }
+        return serveSpaShell(false);
+      }
+
+      if (segments.length === 1) {
+        const result = await lookupResourceBySlug(decodeURIComponent(segments[0]));
+        if (result.state === 'found' && result.row) {
+          const isCourse =
+            COURSE_CATEGORIES.has(String(result.row.category || '')) ||
+            String(result.row.product_type || '') === 'online_course';
+          const canonicalSlug = encodeURIComponent(String(result.row.slug || result.row.id));
+          return new Response(null, {
+            status: 301,
+            headers: {
+              Location: `${CANONICAL_ORIGIN}/library/${isCourse ? 'course' : 'resource'}/${canonicalSlug}`,
+              'Cache-Control': 'public, max-age=3600',
+            },
+          });
+        }
+        return serveGenuine404();
+      }
+
+      return serveGenuine404();
+    }
+
+    // Serve Vite SPA shell explicitly for known private and interactive app routes
+    const isPrivateRoute =
+      ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password'].some(
+        (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
+      ) || cleanPath.startsWith('/results/');
+    const isKnownSpaRoute =
+      isPrivateRoute ||
+      cleanPath === '/' ||
+      cleanPath === '/portal' ||
+      cleanPath === '/library-assistant' ||
+      cleanPath === '/guides' ||
+      cleanPath.startsWith('/guides/') ||
+      Boolean(PRERENDERED_SEO_ROUTES[cleanPath]);
+
+    if (isKnownSpaRoute) {
+      return serveSpaShell(isPrivateRoute);
+    }
+
+    // Serve static Vite assets or genuine 404 from Cloudflare Assets (404-page mode)
     const assetResponse = await env.ASSETS.fetch(request);
-    const isPrivateRoute = ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password'].some(
-      (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
-    ) || cleanPath.startsWith('/results/');
     const headers = new Headers(assetResponse.headers);
     headers.delete('X-Powered-By');
     headers.delete('Server');
-    if (isPrivateRoute) {
+    if (assetResponse.status === 404) {
       headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
     return new Response(assetResponse.body, {

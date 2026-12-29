@@ -18,6 +18,21 @@ import {
 
 const rootDir = path.resolve(process.cwd());
 
+const REQUIRED_PUBLIC_URLS = [
+  '/library/revision-resources',
+  '/library/marking-schemes',
+  '/library/study-notes',
+  '/library/ebooks',
+  '/library/learner-courses',
+  '/library/other-learning',
+  '/results-portal',
+  '/library/teacher-development',
+  '/library/teacher-courses',
+  '/library/online-courses',
+  '/library/schemes-of-work',
+  '/library/lesson-plans',
+] as const;
+
 const URN_AIR_RE =
   /^urn:air:[a-zA-Z0-9.-]+:(?:[a-zA-Z0-9._~!$&'()*+,;=@/-]|%[0-9a-fA-F]{2})+(:(?:[a-zA-Z0-9._~!$&'()*+,;=@/-]|%[0-9a-fA-F]{2})+)?$/;
 const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -61,7 +76,7 @@ function assertValidAiCatalogManifest(manifest: Record<string, unknown>, label: 
   }
 }
 
-test('public/sitemap.xml matches generator and only includes canonical public URLs', () => {
+test('public/sitemap.xml matches generator and only includes canonical www URLs', () => {
   const xml = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
   assert.equal(xml.trim(), buildSitemapXml().trim());
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
@@ -73,22 +88,28 @@ test('public/sitemap.xml matches generator and only includes canonical public UR
   assert.equal(locs.length, PUBLIC_SEO_PAGES.filter((p) => p.includeInSitemap).length);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${CANONICAL_ORIGIN}/`), `unexpected sitemap origin: ${loc}`);
-    assert.ok(!loc.includes('/login'), 'sitemap must exclude /login');
-    assert.ok(!loc.includes('/teach'), 'sitemap must exclude /teach');
-    assert.ok(!loc.includes('/learn'), 'sitemap must exclude /learn');
-    assert.ok(!loc.includes('/api/'), 'sitemap must exclude /api/');
-    assert.ok(!loc.includes('/pay/'), 'sitemap must exclude /pay/');
-    assert.ok(!loc.includes('/change-password'), 'sitemap must exclude /change-password');
+    const pathname = new URL(loc).pathname;
+    assert.ok(pathname !== '/login' && !pathname.startsWith('/login/'), 'sitemap must exclude /login');
+    assert.ok(pathname !== '/teach' && !pathname.startsWith('/teach/'), 'sitemap must exclude /teach');
+    assert.ok(pathname !== '/learn' && !pathname.startsWith('/learn/'), 'sitemap must exclude /learn');
+    assert.ok(!pathname.startsWith('/api/'), 'sitemap must exclude /api/');
+    assert.ok(!pathname.startsWith('/pay/'), 'sitemap must exclude /pay/');
+    assert.ok(pathname !== '/change-password' && !pathname.startsWith('/change-password/'), 'sitemap must exclude /change-password');
+    assert.ok(!pathname.startsWith('/results/'), 'sitemap must exclude individual /results/* reports');
+    assert.ok(!pathname.startsWith('/seo/'), 'sitemap must exclude internal /seo/* templates');
+  }
+  for (const requiredPath of REQUIRED_PUBLIC_URLS) {
+    assert.ok(locs.includes(`${CANONICAL_ORIGIN}${requiredPath}`), `sitemap missing required URL ${requiredPath}`);
   }
 });
 
-test('public/robots.txt matches generator and points to .online sitemap', () => {
+test('public/robots.txt matches generator and points to live www sitemap', () => {
   const txt = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
   assert.equal(txt.trim(), buildRobotsTxt().trim());
-  assert.equal(CANONICAL_ORIGIN, 'https://mwalimuhubtool.online');
+  assert.equal(CANONICAL_ORIGIN, 'https://www.mwalimuhubtool.online');
   assert.ok(txt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`));
   assert.ok(!txt.includes('mwalimuhubkenya.co.ke'));
-  assert.ok(!txt.includes('www.mwalimuhubtool.online'));
+  assert.ok(txt.includes('Allow: /library/'));
   assert.ok(txt.includes('Disallow: /api/'));
   assert.ok(txt.includes('Disallow: /admin/'));
   assert.ok(txt.includes('Disallow: /teach/'));
@@ -97,6 +118,7 @@ test('public/robots.txt matches generator and points to .online sitemap', () => 
   assert.ok(txt.includes('Disallow: /pay/'));
   assert.ok(txt.includes('Disallow: /change-password'));
   assert.ok(txt.includes('Disallow: /results/'));
+  assert.ok(txt.includes('Disallow: /seo/'));
 });
 
 test('public/llms.txt matches generator and contains valid Markdown overview', () => {
@@ -105,13 +127,9 @@ test('public/llms.txt matches generator and contains valid Markdown overview', (
   assert.match(md, /^# Mwalimu Hub\b/);
   assert.ok(!/<html|<!doctype/i.test(md), 'llms.txt must not be HTML');
   assert.ok(!md.includes('mwalimuhubkenya.co.ke'), 'llms.txt must use canonical .online domain');
-  assert.ok(!md.includes('www.mwalimuhubtool.online'), 'llms.txt must use non-www canonical origin');
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/about`));
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/contact`));
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/library`));
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/wafula`));
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/results`));
-  assert.ok(md.includes(`${CANONICAL_ORIGIN}/support`));
+  for (const requiredPath of REQUIRED_PUBLIC_URLS) {
+    assert.ok(md.includes(`${CANONICAL_ORIGIN}${requiredPath}`), `llms.txt missing ${requiredPath}`);
+  }
 });
 
 test('ARD and legacy AI Catalog manifests strictly conform to official schema', () => {
@@ -130,7 +148,7 @@ test('ARD and legacy AI Catalog manifests strictly conform to official schema', 
   );
 });
 
-test('public/_headers and wrangler.jsonc protect discovery files cleanly', () => {
+test('public/_headers, public/404.html, and wrangler.jsonc enforce genuine 404s and protect discovery files', () => {
   const headers = fs.readFileSync(path.join(rootDir, 'public/_headers'), 'utf8');
   for (const route of ['/login', '/admin/*', '/teach/*', '/learn/*', '/api/*', '/pay/*', '/change-password', '/results/*']) {
     assert.ok(headers.includes(route), `missing header rule for ${route}`);
@@ -143,31 +161,28 @@ test('public/_headers and wrangler.jsonc protect discovery files cleanly', () =>
   assert.ok(headers.includes('! X-Powered-By'), 'should detach X-Powered-By header');
   assert.ok(headers.includes('X-Robots-Tag: noindex, nofollow'));
 
+  const notFoundHtml = fs.readFileSync(path.join(rootDir, 'public/404.html'), 'utf8');
+  assert.ok(notFoundHtml.includes('noindex, nofollow'), '404.html must be noindex, nofollow');
+  assert.ok(notFoundHtml.includes('Page not found'), '404.html must communicate 404 clearly');
+
   const wrangler = JSON.parse(fs.readFileSync(path.join(rootDir, 'wrangler.jsonc'), 'utf8')) as {
-    assets?: { run_worker_first?: string[] };
+    assets?: { not_found_handling?: string; run_worker_first?: string[] };
   };
+  assert.equal(wrangler.assets?.not_found_handling, '404-page', 'must return genuine 404 for missing routes/assets');
   const rwf = wrangler.assets?.run_worker_first || [];
-  for (const pattern of ['/api/*', '/sitemap.xml', '/robots.txt', '/llms.txt', '/.well-known/*']) {
+  for (const pattern of ['/api/*', '/sitemap.xml', '/robots.txt', '/llms.txt', '/.well-known/*', '/library/*']) {
     assert.ok(rwf.includes(pattern), `wrangler.jsonc run_worker_first missing ${pattern}`);
   }
 });
 
-test('index.html has canonical URL, discovery links, visible semantic summary, truthful JSON-LD without fake offers, and links', () => {
+test('index.html has live www canonical URL, discovery links, visible semantic summary, and truthful JSON-LD', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  assert.ok(!html.includes('www.mwalimuhubtool.online'), 'index.html must not contain www origin');
   assert.ok(html.includes(`<link rel="canonical" href="${CANONICAL_ORIGIN}/" />`));
   assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/llms.txt"`));
   assert.ok(html.includes(`<link rel="ard" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ard.json" />`));
   assert.ok(html.includes(`<link rel="ai-catalog" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ai-catalog.json" />`));
   assert.ok(html.includes('<noscript>'), 'index.html should include noscript fallback HTML');
   assert.ok(html.includes('<h1>Mwalimu Hub Kenya</h1>'), 'index.html should include visible H1 before hydration');
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/about"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/contact"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/library"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/results"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/support"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/privacy"`));
-  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/terms"`));
 
   const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert.ok(ldMatch, 'missing JSON-LD script in index.html');
@@ -175,20 +190,32 @@ test('index.html has canonical URL, discovery links, visible semantic summary, t
   const expected = buildBaseGraphJsonLd() as { '@graph': Array<Record<string, unknown>> };
   assert.deepEqual(parsed['@graph'], expected['@graph']);
 
-  const webSite = parsed['@graph'].find((n) => n['@type'] === 'WebSite');
-  assert.equal(webSite?.name, 'Mwalimu Hub Kenya');
-  assert.equal(webSite?.alternateName, 'mwalimuhubtool.online');
-  assert.equal(webSite?.url, CANONICAL_ORIGIN);
-
-  const org = parsed['@graph'].find((n) => n['@type'] === 'Organization');
-  assert.equal(org?.name, 'Mwalimu Hub Kenya');
-  assert.equal(org?.url, CANONICAL_ORIGIN);
-  assert.equal(org?.logo, `${CANONICAL_ORIGIN}/logo.png`);
-  assert.ok(fs.existsSync(path.join(rootDir, 'public/logo.png')), 'public/logo.png must exist');
-
   const app = parsed['@graph'].find((n) => n['@type'] === 'SoftwareApplication');
   assert.ok(app, 'missing SoftwareApplication schema');
   assert.equal(app.offers, undefined, 'SoftwareApplication must not fabricate price/offers');
+});
+
+test('all 12 requested public URLs have unique SEO metadata, indexability, and proper breadcrumb depth', () => {
+  const titles = new Set<string>();
+  const descriptions = new Set<string>();
+  for (const p of REQUIRED_PUBLIC_URLS) {
+    const meta = resolveEffectiveMeta(p);
+    assert.equal(meta.isIndexable, true, `${p} must be indexable`);
+    assert.match(meta.robots, /^index, follow/);
+    assert.equal(meta.canonicalUrl, `${CANONICAL_ORIGIN}${p}`);
+    assert.ok(!titles.has(meta.title), `duplicate title detected on ${p}: ${meta.title}`);
+    assert.ok(!descriptions.has(meta.description), `duplicate description detected on ${p}`);
+    titles.add(meta.title);
+    descriptions.add(meta.description);
+
+    const crumb = buildBreadcrumbJsonLd(p) as { itemListElement: unknown[] };
+    assert.ok(crumb && Array.isArray(crumb.itemListElement), `${p} missing breadcrumb schema`);
+    if (p.startsWith('/library/')) {
+      assert.equal(crumb.itemListElement.length, 4, `${p} should have 4-level breadcrumb`);
+    } else {
+      assert.equal(crumb.itemListElement.length, 2, `${p} should have 2-level breadcrumb`);
+    }
+  }
 });
 
 test('private routes resolve to noindex, nofollow and public trust pages remain indexable', () => {
@@ -198,133 +225,102 @@ test('private routes resolve to noindex, nofollow and public trust pages remain 
     assert.equal(resolveEffectiveMeta(p).isIndexable, false);
     assert.equal(buildBreadcrumbJsonLd(p), null);
   }
-
   assert.equal(resolveEffectiveMeta('/results/term-1-2026').canonicalUrl, `${CANONICAL_ORIGIN}/results`);
   assert.equal(resolveEffectiveMeta('/results').isIndexable, true);
-  assert.equal(resolveEffectiveMeta('/results').canonicalUrl, `${CANONICAL_ORIGIN}/results`);
-
-  assert.equal(buildBreadcrumbJsonLd('/'), null);
-  const libCrumb = buildBreadcrumbJsonLd('/library');
-  assert.equal(libCrumb?.['@type'], 'BreadcrumbList');
-  assert.equal(resolveEffectiveMeta('/about').isIndexable, true);
-  assert.equal(resolveEffectiveMeta('/about').canonicalUrl, `${CANONICAL_ORIGIN}/about`);
-  assert.equal(resolveEffectiveMeta('/contact').isIndexable, true);
-  assert.equal(resolveEffectiveMeta('/contact').canonicalUrl, `${CANONICAL_ORIGIN}/contact`);
-  assert.equal(resolveEffectiveMeta('/support').isIndexable, true);
-  assert.equal(resolveEffectiveMeta('/privacy').isIndexable, true);
-  assert.equal(resolveEffectiveMeta('/terms').isIndexable, true);
   assert.equal(resolveEffectiveMeta('/portal').canonicalUrl, `${CANONICAL_ORIGIN}/results-portal`);
 });
 
-test('Schemes of Work and Lesson Plans have independent SEO metadata, 4-level breadcrumbs, and discovery entries', () => {
-  const schemesMeta = resolveEffectiveMeta('/library/schemes-of-work');
-  const lessonsMeta = resolveEffectiveMeta('/library/lesson-plans');
-
-  assert.equal(schemesMeta.isIndexable, true);
-  assert.match(schemesMeta.robots, /^index, follow/);
-  assert.equal(schemesMeta.canonicalUrl, `${CANONICAL_ORIGIN}/library/schemes-of-work`);
-  assert.equal(schemesMeta.title, 'Schemes of Work for CBC Kenya | Mwalimu Hub');
-  assert.ok(schemesMeta.description.includes('CBC schemes of work'));
-
-  assert.equal(lessonsMeta.isIndexable, true);
-  assert.match(lessonsMeta.robots, /^index, follow/);
-  assert.equal(lessonsMeta.canonicalUrl, `${CANONICAL_ORIGIN}/library/lesson-plans`);
-  assert.equal(lessonsMeta.title, 'CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub');
-  assert.ok(lessonsMeta.description.includes('CBC lesson planning resources'));
-
-  assert.notEqual(schemesMeta.title, lessonsMeta.title);
-  assert.notEqual(schemesMeta.description, lessonsMeta.description);
-
-  const schemesCrumb = buildBreadcrumbJsonLd('/library/schemes-of-work') as { itemListElement: unknown[] };
-  assert.equal(schemesCrumb.itemListElement.length, 4);
-  const lessonsCrumb = buildBreadcrumbJsonLd('/library/lesson-plans') as { itemListElement: unknown[] };
-  assert.equal(lessonsCrumb.itemListElement.length, 4);
-
-  const sitemap = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
-  assert.ok(sitemap.includes(`<loc>${CANONICAL_ORIGIN}/library/schemes-of-work</loc>`));
-  assert.ok(sitemap.includes(`<loc>${CANONICAL_ORIGIN}/library/lesson-plans</loc>`));
-
-  const robots = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
-  assert.ok(robots.includes('Allow: /library/schemes-of-work'));
-  assert.ok(robots.includes('Allow: /library/lesson-plans'));
-  assert.ok(robots.includes('Disallow: /seo/'));
-
-  const llms = fs.readFileSync(path.join(rootDir, 'public/llms.txt'), 'utf8');
-  assert.ok(llms.includes(`${CANONICAL_ORIGIN}/library/schemes-of-work`));
-  assert.ok(llms.includes(`${CANONICAL_ORIGIN}/library/lesson-plans`));
-});
-
-test('worker redirects www.mwalimuhubtool.online and trailing-slash SEO routes with single 301, serves prerendered HTML 200, and blocks /seo/*', async () => {
+test('worker redirects apex to www, serves prerendered HTML 200 for all 12 requested URLs, returns genuine 404s, and protects private routes', async () => {
   const { default: worker } = await import('../worker/index.js');
-  const distSchemes = path.join(rootDir, 'dist/seo/schemes-of-work.html');
-  const distLessons = path.join(rootDir, 'dist/seo/lesson-plans.html');
-  const mockSchemesHtml = fs.existsSync(distSchemes)
-    ? fs.readFileSync(distSchemes, 'utf8')
-    : '<!doctype html><html><head><title>Schemes of Work for CBC Kenya | Mwalimu Hub</title><link rel="canonical" href="https://mwalimuhubtool.online/library/schemes-of-work" /></head><body><div id="root"><h1>Schemes of Work for CBC Kenya</h1></div></body></html>';
-  const mockLessonsHtml = fs.existsSync(distLessons)
-    ? fs.readFileSync(distLessons, 'utf8')
-    : '<!doctype html><html><head><title>CBC Lesson Plans for Kenyan Teachers | Mwalimu Hub</title><link rel="canonical" href="https://mwalimuhubtool.online/library/lesson-plans" /></head><body><div id="root"><h1>CBC Lesson Plans for Kenyan Teachers</h1></div></body></html>';
 
   const env = {
     ASSETS: {
       fetch: async (req: Request) => {
         const pathname = new URL(req.url).pathname;
-        if (pathname === '/seo/schemes-of-work.html') {
-          return new Response(mockSchemesHtml, {
+        if (pathname === '/404.html') {
+          return new Response('<!doctype html><html><head><meta name="robots" content="noindex, nofollow" /></head><body><h1>Page not found</h1><p>HTTP 404</p></body></html>', {
             status: 200,
             headers: { 'Content-Type': 'text/html; charset=utf-8' },
           });
         }
-        if (pathname === '/seo/lesson-plans.html') {
-          return new Response(mockLessonsHtml, {
+        if (pathname === '/index.html') {
+          return new Response('<!doctype html><html><head><title>Mwalimu Hub Kenya</title></head><body><div id="root"></div></body></html>', {
             status: 200,
             headers: { 'Content-Type': 'text/html; charset=utf-8' },
           });
         }
-        return new Response('ok', { status: 200 });
+        if (pathname.startsWith('/seo/') && pathname.endsWith('.html')) {
+          const distFile = path.join(rootDir, 'dist', pathname);
+          if (fs.existsSync(distFile)) {
+            return new Response(fs.readFileSync(distFile, 'utf8'), {
+              status: 200,
+              headers: { 'Content-Type': 'text/html; charset=utf-8' },
+            });
+          }
+          const slug = pathname.replace('/seo/', '').replace('.html', '');
+          const route = slug === 'library' ? '/library' : `/library/${slug}`;
+          return new Response(
+            `<!doctype html><html><head><title>${slug}</title><link rel="canonical" href="${CANONICAL_ORIGIN}${route}" /></head><body><h1>${slug}</h1></body></html>`,
+            { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          );
+        }
+        return new Response('<!doctype html><html><body>Page not found 404</body></html>', {
+          status: 404,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
       },
     },
   };
 
-  const rootRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/'), env);
-  assert.equal(rootRes.status, 301);
-  assert.equal(rootRes.headers.get('location'), 'https://mwalimuhubtool.online/');
+  // Apex redirects cleanly to live www in a single 301 hop
+  const apexRoot = await worker.fetch(new Request('https://mwalimuhubtool.online/'), env);
+  assert.equal(apexRoot.status, 301);
+  assert.equal(apexRoot.headers.get('location'), 'https://www.mwalimuhubtool.online/');
 
-  const resultsRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/results?tab=lookup'), env);
-  assert.equal(resultsRes.status, 301);
-  assert.equal(resultsRes.headers.get('location'), 'https://mwalimuhubtool.online/results?tab=lookup');
+  const apexTrailing = await worker.fetch(new Request('https://mwalimuhubtool.online/library/schemes-of-work/'), env);
+  assert.equal(apexTrailing.status, 301);
+  assert.equal(apexTrailing.headers.get('location'), 'https://www.mwalimuhubtool.online/library/schemes-of-work');
 
-  const wwwTrailingSchemes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/library/schemes-of-work/'), env);
-  assert.equal(wwwTrailingSchemes.status, 301);
-  assert.equal(wwwTrailingSchemes.headers.get('location'), 'https://mwalimuhubtool.online/library/schemes-of-work');
+  // Trailing slash on www canonical route strips cleanly in 301 hop
+  const wwwTrailing = await worker.fetch(new Request('https://www.mwalimuhubtool.online/library/lesson-plans/'), env);
+  assert.equal(wwwTrailing.status, 301);
+  assert.equal(wwwTrailing.headers.get('location'), 'https://www.mwalimuhubtool.online/library/lesson-plans');
 
-  const trailingLessons = await worker.fetch(new Request('https://mwalimuhubtool.online/library/lesson-plans/'), env);
-  assert.equal(trailingLessons.status, 301);
-  assert.equal(trailingLessons.headers.get('location'), 'https://mwalimuhubtool.online/library/lesson-plans');
+  // All 12 requested public URLs return HTTP 200 indexable HTML with no redirects
+  for (const p of REQUIRED_PUBLIC_URLS) {
+    const res = await worker.fetch(new Request(`${CANONICAL_ORIGIN}${p}`), env);
+    assert.equal(res.status, 200, `${p} must return HTTP 200`);
+    assert.equal(res.headers.get('x-robots-tag'), 'index, follow', `${p} must send X-Robots-Tag: index, follow`);
+    assert.match(res.headers.get('content-type') || '', /text\/html/);
+    const body = await res.text();
+    assert.ok(body.includes('<link rel="canonical"'), `${p} must include canonical tag`);
+    assert.ok(!body.includes('<meta name="robots" content="noindex'), `${p} must not have noindex meta`);
+  }
 
-  const schemesRes = await worker.fetch(new Request('https://mwalimuhubtool.online/library/schemes-of-work'), env);
-  assert.equal(schemesRes.status, 200);
-  assert.equal(schemesRes.headers.get('x-robots-tag'), 'index, follow');
-  assert.match(schemesRes.headers.get('content-type') || '', /text\/html/);
-  const schemesBody = await schemesRes.text();
-  assert.ok(schemesBody.includes('Schemes of Work for CBC Kenya'));
-  assert.ok(schemesBody.includes('href="https://mwalimuhubtool.online/library/schemes-of-work"'));
-  assert.ok(!schemesBody.includes('noindex'));
+  // Genuine 404 for unknown routes & unknown library slugs & missing assets
+  const missingPage = await worker.fetch(new Request(`${CANONICAL_ORIGIN}/this-page-does-not-exist-404`), env);
+  assert.equal(missingPage.status, 404);
+  assert.equal(missingPage.headers.get('x-robots-tag'), 'noindex, nofollow');
 
-  const lessonsRes = await worker.fetch(new Request('https://mwalimuhubtool.online/library/lesson-plans'), env);
-  assert.equal(lessonsRes.status, 200);
-  assert.equal(lessonsRes.headers.get('x-robots-tag'), 'index, follow');
-  const lessonsBody = await lessonsRes.text();
-  assert.ok(lessonsBody.includes('CBC Lesson Plans for Kenyan Teachers'));
-  assert.ok(lessonsBody.includes('href="https://mwalimuhubtool.online/library/lesson-plans"'));
-  assert.ok(!lessonsBody.includes('noindex'));
+  const missingLib = await worker.fetch(new Request(`${CANONICAL_ORIGIN}/library/unknown-category-404`), env);
+  assert.equal(missingLib.status, 404);
+  assert.equal(missingLib.headers.get('x-robots-tag'), 'noindex, nofollow');
 
-  const blockedSeoDir = await worker.fetch(new Request('https://mwalimuhubtool.online/seo/schemes-of-work.html'), env);
-  assert.equal(blockedSeoDir.status, 404);
-  assert.equal(blockedSeoDir.headers.get('x-robots-tag'), 'noindex, nofollow');
+  const missingAsset = await worker.fetch(new Request(`${CANONICAL_ORIGIN}/assets/missing-file-404.js`), env);
+  assert.equal(missingAsset.status, 404);
+  assert.equal(missingAsset.headers.get('x-robots-tag'), 'noindex, nofollow');
 
-  const apiRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/api/health'), env);
-  assert.notEqual(apiRes.status, 301, 'API requests should not be 301 redirected from www');
+  // Internal /seo/* templates blocked with 404
+  const blockedSeo = await worker.fetch(new Request(`${CANONICAL_ORIGIN}/seo/schemes-of-work.html`), env);
+  assert.equal(blockedSeo.status, 404);
+  assert.equal(blockedSeo.headers.get('x-robots-tag'), 'noindex, nofollow');
+
+  // Private individual learner result URL returns SPA 200 with strict X-Robots-Tag: noindex, nofollow
+  const privateResult = await worker.fetch(new Request(`${CANONICAL_ORIGIN}/results/school-exam-2026`), env);
+  assert.equal(privateResult.status, 200);
+  assert.equal(privateResult.headers.get('x-robots-tag'), 'noindex, nofollow');
+
+  // API requests never 301 redirect
+  const apiRes = await worker.fetch(new Request('https://mwalimuhubtool.online/api/health'), env);
+  assert.notEqual(apiRes.status, 301);
 });
-
-

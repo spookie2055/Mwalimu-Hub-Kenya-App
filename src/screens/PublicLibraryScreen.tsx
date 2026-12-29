@@ -543,23 +543,20 @@ export function PublicLibraryScreen() {
       return;
     }
     if (activeAudienceConfig) {
-      const audCount = items.length;
       const hasNoisyQuery = isDuplicateFilterQuery(searchParams);
       applyCustomRouteSeo({
         title: activeAudienceConfig.seoTitle,
         description: activeAudienceConfig.seoDescription,
         canonicalUrl: `${CANONICAL_ORIGIN}${activeAudienceConfig.path}`,
-        robots:
-          audCount > 0 && !hasNoisyQuery
-            ? 'index, follow, max-image-preview:large'
-            : 'noindex, follow',
-        schemas:
-          audCount > 0
-            ? [
-                buildMarketplaceAudienceBreadcrumbJsonLd(activeAudienceConfig),
-                buildCategoryFaqJsonLd(activeAudienceConfig),
-              ]
-            : [buildMarketplaceAudienceBreadcrumbJsonLd(activeAudienceConfig)],
+        robots: !hasNoisyQuery
+          ? 'index, follow, max-image-preview:large'
+          : 'noindex, follow',
+        schemas: [
+          buildMarketplaceAudienceBreadcrumbJsonLd(activeAudienceConfig),
+          ...(activeAudienceConfig.faqs.length > 0
+            ? [buildCategoryFaqJsonLd(activeAudienceConfig)]
+            : []),
+        ],
       });
       return;
     }

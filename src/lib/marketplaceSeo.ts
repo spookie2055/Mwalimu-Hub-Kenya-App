@@ -87,6 +87,15 @@ export interface MarketplaceCategoryConfig {
 export const CORE_INDEXABLE_CATEGORY_SLUGS = new Set<string>([
   'schemes-of-work',
   'lesson-plans',
+  'revision-resources',
+  'marking-schemes',
+  'study-notes',
+  'ebooks',
+  'learner-courses',
+  'other-learning',
+  'teacher-development',
+  'teacher-courses',
+  'online-courses',
 ]);
 
 export const MARKETPLACE_AUDIENCES: readonly MarketplaceAudienceConfig[] = [
@@ -488,6 +497,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/teacher-development',
     label: 'Teacher Development',
     shortLabel: 'TPD',
+    alwaysIndexable: true,
     seoTitle: 'Teacher Professional Development Resources Kenya | Mwalimu Hub Library',
     seoDescription:
       'Explore teacher professional development guides, classroom leadership toolkits, and reflective practice resources for Kenyan educators on Mwalimu Hub Library.',
@@ -503,14 +513,38 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Instructional leadership, CBC assessment literacy, inclusive education, and edtech.',
     purchaseHowTo:
       'Review outcomes and seller pricing before unlocking resources via M-Pesa inside Mwalimu Hub Library.',
+    sections: [
+      {
+        heading: 'Supporting Continuous Educator Growth in Kenya',
+        paragraphs: [
+          'Classroom expectations continue evolving as Kenyan schools deepen Competency-Based Curriculum (CBC) implementation and digital assessment workflows. Professional development resources help teachers stay confident with inclusive instruction, formative rubrics, and collaborative planning.',
+        ],
+        bullets: [
+          'Practical school-based workshop guides for Heads of Departments and Directors of Studies.',
+          'Classroom management and learner-engagement strategies adaptable to large classes.',
+          'Reflective practice templates that connect daily lesson delivery with professional growth.',
+        ],
+      },
+      {
+        heading: 'How to Pair TPD Guides with School Workflows',
+        paragraphs: [
+          'Schools using Mwalimu Hub combine educator guides with structured classroom tools in the Teacher’s Workspace, including schemes of work, lesson plans, and termly assessment tracking. Teachers can also open Wafula AI for quick pedagogy brainstorming.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Do teacher development resources include online courses?',
         answer:
-          'Self-paced courses are grouped under Teacher E-Courses, while guides and playbooks appear here.',
+          'Self-paced courses are grouped under Teacher E-Courses, while toolkits, handbooks, and leadership playbooks appear on this page.',
+      },
+      {
+        question: 'Can school leaders browse these guides without signing in?',
+        answer:
+          'Yes. Anyone can read this overview and view published resource summaries before signing in with a separate Library email account to save or unlock materials.',
       },
     ],
-    relatedCategorySlugs: ['teacher-courses', 'online-courses', 'cbc-curriculum'],
+    relatedCategorySlugs: ['teacher-courses', 'online-courses', 'cbc-curriculum', 'schemes-of-work'],
     keywordsHint: ['teacher professional development Kenya', 'TPD guides', 'educator toolkits'],
   },
   {
@@ -520,6 +554,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/teacher-courses',
     label: 'Teacher E-Courses',
     shortLabel: 'Teacher Courses',
+    alwaysIndexable: true,
     seoTitle: 'Teacher E-Courses & Online Training Kenya | Mwalimu Hub Library',
     seoDescription:
       'Join self-paced teacher e-courses covering CBC pedagogy, digital literacy, and educational technology on Mwalimu Hub Library.',
@@ -535,14 +570,32 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Digital literacy, CBC pedagogy, classroom technology, and leadership.',
     purchaseHowTo:
       'Sign in with your Mwalimu Hub Library email, inspect the course syllabus and fee in KES, and click Join a Course to enrol via M-Pesa.',
+    sections: [
+      {
+        heading: 'Flexible Self-Paced Training Built for Busy Teachers',
+        paragraphs: [
+          'Between classroom lessons, marking, and co-curricular duties, teachers need focused training that fits around school timetables. Teacher E-Courses on Mwalimu Hub Library organize practical modules you can revisit on mobile phones, tablets, or desktop computers.',
+        ],
+        bullets: [
+          'Clear syllabus, target educator level, and KES fee displayed before enrolment.',
+          'Protected course access linked directly to your Library email account.',
+          'Practical focus areas spanning CBC assessment literacy, lesson design, and digital tools.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'How do I join a teacher e-course?',
         answer:
           'Select any published course, review its learning outcomes and KES price, sign in with your email, and complete enrolment via M-Pesa STK Push or SMS code.',
       },
+      {
+        question: 'Are teacher e-courses different from general online courses?',
+        answer:
+          'Yes. Teacher E-Courses focus specifically on pedagogy, classroom leadership, and instructional tools for educators, while Online Courses brings together both teacher and learner programmes.',
+      },
     ],
-    relatedCategorySlugs: ['teacher-development', 'online-courses', 'cbc-curriculum'],
+    relatedCategorySlugs: ['teacher-development', 'online-courses', 'cbc-curriculum', 'lesson-plans'],
     keywordsHint: ['online teacher training Kenya', 'teacher e-courses', 'CBC online courses'],
   },
   {
@@ -552,6 +605,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/online-courses',
     label: 'Online Courses',
     shortLabel: 'Courses',
+    alwaysIndexable: true,
     seoTitle: 'Online Courses & Digital Learning Kenya | Mwalimu Hub Library',
     seoDescription:
       'Explore online teacher training, digital literacy, and learner e-courses built for Kenya on Mwalimu Hub Library by Hart Technologies.',
@@ -567,14 +621,28 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Digital literacy, CBC assessment practices, classroom technology, and study skills.',
     purchaseHowTo:
       'Review the course syllabus, learning outcomes, and enrolment fee in KES on each course page. Sign in with your Library email to enrol via M-Pesa.',
+    sections: [
+      {
+        heading: 'One Hub for Educator & Learner Online Courses',
+        paragraphs: [
+          'This hub organizes published self-paced courses across Mwalimu Hub Library, linking directly to specialized educator tracks under Teacher E-Courses and student-focused programmes under Learner E-Courses.',
+          'Each course displays its syllabus overview, expected outcomes, intended audience, and transparent KES pricing before you enrol.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Are course materials protected?',
         answer:
           'Yes. Enrolled course modules stay linked to your Public Library email account and are protected against unauthorized redistribution.',
       },
+      {
+        question: 'Do I need a school account to explore online courses?',
+        answer:
+          'No. You can browse published course descriptions openly. Enrolling uses a separate Mwalimu Hub Library email login.',
+      },
     ],
-    relatedCategorySlugs: ['teacher-courses', 'learner-courses', 'teacher-development'],
+    relatedCategorySlugs: ['teacher-courses', 'learner-courses', 'teacher-development', 'study-notes'],
     keywordsHint: ['online courses Kenya', 'digital literacy courses', 'educational technology courses'],
   },
   {
@@ -747,6 +815,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/revision-resources',
     label: 'Revision Papers',
     shortLabel: 'Revision',
+    alwaysIndexable: true,
     seoTitle: 'CBC Revision Papers & Practice Packs Kenya | Mwalimu Hub Library',
     seoDescription:
       'Explore targeted CBC revision papers, holiday assignments, and topical practice packs for Kenyan learners on Mwalimu Hub Library.',
@@ -762,14 +831,33 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Core CBC learning areas with verified revision packs.',
     purchaseHowTo:
       'Browse free or seller-priced revision packs and unlock protected reading access via M-Pesa.',
+    sections: [
+      {
+        heading: 'How Structured Revision Supports CBC Mastery',
+        paragraphs: [
+          'Effective CBC revision breaks big subjects into manageable topics so learners practice one competency at a time before attempting full termly or national practice exams.',
+          'Pairing topical revision packs with marking schemes and concise study notes helps learners spot misconceptions early and build steady confidence.',
+        ],
+        bullets: [
+          'Filter published packs by grade level, learning area, term, and Free or Paid pricing.',
+          'Review each listing description to see what topics and answer guides are included.',
+          'Use Wafula AI alongside revision papers for step-by-step explanations of tricky questions.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Are free revision papers available?',
         answer:
-          'Filter by Free Only to view all currently published free revision resources.',
+          'Yes, whenever educators publish free packs. Use the Free Only filter to view currently published free revision resources.',
+      },
+      {
+        question: 'Do revision packs include answers?',
+        answer:
+          'Each resource summary states whether worked answers or marking schemes are bundled or available separately under Marking Schemes.',
       },
     ],
-    relatedCategorySlugs: ['past-papers', 'marking-schemes', 'study-notes'],
+    relatedCategorySlugs: ['past-papers', 'marking-schemes', 'study-notes', 'ebooks'],
     keywordsHint: ['CBC revision papers Kenya', 'holiday assignments', 'topical revision'],
   },
   {
@@ -779,6 +867,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/marking-schemes',
     label: 'Marking Schemes',
     shortLabel: 'Marking Schemes',
+    alwaysIndexable: true,
     seoTitle: 'CBC Marking Schemes & Answer Guides Kenya | Mwalimu Hub Library',
     seoDescription:
       'Access verified marking schemes, worked solutions, and scoring rubrics for Kenyan examinations and past papers on Mwalimu Hub Library.',
@@ -794,14 +883,32 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Core and optional examinable CBC learning areas.',
     purchaseHowTo:
       'Verify which paper or term a marking scheme matches in its description before completing purchase via M-Pesa.',
+    sections: [
+      {
+        heading: 'Using Marking Schemes for Fair Assessment & Feedback',
+        paragraphs: [
+          'Consistent marking schemes show not just final answers, but also how method marks, reasoning steps, and rubric indicators are awarded. This saves teachers marking time while giving learners clear feedback on how to improve.',
+        ],
+        bullets: [
+          'Match the exact grade, subject, term, and exam title listed on the product page.',
+          'Review marking notes before administering timed classroom or home practice.',
+          'Combine with Past Examination Papers and Termly Examinations for full practice sets.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'How do I confirm a marking scheme matches my exam?',
         answer:
-          'Each listing states the grade, learning area, term, academic year, and linked exam details.',
+          'Each listing states the grade, learning area, term, academic year, and linked exam details clearly before checkout.',
+      },
+      {
+        question: 'Are marking schemes viewable on mobile phones?',
+        answer:
+          'Yes. Approved marking schemes open inside the protected in-app viewer on phones, tablets, and computers.',
       },
     ],
-    relatedCategorySlugs: ['past-papers', 'examinations', 'revision-resources'],
+    relatedCategorySlugs: ['past-papers', 'examinations', 'revision-resources', 'study-notes'],
     keywordsHint: ['marking schemes Kenya', 'CBC answer guides', 'worked exam solutions'],
   },
   {
@@ -811,6 +918,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/study-notes',
     label: 'Study Notes',
     shortLabel: 'Study Notes',
+    alwaysIndexable: true,
     seoTitle: 'Student Study Notes & Summaries Kenya | Mwalimu Hub Library',
     seoDescription:
       'Discover concise student study notes, concept summaries, and revision booklets for Kenyan learners on Mwalimu Hub Library.',
@@ -826,14 +934,28 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'All core CBC learning areas as contributed by educators.',
     purchaseHowTo:
       'Open free study notes right away or unlock paid summaries via M-Pesa STK Push or SMS verification.',
+    sections: [
+      {
+        heading: 'Built for Quick Review & Deeper Understanding',
+        paragraphs: [
+          'Good study notes distill complex strands into clean definitions, worked examples, labeled diagrams, and summary points that learners can review before quizzes or end-of-term assessments.',
+          'Unlike teacher classroom notes, student study notes are written directly for independent revision and guided home study.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Are study notes separate from teaching notes?',
         answer:
           'Yes. Study notes are written directly for learner revision, while teaching notes focus on classroom lesson delivery.',
       },
+      {
+        question: 'Do I need a school login to browse study notes?',
+        answer:
+          'No. Visitors can browse published summaries openly and sign in with a separate Library email only when saving or unlocking items.',
+      },
     ],
-    relatedCategorySlugs: ['teaching-notes', 'revision-resources', 'textbooks'],
+    relatedCategorySlugs: ['teaching-notes', 'revision-resources', 'ebooks', 'textbooks'],
     keywordsHint: ['study notes Kenya', 'CBC learner notes', 'revision summaries'],
   },
   {
@@ -843,6 +965,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/ebooks',
     label: 'E-Books',
     shortLabel: 'E-Books',
+    alwaysIndexable: true,
     seoTitle: 'Educational E-Books Kenya | Mwalimu Hub Library',
     seoDescription:
       'Browse educational e-books, storybooks, and digital reading titles for Kenyan learners on Mwalimu Hub Library.',
@@ -858,14 +981,28 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Reading, literacy, STEM enrichment, and general knowledge.',
     purchaseHowTo:
       'Check the author, copyright holder, and price in KES before reading inside the protected in-app viewer.',
+    sections: [
+      {
+        heading: 'Safe Digital Reading for Kenyan Schools & Homes',
+        paragraphs: [
+          'Mwalimu Hub Library respects authors and publishers by opening paid e-books inside a protected view-only reader while clearly displaying copyright and author credits on every listing.',
+          'Explore graded storybooks, literacy readers, and enrichment titles as approved publishers and educators add new releases.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Can e-books be read on mobile phones?',
         answer:
           'Yes. The protected in-app viewer works cleanly on mobile phones, tablets, and desktop browsers.',
       },
+      {
+        question: 'How are digital e-books organized?',
+        answer:
+          'Listings include grade or age guidance, learning area, publisher or author details, and clear KES pricing.',
+      },
     ],
-    relatedCategorySlugs: ['textbooks', 'set-books', 'study-notes'],
+    relatedCategorySlugs: ['textbooks', 'set-books', 'study-notes', 'other-learning'],
     keywordsHint: ['educational ebooks Kenya', 'digital storybooks', 'school readers'],
   },
   {
@@ -875,6 +1012,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/learner-courses',
     label: 'Learner E-Courses',
     shortLabel: 'Learner Courses',
+    alwaysIndexable: true,
     seoTitle: 'Online E-Courses for Learners Kenya | Mwalimu Hub Library',
     seoDescription:
       'Join structured online e-courses covering study skills, digital literacy, and CBC subject mastery for Kenyan learners on Mwalimu Hub Library.',
@@ -890,14 +1028,27 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Core CBC subjects, digital literacy, and exam preparation skills.',
     purchaseHowTo:
       'Review the syllabus and KES fee, sign in with your Library email, and click Join a Course to enrol via M-Pesa.',
+    sections: [
+      {
+        heading: 'Guided Self-Paced Learning Beyond Static PDFs',
+        paragraphs: [
+          'Learner E-Courses organize concepts into clear sequential lessons so students can move at their own pace, revisit difficult sections, and build confident study habits with transparent parent oversight.',
+        ],
+      },
+    ],
     faqs: [
       {
         question: 'Do learner courses work on mobile devices?',
         answer:
           'Yes. Courses open directly inside the Mwalimu Hub Library viewer across phones and computers.',
       },
+      {
+        question: 'Are learner course accounts separate from school exam records?',
+        answer:
+          'Yes. Public Library enrolment uses a separate Library email login and never exposes private school records or exam results.',
+      },
     ],
-    relatedCategorySlugs: ['online-courses', 'study-notes', 'revision-resources'],
+    relatedCategorySlugs: ['online-courses', 'study-notes', 'revision-resources', 'ebooks'],
     keywordsHint: ['learner e-courses Kenya', 'online revision courses', 'CBC digital learning'],
   },
   {
@@ -907,6 +1058,7 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     path: '/library/other-learning',
     label: 'Other Learning Materials',
     shortLabel: 'Other Learning',
+    alwaysIndexable: true,
     seoTitle: 'Other Learning Materials Kenya | Mwalimu Hub Library',
     seoDescription:
       'Explore supplementary worksheets, career guidance booklets, and general learning materials on Mwalimu Hub Library.',
@@ -922,14 +1074,27 @@ export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryConfig[] = [
     learningAreasSummary: 'Life skills, career guidance, enrichment reading, and general education.',
     purchaseHowTo:
       'Preview descriptions without signing in and unlock materials inside the protected in-app reader.',
-    faqs: [
+    sections: [
       {
-        question: 'Are listings reviewed before being indexed on Google?',
-        answer:
-          'Yes. Only published resources appear publicly, and category pages stay excluded from search indexing while empty.',
+        heading: 'Enrichment, Life Skills & Career Guidance Resources',
+        paragraphs: [
+          'Holistic education reaches beyond core examinable subjects. This section gathers supplementary worksheets, mentorship handbooks, career pathway booklets, and general reference guides as approved contributors publish them.',
+        ],
       },
     ],
-    relatedCategorySlugs: ['ebooks', 'study-notes', 'revision-resources'],
+    faqs: [
+      {
+        question: 'Are listings reviewed before appearing publicly?',
+        answer:
+          'Yes. Only approved, published resources appear in the Public Library catalog, and pending or rejected submissions remain hidden.',
+      },
+      {
+        question: 'What types of materials belong in Other Learning Materials?',
+        answer:
+          'Life-skills guides, career exploration booklets, enrichment worksheets, club handbooks, and cross-cutting educational references.',
+      },
+    ],
+    relatedCategorySlugs: ['ebooks', 'study-notes', 'revision-resources', 'learner-courses'],
     keywordsHint: ['learning materials Kenya', 'supplementary worksheets', 'career guidance booklets'],
   },
 ] as const;

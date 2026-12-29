@@ -4,18 +4,29 @@
 
 ## Main Public Pages
 
-- Homepage: https://mwalimuhubtool.online/
-- About: https://mwalimuhubtool.online/about
-- Contact: https://mwalimuhubtool.online/contact
-- Library: https://mwalimuhubtool.online/library
-- CBC Schemes of Work: https://mwalimuhubtool.online/library/schemes-of-work
-- CBC Lesson Plans: https://mwalimuhubtool.online/library/lesson-plans
-- Wafula AI: https://mwalimuhubtool.online/wafula
-- Results portal lookup: https://mwalimuhubtool.online/results
-- Parent results landing: https://mwalimuhubtool.online/results-portal
-- Support: https://mwalimuhubtool.online/support
-- Privacy Policy: https://mwalimuhubtool.online/privacy
-- Terms & Conditions: https://mwalimuhubtool.online/terms
+- Homepage: https://www.mwalimuhubtool.online/
+- About: https://www.mwalimuhubtool.online/about
+- Contact: https://www.mwalimuhubtool.online/contact
+- Library: https://www.mwalimuhubtool.online/library
+- Teaching Resources: https://www.mwalimuhubtool.online/library/teaching-resources
+- Learning Resources: https://www.mwalimuhubtool.online/library/learning-resources
+- CBC Schemes of Work: https://www.mwalimuhubtool.online/library/schemes-of-work
+- CBC Lesson Plans: https://www.mwalimuhubtool.online/library/lesson-plans
+- Revision Papers: https://www.mwalimuhubtool.online/library/revision-resources
+- Marking Schemes: https://www.mwalimuhubtool.online/library/marking-schemes
+- Study Notes: https://www.mwalimuhubtool.online/library/study-notes
+- E-Books: https://www.mwalimuhubtool.online/library/ebooks
+- Teacher Development: https://www.mwalimuhubtool.online/library/teacher-development
+- Teacher E-Courses: https://www.mwalimuhubtool.online/library/teacher-courses
+- Learner E-Courses: https://www.mwalimuhubtool.online/library/learner-courses
+- Online Courses: https://www.mwalimuhubtool.online/library/online-courses
+- Other Learning Materials: https://www.mwalimuhubtool.online/library/other-learning
+- Wafula AI: https://www.mwalimuhubtool.online/wafula
+- Results portal lookup: https://www.mwalimuhubtool.online/results
+- Parent results landing: https://www.mwalimuhubtool.online/results-portal
+- Support: https://www.mwalimuhubtool.online/support
+- Privacy Policy: https://www.mwalimuhubtool.online/privacy
+- Terms & Conditions: https://www.mwalimuhubtool.online/terms
 
 ## Educational Resources
 
@@ -24,10 +35,10 @@ Mwalimu Hub Library provides teaching and learning resources for Kenyan CBC scho
 - Lesson plans.
 - Teaching notes.
 - Textbooks and set books.
-- Past papers.
+- Past papers and marking schemes.
 - Termly examinations.
-- Revision materials.
-- Educational e-courses.
+- Revision materials and study notes.
+- E-books and educational e-courses.
 
 ## Access Boundaries
 
