@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -168,9 +167,9 @@ function ConstellationBackdrop() {
 }
 
 const INPUT_CLASS =
-  'w-full !h-[44px] !min-h-[44px] !rounded-full !border !border-[#e7e1d2] !bg-transparent dark:!bg-transparent hover:!border-[#d6cebc] focus:!border-[#c9c2ae] focus:!bg-white/70 dark:focus:!bg-white/70 !text-[#181510] dark:!text-[#181510] placeholder:!text-[#a69f8f] dark:placeholder:!text-[#a69f8f] !text-[13.5px] !font-medium !px-[18px] !shadow-none focus-visible:!outline-none focus-visible:!ring-4 focus-visible:!ring-[#141414]/5 transition-[border-color,box-shadow,background-color] duration-200';
+  'w-full !h-[38px] !min-h-[38px] !rounded-full !border !border-[#e7e1d2] !bg-transparent dark:!bg-transparent hover:!border-[#d6cebc] focus:!border-[#c9c2ae] focus:!bg-white/70 dark:focus:!bg-white/70 !text-[#181510] dark:!text-[#181510] placeholder:!text-[#a69f8f] dark:placeholder:!text-[#a69f8f] !text-[13px] !font-medium !px-[15px] !shadow-none focus-visible:!outline-none focus-visible:!ring-4 focus-visible:!ring-[#141414]/5 transition-[border-color,box-shadow,background-color] duration-200';
 
-const LABEL_CLASS = 'block text-[12.5px] font-bold text-[#2a2620] mb-1.5';
+const LABEL_CLASS = 'block text-[11.5px] font-bold text-[#2a2620] mb-1';
 
 export function SignInScreen() {
   const { signIn, requestPasswordReset, returnToPath } = useAuth();
@@ -215,9 +214,7 @@ export function SignInScreen() {
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
   const [reducedMotion, setReducedMotion] = useState(false);
 
-  // Height-lock state prevents vertical jump when switching Sign In <-> Reset Password
   const cardRef = useRef<HTMLElement | null>(null);
-  const [lockedMinHeight, setLockedMinHeight] = useState<number | undefined>(undefined);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -269,44 +266,6 @@ export function SignInScreen() {
     return () => window.clearTimeout(timer);
   }, [formError]);
 
-  const measureHeight = useCallback(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    // Grow-only lock keeps the card height steady across Sign In <-> Reset toggles on desktop
-    if (window.innerWidth < 1024) {
-      setLockedMinHeight(undefined);
-      return;
-    }
-    const natural = el.scrollHeight;
-    setLockedMinHeight((prev) => (prev === undefined || natural > prev ? natural : prev));
-  }, []);
-
-  useLayoutEffect(() => {
-    measureHeight();
-  }, [measureHeight, mode, otpSent, contactHeadNotice]);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    const handleResize = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (window.innerWidth < 1024) {
-          setLockedMinHeight(undefined);
-        } else {
-          setLockedMinHeight(undefined);
-          window.requestAnimationFrame(measureHeight);
-        }
-      }, 150);
-    };
-    window.addEventListener('resize', handleResize);
-    if (document.fonts?.ready) {
-      document.fonts.ready.then(measureHeight).catch(() => {});
-    }
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('resize', handleResize);
-    };
-  }, [measureHeight]);
 
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -471,15 +430,14 @@ export function SignInScreen() {
   const activeSlide = CAROUSEL_SLIDES[slideIndex] ?? CAROUSEL_SLIDES[0];
 
   return (
-    <div className="min-h-dvh w-full flex items-center justify-center p-4 sm:p-7 bg-[#f6f1e6] text-[#181510] relative overflow-x-hidden font-[var(--font-display)]">
+    <div className="min-h-dvh w-full flex items-center justify-center p-2.5 sm:p-4 lg:p-5 bg-[#f6f1e6] text-[#181510] relative overflow-x-hidden font-[var(--font-display)]">
       <ConstellationBackdrop />
 
       <main
         ref={cardRef}
-        style={lockedMinHeight ? { minHeight: `${lockedMinHeight}px` } : undefined}
-        className="relative z-10 w-full max-w-[560px] lg:max-w-[880px] bg-[#fcfaf5] rounded-[28px] grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6 lg:gap-11 p-5 sm:p-9 shadow-[0_30px_70px_-25px_rgba(90,80,50,0.35)] rise"
+        className="relative z-10 w-full max-w-[520px] lg:max-w-[820px] bg-[#fcfaf5] rounded-[22px] grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-4 lg:gap-7 p-3.5 sm:p-5 lg:p-6 shadow-[0_24px_56px_-22px_rgba(90,80,50,0.32)] rise"
       >
-        {/* Left column: height-matched media carousel */}
+        {/* Left column: proportional media carousel */}
         <section
           aria-label="Mwalimu Hub highlights"
           onPointerEnter={(e) => {
@@ -488,7 +446,7 @@ export function SignInScreen() {
           onPointerLeave={(e) => {
             if (e.pointerType === 'mouse') setCarouselPaused(false);
           }}
-          className="relative rounded-[24px] overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[460px] h-full"
+          className="relative rounded-[18px] overflow-hidden min-h-[160px] sm:min-h-[210px] lg:min-h-[340px] h-full"
           style={{ background: activeSlide.fallbackGradient }}
         >
           {CAROUSEL_SLIDES.map((slide, idx) => {
@@ -542,11 +500,11 @@ export function SignInScreen() {
           })}
 
           {/* Measured bottom contrast scrim */}
-          <div className="absolute inset-0 z-[2] flex flex-col justify-end p-[22px] pb-[42px] bg-gradient-to-t from-[#161006]/82 via-[#161006]/28 to-transparent text-white">
-            <p className="text-[15px] font-medium leading-[1.35] text-white/95 whitespace-pre-line">
+          <div className="absolute inset-0 z-[2] flex flex-col justify-end p-4 pb-9 bg-gradient-to-t from-[#161006]/82 via-[#161006]/28 to-transparent text-white">
+            <p className="text-[13.5px] font-medium leading-[1.3] text-white/95 whitespace-pre-line">
               {activeSlide.lead}
             </p>
-            <p className="text-[27px] font-extrabold tracking-[0.2px] leading-tight text-[#f2a93b] mt-2">
+            <p className="text-[22px] font-extrabold tracking-[0.2px] leading-tight text-[#f2a93b] mt-1.5">
               {activeSlide.brand}
             </p>
           </div>
@@ -582,12 +540,12 @@ export function SignInScreen() {
           </div>
         </section>
 
-        {/* Right column: height-locked authentication & public-access panel */}
-        <section className="flex flex-col justify-center py-1 lg:py-2 lg:pr-3 max-w-[500px] w-full mx-auto">
+        {/* Right column: compact authentication & public-access panel */}
+        <section className="flex flex-col justify-center py-0.5 lg:py-1 lg:pr-1 max-w-[460px] w-full mx-auto">
           {/* Brand wordmark */}
-          <div className="flex items-center justify-center gap-2.5">
-            <MwalimuCreamLogo className="h-7 w-auto shrink-0 select-none" />
-            <span className="text-[15.5px] font-extrabold tracking-tight text-[#181510]">
+          <div className="flex items-center justify-center gap-2">
+            <MwalimuCreamLogo className="h-6 w-auto shrink-0 select-none" />
+            <span className="text-[15px] font-extrabold tracking-tight text-[#181510]">
               Mwalimu Hub
             </span>
           </div>
@@ -596,14 +554,14 @@ export function SignInScreen() {
           <div
             role="tablist"
             aria-label="Account access mode"
-            className="mt-5 mx-auto w-max flex items-center gap-1 p-1 border border-[#e7e1d2] rounded-full bg-[#fcfaf5]"
+            className="mt-3 mx-auto w-max flex items-center gap-1 p-0.5 border border-[#e7e1d2] rounded-full bg-[#fcfaf5]"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'signin'}
               onClick={() => switchMode('signin')}
-              className={`!min-h-[36px] h-[36px] px-5 sm:px-6 rounded-full border-0 text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+              className={`!min-h-[32px] h-[32px] px-4 sm:px-5 rounded-full border-0 text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
                 mode === 'signin'
                   ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
                   : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
@@ -616,7 +574,7 @@ export function SignInScreen() {
               role="tab"
               aria-selected={mode === 'forgot'}
               onClick={() => switchMode('forgot')}
-              className={`!min-h-[36px] h-[36px] px-5 sm:px-6 rounded-full border-0 text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+              className={`!min-h-[32px] h-[32px] px-4 sm:px-5 rounded-full border-0 text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
                 mode === 'forgot'
                   ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
                   : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
@@ -626,64 +584,64 @@ export function SignInScreen() {
             </button>
           </div>
 
-          <h1 className="text-center text-[15.5px] font-bold text-[#181510] mt-5 mb-5 [text-wrap:balance]">
+          <h1 className="text-center text-[14px] font-bold text-[#181510] mt-3 mb-2.5 [text-wrap:balance]">
             {mode === 'signin'
               ? 'CBC school workspace, resources & Wafula AI'
               : 'Reset your school account password'}
           </h1>
 
           {/* Public access quick row (mirrors reference rounded icon-badge buttons) */}
-          <p className="text-[12.5px] font-bold text-[#181510] mb-2.5">
+          <p className="text-[11.5px] font-bold text-[#181510] mb-1.5">
             Explore without school login
           </p>
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-2">
             <Link
               to="/library"
-              className="flex-1 min-w-0 !min-h-[46px] h-[46px] flex items-center justify-center gap-2.5 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[12px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+              className="flex-1 min-w-0 !min-h-[38px] h-[38px] flex items-center justify-center gap-2 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11.5px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
             >
               <span
                 aria-hidden="true"
-                className="w-[26px] h-[26px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+                className="w-[22px] h-[22px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
               >
-                <BookOpen className="w-3.5 h-3.5" />
+                <BookOpen className="w-3 h-3" />
               </span>
               <span>Public Library</span>
             </Link>
             <Link
               to="/wafula"
-              className="flex-1 min-w-0 !min-h-[46px] h-[46px] flex items-center justify-center gap-2.5 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[12px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+              className="flex-1 min-w-0 !min-h-[38px] h-[38px] flex items-center justify-center gap-2 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11.5px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
             >
               <span
                 aria-hidden="true"
-                className="w-[26px] h-[26px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+                className="w-[22px] h-[22px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
+                <MessageCircle className="w-3 h-3" />
               </span>
               <span>Wafula AI</span>
             </Link>
           </div>
 
           {/* Unboxed teacher store quick links (separate from school login) */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] font-semibold text-[#6e675a]">
-            <Link to="/library/schemes-of-work" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[#6e675a]">
+            <Link to="/library/schemes-of-work" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               CBC Schemes of Work
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/library/lesson-plans" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+            <Link to="/library/lesson-plans" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               CBC Lesson Plans
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/library/past-papers" className="!min-h-[28px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+            <Link to="/library/past-papers" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               Past Papers
             </Link>
           </div>
-          <p className="text-center text-[10.5px] font-medium text-[#7b7466] mt-0.5">
+          <p className="text-center text-[10px] font-medium text-[#7b7466] mt-0.5">
             Public Library uses email sign-in with M-Pesa / SMS — separate from school login.
           </p>
 
           {/* Hairline OR divider */}
-          <div className="relative border-t border-[#e7e1d2] my-5" role="separator">
-            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-[#fcfaf5] px-3 text-[10.5px] font-bold tracking-[0.6px] text-[#5e584c] uppercase">
+          <div className="relative border-t border-[#e7e1d2] my-3" role="separator">
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-[#fcfaf5] px-2.5 text-[10px] font-bold tracking-[0.6px] text-[#5e584c] uppercase">
               Or school account
             </span>
           </div>
@@ -713,9 +671,8 @@ export function SignInScreen() {
             </div>
           )}
 
-          {/* Height-locked form area */}
           {mode === 'signin' ? (
-            <form onSubmit={handleSignIn} className="space-y-3.5" noValidate>
+            <form onSubmit={handleSignIn} className="space-y-2.5" noValidate>
               <div>
                 <label htmlFor="signin-username" className={LABEL_CLASS}>
                   Username
@@ -793,11 +750,11 @@ export function SignInScreen() {
                 </div>
               )}
 
-              <div className="pt-1 flex flex-col items-center gap-2">
+              <div className="pt-0.5 flex flex-col items-center gap-1.5">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-[168px] !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)] disabled:opacity-70 disabled:hover:translate-y-0 text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color,opacity] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+                  className="w-[160px] !min-h-[38px] h-[38px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)] disabled:opacity-70 disabled:hover:translate-y-0 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color,opacity] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
                 >
                   {submitting && (
                     <span
@@ -1098,7 +1055,7 @@ export function SignInScreen() {
           {/* Quiet legal & utility footer */}
           <footer
             aria-label="Mwalimu Hub information"
-            className="mt-5 text-center text-[10.5px] font-medium text-[#7b7466] leading-relaxed"
+            className="mt-3 text-center text-[10px] font-medium text-[#7b7466] leading-snug"
           >
             <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
               <Link to="/about" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">

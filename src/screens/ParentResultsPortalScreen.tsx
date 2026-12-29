@@ -296,23 +296,23 @@ export function ParentResultsPortalScreen() {
   const showScoresColumn = Boolean(result && !result.exam.levelsOnly);
 
   return (
-    <div className="min-h-dvh bg-[#f3f4f6] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col px-3 sm:px-6 py-6 sm:py-10">
-      <main className="flex-1 w-full max-w-[780px] mx-auto flex flex-col justify-start gap-5">
+    <div className="min-h-dvh bg-[#f3f4f6] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col px-3 sm:px-5 py-3 sm:py-5">
+      <main className="flex-1 w-full max-w-[760px] mx-auto flex flex-col justify-start gap-3">
         {/* Clean Official Centered Result Sheet (matching KNEC KJSEA layout) */}
-        <section className="w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-[0_2px_14px_rgba(15,23,42,0.05)] px-5 sm:px-10 py-7 sm:py-9 space-y-6">
+        <section className="w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-[0_2px_14px_rgba(15,23,42,0.05)] px-4 sm:px-7 py-4 sm:py-6 space-y-4">
           {/* Plain Official Centered Header */}
-          <header className="flex flex-col items-center text-center gap-1.5">
+          <header className="flex flex-col items-center text-center gap-1">
             {activeSchoolMeta?.schoolBadge ? (
               <img
                 src={activeSchoolMeta.schoolBadge}
                 alt={activeSchoolMeta.schoolName}
-                className="h-16 w-16 sm:h-[72px] sm:w-[72px] object-contain mb-1.5"
+                className="h-12 w-12 sm:h-14 sm:w-14 object-contain mb-1"
               />
             ) : (
               <ProductLogo
                 variant="icon"
-                className="!p-1.5 !rounded-xl mb-1.5 !border-0 !bg-transparent !shadow-none"
-                imgClassName="h-12 w-12 object-contain"
+                className="!p-1 !rounded-xl mb-1 !border-0 !bg-transparent !shadow-none"
+                imgClassName="h-10 w-10 object-contain"
               />
             )}
 

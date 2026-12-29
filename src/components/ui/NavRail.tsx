@@ -28,16 +28,16 @@ export function NavRail({
   return (
     <aside
       aria-label="Navigation rail"
-      className="hidden min-[600px]:flex min-[600px]:flex-col min-[600px]:fixed min-[600px]:inset-y-0 min-[600px]:left-0 min-[600px]:w-[88px] bg-white/94 backdrop-blur-xl border-r border-[rgba(30,64,145,0.08)] shadow-[4px_0_24px_-12px_rgba(30,64,145,0.12)] rounded-r-[28px] z-30 pt-safe pb-safe print:hidden"
+      className="hidden min-[600px]:flex min-[600px]:flex-col min-[600px]:fixed min-[600px]:inset-y-0 min-[600px]:left-0 min-[600px]:w-[76px] bg-white/94 backdrop-blur-xl border-r border-[rgba(30,64,145,0.08)] shadow-[4px_0_24px_-12px_rgba(30,64,145,0.12)] rounded-r-[22px] z-30 pt-safe pb-safe print:hidden"
     >
-      <div className="pt-4 pb-2 flex flex-col items-center">
+      <div className="pt-2.5 pb-1.5 flex flex-col items-center shrink-0">
         <NavLink
           to={homePath}
           aria-label={schoolName}
-          className="min-h-[48px] min-w-[48px] flex items-center justify-center rounded-2xl mh-bounce-tap"
+          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl mh-bounce-tap"
         >
           <SchoolBadge
-            size={44}
+            size={36}
             badge={schoolBadgeUrl}
             name={schoolName}
             initials={schoolInitials}
@@ -45,7 +45,7 @@ export function NavRail({
         </NavLink>
       </div>
 
-      <nav className="flex-1 flex flex-col items-center justify-center gap-2 px-1.5 overflow-y-auto">
+      <nav className="flex-1 min-h-0 flex flex-col items-center justify-center gap-1 px-1">
         {items.map((item) => {
           const active = isItemActive(item);
           return (
@@ -53,19 +53,19 @@ export function NavRail({
               key={item.to}
               to={item.to}
               end={item.end}
-              className="group w-full min-h-[56px] py-1 flex flex-col items-center justify-center gap-1 rounded-[18px] transition-all duration-200 mh-bounce-tap"
+              className="group w-full min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 rounded-[14px] transition-all duration-200 mh-bounce-tap"
             >
               <span
-                className={`h-[36px] w-[58px] rounded-[16px] flex items-center justify-center transition-all duration-200 ease-in-out ${
+                className={`h-[30px] w-[48px] rounded-[12px] flex items-center justify-center transition-all duration-200 ease-in-out ${
                   active
                     ? 'mh-nav-spring bg-[rgba(var(--mh-primary-rgb),0.13)] text-[var(--mh-primary)] shadow-[0_6px_16px_-8px_rgba(var(--mh-primary-rgb),0.38)]'
                     : 'text-[var(--mh-muted)] group-hover:bg-[#edf5ff] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
-                <MaterialSymbol name={item.icon} filled={active} size={23} />
+                <MaterialSymbol name={item.icon} filled={active} size={20} />
               </span>
               <span
-                className={`text-[11px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full px-1 transition-colors duration-200 ${
+                className={`text-[10.5px] font-extrabold font-[var(--font-head)] leading-none truncate max-w-full px-0.5 transition-colors duration-200 ${
                   active ? 'text-[var(--mh-primary)]' : 'text-[var(--mh-muted)] group-hover:text-[var(--mh-primary)]'
                 }`}
               >
@@ -76,13 +76,13 @@ export function NavRail({
         })}
       </nav>
 
-      <div className="pb-4 pt-2 flex flex-col items-center gap-1.5">
+      <div className="pb-2.5 pt-1.5 flex flex-col items-center gap-1 shrink-0">
         <ProductLogo
           variant="icon"
-          className="!p-1.5 !rounded-[12px] shadow-xs"
-          imgClassName="h-6 w-6 object-contain select-none"
+          className="!p-1 !rounded-[10px] shadow-xs"
+          imgClassName="h-5 w-5 object-contain select-none"
         />
-        <span className="text-[10px] font-extrabold font-[var(--font-head)] text-[var(--mh-muted)] text-center leading-tight px-1">
+        <span className="text-[9.5px] font-extrabold font-[var(--font-head)] text-[var(--mh-muted)] text-center leading-tight px-1">
           Mwalimu Hub
         </span>
       </div>

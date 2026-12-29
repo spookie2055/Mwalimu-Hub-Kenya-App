@@ -39,8 +39,8 @@
   --mh-shadow: 0 2px 6px rgba(30, 64, 145, .04), 0 12px 28px -10px rgba(30, 64, 145, .11), 0 20px 44px -18px rgba(var(--mh-primary-rgb), .12);
   --mh-shadow-sm: 0 2px 4px rgba(30, 64, 145, .04), 0 6px 14px -6px rgba(30, 64, 145, .09);
   --mh-glow: 0 0 24px -4px rgba(var(--mh-primary-rgb), .30);
-  --mh-radius: 24px;
-  --mh-radius-sm: 18px;
+  --mh-radius: 18px;
+  --mh-radius-sm: 14px;
   --font-head: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-body: 'Nunito Variable', 'Nunito', system-ui, sans-serif;
 
@@ -107,20 +107,15 @@
 }
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     scroll-behavior: smooth;
-  }
-
-  @media (min-width: 1024px) {
-    html {
-      font-size: 106.25%;
-    }
-  }
-
-  @media (min-width: 1440px) {
-    html {
-      font-size: 112.5%;
-    }
+    font-size: 16px;
   }
 
   html,
@@ -133,8 +128,8 @@
 
   body {
     font-family: var(--font-body);
-    font-size: 15px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.42;
     font-weight: 600;
     color: var(--mh-text);
     background:
@@ -161,7 +156,7 @@
   [role="button"] {
     font-family: var(--font-head);
     -webkit-tap-highlight-color: rgba(var(--mh-primary-rgb), .14);
-    min-height: 44px;
+    min-height: 36px;
     user-select: none;
     -webkit-user-select: none;
     touch-action: manipulation;
@@ -170,17 +165,25 @@
   input,
   select,
   textarea {
-    font: 600 16px var(--font-body);
-    min-height: 52px;
+    font: 600 14px var(--font-body);
+    min-height: 40px;
     max-width: 100%;
     min-width: 0;
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1.5px solid var(--mh-line-strong);
     background: #f5f8fd;
     color: var(--mh-text);
-    padding: 0 14px;
+    padding: 0 12px;
     box-shadow: inset 0 1px 2px rgba(13, 27, 94, .06), 0 1px 0 rgba(255, 255, 255, .85);
     transition: border-color .22s ease, box-shadow .24s ease, background-color .22s ease;
+  }
+
+  @media (max-width: 639px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   input::placeholder,
@@ -195,7 +198,7 @@
   }
 
   textarea {
-    padding: 12px 14px;
+    padding: 9px 12px;
   }
 
   input[type="checkbox"],
@@ -293,10 +296,10 @@
   max-width: 100%;
   background: linear-gradient(180deg, var(--mh-primary-2), var(--mh-primary));
   color: var(--mh-primary-fg, #ffffff);
-  font: 800 15px var(--font-head);
-  min-height: 50px;
-  padding: 0 20px;
-  border-radius: 16px;
+  font: 800 13.5px var(--font-head);
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 13px;
   box-shadow:
     0 8px 20px -8px rgba(var(--mh-primary-rgb), .42),
     inset 0 1px 0 rgba(255, 255, 255, .28);
@@ -375,10 +378,10 @@
   max-width: 100%;
   background: rgba(var(--mh-primary-rgb), .11);
   color: var(--mh-primary);
-  font: 800 14px var(--font-head);
-  min-height: 46px;
-  padding: 0 16px;
-  border-radius: 14px;
+  font: 800 13px var(--font-head);
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 12px;
   border: 1.5px solid rgba(var(--mh-primary-rgb), .18);
   box-shadow: 0 2px 6px -2px rgba(13, 27, 94, .12);
   display: inline-flex;
@@ -423,8 +426,8 @@
     radial-gradient(320px 220px at 0% 100%, rgba(var(--mh-gold-rgb), .32), transparent 65%),
     linear-gradient(155deg, var(--mh-navy), var(--mh-primary) 68%, var(--mh-primary-2));
   color: #fff;
-  border-radius: 0 0 34px 34px;
-  padding: max(18px, env(safe-area-inset-top)) 20px 64px;
+  border-radius: 0 0 24px 24px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 32px;
   box-shadow:
     var(--mh-shadow),
     0 12px 34px -14px rgba(var(--mh-primary-rgb), .52);
@@ -551,8 +554,8 @@
 }
 
 .mh-chip {
-  min-height: 38px;
-  height: 38px;
+  min-height: 32px;
+  height: 32px;
 }
 
 .skeleton {

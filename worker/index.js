@@ -1245,13 +1245,15 @@ export default {
 
       if (url.pathname === '/api/app/release-approval' && request.method === 'GET') {
         const githubRepo = typeof env?.GITHUB_REPO === 'string' ? env.GITHUB_REPO.trim() : '';
+        const rawApk = typeof env?.APK_DOWNLOAD_URL === 'string' ? env.APK_DOWNLOAD_URL.trim() : '';
+        const safeApk = /^https:\/\/[^\s]+$/i.test(rawApk) ? rawApk : '';
         return jsonResponse(
           {
             githubRepo,
-            customApkUrl: '',
+            customApkUrl: safeApk,
             approvedVersion: '',
             approvedTag: '',
-            approvedApkUrl: '',
+            approvedApkUrl: safeApk,
             approvedNotes: '',
             approvedBy: '',
             approvedById: '',
@@ -1267,15 +1269,19 @@ export default {
         const repoParam = (url.searchParams.get('repo') || '').trim();
         const envRepo = typeof env?.GITHUB_REPO === 'string' ? env.GITHUB_REPO.trim() : '';
         const repo = repoParam || envRepo || null;
+        const rawApk = typeof env?.APK_DOWNLOAD_URL === 'string' ? env.APK_DOWNLOAD_URL.trim() : '';
+        const fallbackApkUrl = /^https:\/\/[^\s]+$/i.test(rawApk) ? rawApk : null;
+        const rawCanonical = typeof env?.APP_CANONICAL_URL === 'string' ? env.APP_CANONICAL_URL.trim().replace(/\/+$/, '') : '';
+        const appUrl = /^https:\/\/[^\s]+$/i.test(rawCanonical) ? rawCanonical : url.origin;
         return jsonResponse(
           {
             currentVersion: typeof env?.APP_VERSION === 'string' && env.APP_VERSION.trim() ? env.APP_VERSION.trim() : '1.0.0',
-            appUrl: url.origin,
+            appUrl,
             repoConfigured: Boolean(repo),
             repo,
             latestRelease: null,
             latestCommit: null,
-            fallbackApkUrl: null,
+            fallbackApkUrl,
             localApkAvailable: false,
             isNewerAvailable: false,
           },

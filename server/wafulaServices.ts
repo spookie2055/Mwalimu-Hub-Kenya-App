@@ -375,6 +375,7 @@ export async function runResearchEngine(params: {
 export function getVoiceAdapterStatus() {
   const sttProvider = (process.env.WAFULA_STT_PROVIDER || 'browser').trim().toLowerCase();
   const ttsProvider = (process.env.WAFULA_TTS_PROVIDER || 'browser').trim().toLowerCase();
+  const voiceId = (process.env.WAFULA_VOICE_ID || '').trim().slice(0, 120);
   const sttConfigured = sttProvider !== 'browser' && Boolean(process.env.WAFULA_STT_API_KEY?.trim());
   const ttsConfigured = ttsProvider !== 'browser' && Boolean(process.env.WAFULA_TTS_API_KEY?.trim());
   return {
@@ -382,6 +383,8 @@ export function getVoiceAdapterStatus() {
     ttsProvider: ttsConfigured ? ttsProvider : 'browser_speech_synthesis',
     sttExternalConfigured: sttConfigured,
     ttsExternalConfigured: ttsConfigured,
+    voiceIdConfigured: Boolean(voiceId),
+    ...(voiceId && ttsConfigured ? { voiceId } : {}),
     supportedLanguages: [
       { code: 'en', label: 'English (Kenya / UK)' },
       { code: 'sw', label: 'Kiswahili' },

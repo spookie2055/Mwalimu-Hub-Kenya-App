@@ -223,15 +223,15 @@ export function LearnOverviewScreen() {
           }
         />
 
-        <div className="mt-4 px-3 sm:px-4 lg:px-6 max-w-[1520px] mx-auto space-y-5">
+        <div className="mt-2.5 px-2.5 sm:px-3.5 lg:px-4 max-w-[1440px] mx-auto space-y-3">
           {/* Friendly illustrated Continue Learning + GoalRing companion row */}
           <div
-            className={`grid grid-cols-1 gap-4 ${
-              showProfileGoalCard ? 'lg:grid-cols-[1fr_290px]' : ''
+            className={`grid grid-cols-1 gap-2.5 ${
+              showProfileGoalCard ? 'lg:grid-cols-[1fr_250px]' : ''
             }`}
           >
-            <div className="rounded-[26px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 mh-card-lift">
-              <div className="h-[92px] w-full sm:w-[144px] rounded-[20px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
+            <div className="rounded-[18px] bg-gradient-to-r from-[#e3f1ff] via-[#ecf6ff] to-[#f4f9ff] border border-white shadow-[0_10px_28px_-14px_rgba(30,64,145,0.16)] p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center gap-3 mh-card-lift">
+              <div className="h-[68px] w-full sm:w-[112px] rounded-[14px] overflow-hidden shrink-0 bg-[#dceeff] border-2 border-white shadow-[0_8px_20px_-10px_rgba(30,64,145,0.22)]">
                 <img
                   src={MASCOT_ASSETS.studyBuddy}
                   alt="Sunny school courtyard with open storybook"
@@ -239,19 +239,19 @@ export function LearnOverviewScreen() {
                   className="h-full w-full object-cover select-none"
                 />
               </div>
-              <div className="min-w-0 flex-1 space-y-2 w-full">
+              <div className="min-w-0 flex-1 space-y-1.5 w-full">
                 <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--mh-primary)]">
+                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--mh-primary)]">
                     {todayLessons.length > 0 ? 'Up next today' : 'Continue learning'}
                   </p>
-                  <p className="font-[var(--font-head)] text-[17px] font-extrabold text-[var(--mh-navy)] truncate">
+                  <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)] truncate">
                     {todayLessons.length > 0
                       ? todayLessons[0].subject
                       : dueSoonAssignments.length > 0
                       ? String(dueSoonAssignments[0].body?.title ?? 'Your assignments')
                       : 'Explore your library & tasks'}
                   </p>
-                  <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">
+                  <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] truncate">
                     {todayLessons.length > 0
                       ? [todayLessons[0].time, formatSubjectRoleLabel(todayLessons[0].subject)].filter(Boolean).join(' · ')
                       : `${dueSoonAssignments.length} upcoming ${
@@ -260,14 +260,14 @@ export function LearnOverviewScreen() {
                   </p>
                 </div>
                 {showProfileGoalCard && (
-                  <div className="flex items-center gap-3">
-                    <div className="h-2 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-1.5 flex-1 rounded-full bg-white/90 overflow-hidden shadow-inner">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[var(--mh-primary-2)] to-[var(--mh-primary)] transition-all duration-700"
                         style={{ width: `${Math.max(8, goalPercent)}%` }}
                       />
                     </div>
-                    <span className="num text-xs font-extrabold text-[var(--mh-navy)] shrink-0">
+                    <span className="num text-[11.5px] font-extrabold text-[var(--mh-navy)] shrink-0">
                       {goalPercent}%
                     </span>
                   </div>
@@ -275,7 +275,7 @@ export function LearnOverviewScreen() {
               </div>
               <Link
                 to={dueSoonAssignments.length > 0 ? '/learn/assignments' : '/learn/library'}
-                className="btn-primary !min-h-[44px] !rounded-full !px-5 !text-xs shrink-0 w-full sm:w-auto mh-bounce-tap"
+                className="btn-primary !min-h-[36px] !rounded-full !px-4 !text-[12px] shrink-0 w-full sm:w-auto mh-bounce-tap"
               >
                 <span>Open</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -284,22 +284,22 @@ export function LearnOverviewScreen() {
 
             {showProfileGoalCard && (
               <GlassCard
-                padding="md"
-                className="!rounded-[26px] flex items-center gap-4 border border-white/90 mh-card-lift"
+                padding="sm"
+                className="!rounded-[18px] flex items-center gap-3 border border-white/90 mh-card-lift"
               >
                 <GoalRing
                   percent={goalPercent}
-                  size={96}
-                  strokeWidth={9}
+                  size={74}
+                  strokeWidth={7}
                   valueText={goalValueText}
                   caption={goalCaption}
-                  icon={<Sparkles className="h-3.5 w-3.5 text-[var(--mh-gold)]" aria-hidden="true" />}
+                  icon={<Sparkles className="h-3 w-3 text-[var(--mh-gold)]" aria-hidden="true" />}
                 />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-[var(--font-head)] text-[15px] font-extrabold text-[var(--mh-navy)]">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="font-[var(--font-head)] text-[14px] font-extrabold text-[var(--mh-navy)]">
                     Your Goal
                   </p>
-                  <p className="text-xs font-semibold text-[var(--mh-muted)] leading-snug">
+                  <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] leading-snug">
                     {goalPercent >= 100
                       ? 'Awesome job — all caught up!'
                       : hasDueTasks
@@ -504,9 +504,9 @@ export function LearnOverviewScreen() {
 
           {/* Direct Wafula Career Guidance illustrated highlight card */}
           <Link to="/learn/career" className="block min-w-0">
-            <div className="rounded-[26px] bg-gradient-to-r from-[#e0f0ff] via-[#eef6ff] to-[#f4f2ff] border border-white shadow-[0_12px_28px_-14px_rgba(30,64,145,0.16)] p-4 flex items-center justify-between gap-3 mh-card-lift">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-16 w-16 rounded-[20px] overflow-hidden shrink-0 bg-[#e4f2ff] border-2 border-white shadow-[0_8px_18px_-8px_rgba(30,64,145,0.22)] mh-float-slow">
+            <div className="rounded-[18px] bg-gradient-to-r from-[#e0f0ff] via-[#eef6ff] to-[#f4f2ff] border border-white shadow-[0_12px_28px_-14px_rgba(30,64,145,0.16)] p-3 flex items-center justify-between gap-2.5 mh-card-lift">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-12 w-12 rounded-[14px] overflow-hidden shrink-0 bg-[#e4f2ff] border-2 border-white shadow-[0_8px_18px_-8px_rgba(30,64,145,0.22)] mh-float-slow">
                   <img
                     src={MASCOT_ASSETS.celebrateGift}
                     alt="Colorful gift box with golden stars"
@@ -515,15 +515,15 @@ export function LearnOverviewScreen() {
                   />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[15px] font-extrabold text-[var(--mh-navy)] truncate font-[var(--font-head)]">
+                  <p className="text-[14px] font-extrabold text-[var(--mh-navy)] truncate font-[var(--font-head)]">
                     Wafula Career Guidance
                   </p>
-                  <p className="text-xs font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
+                  <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] line-clamp-1 mt-0.5">
                     Explore CBC Senior School pathways &amp; career matches
                   </p>
                 </div>
               </div>
-              <span className="btn-primary !min-h-[42px] !rounded-full !px-4 text-xs shrink-0 inline-flex items-center gap-1 mh-bounce-tap">
+              <span className="btn-primary !min-h-[34px] !rounded-full !px-3.5 text-[11.5px] shrink-0 inline-flex items-center gap-1 mh-bounce-tap">
                 <span>Explore</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </span>

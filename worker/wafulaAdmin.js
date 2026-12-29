@@ -647,6 +647,7 @@ async function health(auth, env, corsHeaders) {
   ]);
   const sttProvider = cleanString(env.WAFULA_STT_PROVIDER || 'browser', 40).toLowerCase();
   const ttsProvider = cleanString(env.WAFULA_TTS_PROVIDER || 'browser', 40).toLowerCase();
+  const voiceId = cleanString(env.WAFULA_VOICE_ID || '', 120);
   const sttConfigured = sttProvider !== 'browser' && Boolean(safeEnvSecret(env, 'WAFULA_STT_API_KEY'));
   const ttsConfigured = ttsProvider !== 'browser' && Boolean(safeEnvSecret(env, 'WAFULA_TTS_API_KEY'));
   const settingsError = featureRes.ok ? '' : featureRes.response;
@@ -672,6 +673,8 @@ async function health(auth, env, corsHeaders) {
         ttsProvider: ttsConfigured ? ttsProvider : 'browser_speech_synthesis',
         sttExternalConfigured: sttConfigured,
         ttsExternalConfigured: ttsConfigured,
+        voiceIdConfigured: Boolean(voiceId),
+        ...(voiceId && ttsConfigured ? { voiceId } : {}),
         supportedLanguages: [
           { code: 'en', label: 'English (Kenya / UK)' },
           { code: 'sw', label: 'Kiswahili' },

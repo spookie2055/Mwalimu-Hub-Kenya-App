@@ -346,9 +346,9 @@ export function LibraryHubLayout({
   const activeNotes = activeItem ? notesByRes[activeItem.id] ?? [] : [];
 
   const leftSidebarBody = (
-    <div className="flex flex-col h-full p-4 gap-5 overflow-y-auto">
+    <div className="flex flex-col h-full min-h-0 p-3 gap-3.5">
       {/* Brand mark + Search */}
-      <div className="space-y-3.5">
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <Link to={brandHomeTo} className="flex items-center gap-2.5 min-w-0">
             <span className="h-9 w-9 rounded-full border-2 border-[#1e293b] bg-white inline-flex items-center justify-center shrink-0">
@@ -693,7 +693,7 @@ export function LibraryHubLayout({
         }`}
       >
         {/* LEFT SIDEBAR — Desktop */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-[248px] shrink-0 border-r border-slate-100 bg-white">
+        <aside className="hidden lg:flex lg:flex-col lg:w-[228px] shrink-0 border-r border-slate-100 bg-white">
           {leftSidebarBody}
         </aside>
 
@@ -704,16 +704,16 @@ export function LibraryHubLayout({
               className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs"
               onClick={() => setLeftDrawerOpen(false)}
             />
-            <div className="relative z-10 w-[280px] max-w-[85vw] bg-white h-full shadow-2xl">
+            <div className="relative z-10 w-[264px] max-w-[85vw] bg-white h-full shadow-2xl overflow-y-auto">
               {leftSidebarBody}
             </div>
           </div>
         )}
 
         {/* CENTER MAIN FEED */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#f8fbff]/75">
+        <main className="flex-1 min-h-0 min-w-0 flex flex-col bg-[#f8fbff]/75">
           {/* Top Navigation Bar with explicit Exit button + labeled navigation tabs */}
-          <div className="px-3 sm:px-6 pt-3 sm:pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-2.5 sm:px-4 pt-2 sm:pt-2.5 pb-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
@@ -798,7 +798,7 @@ export function LibraryHubLayout({
 
           {/* Circular Highlight Strip (matches story avatars row in reference) */}
           {highlights.length > 0 && (
-            <div className="px-4 sm:px-6 py-3 flex items-center gap-3.5 overflow-x-auto no-scrollbar border-b border-slate-100/80">
+            <div className="px-3 sm:px-4 py-2 flex items-center gap-2.5 overflow-x-auto no-scrollbar border-b border-slate-100/80">
               {highlights.map((h) => {
                 const active = activeHighlightId === h.id;
                 return (
@@ -806,21 +806,21 @@ export function LibraryHubLayout({
                     key={h.id}
                     type="button"
                     onClick={() => onHighlightChange(active && h.id !== 'all' ? 'all' : h.id)}
-                    className="flex flex-col items-center gap-1.5 shrink-0 group"
+                    className="flex flex-col items-center gap-1 shrink-0 group"
                   >
                     <span
-                      className={`h-12 w-12 sm:h-14 sm:w-14 rounded-full p-[2.5px] transition-transform ${
+                      className={`h-10 w-10 sm:h-11 sm:w-11 rounded-full p-[2px] transition-transform ${
                         active ? 'scale-105 bg-[#1e40af]' : h.ringClass
                       }`}
                     >
                       <span
-                        className={`h-full w-full rounded-full border-2 border-white inline-flex items-center justify-center text-xs font-black ${h.bgClass} ${h.textClass}`}
+                        className={`h-full w-full rounded-full border-2 border-white inline-flex items-center justify-center text-[11px] font-black ${h.bgClass} ${h.textClass}`}
                       >
                         {h.initials}
                       </span>
                     </span>
                     <span
-                      className={`text-[10.5px] font-bold max-w-[64px] truncate ${
+                      className={`text-[10px] font-bold max-w-[60px] truncate ${
                         active ? 'text-[#1e40af]' : 'text-slate-500 group-hover:text-slate-800'
                       }`}
                     >
@@ -832,11 +832,11 @@ export function LibraryHubLayout({
             </div>
           )}
 
-          {subHeaderSlot && <div className="px-4 sm:px-6 pt-3">{subHeaderSlot}</div>}
-          {topBanner && <div className="px-4 sm:px-6 pt-3">{topBanner}</div>}
+          {subHeaderSlot && <div className="px-3 sm:px-4 pt-2">{subHeaderSlot}</div>}
+          {topBanner && <div className="px-3 sm:px-4 pt-2">{topBanner}</div>}
 
           {/* Feed Body */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+          <div className="flex-1 min-h-0 px-3 sm:px-4 py-3 space-y-3">
             {customCenterContent ? (
               customCenterContent
             ) : error ? (

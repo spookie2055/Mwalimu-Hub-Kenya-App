@@ -279,7 +279,7 @@ export function AppShell() {
   return (
     <AppShellContext.Provider value={appShellCtx}>
       <div className="min-h-dvh overflow-x-clip text-[var(--mh-text)] print:bg-white print:text-[#0d1b5e]">
-        {/* Left Navigation Rail (88px, >= 600px) — shown only where needed */}
+        {/* Left Navigation Rail (76px, >= 600px) — shown only where needed */}
         {!hideSideNav && (
           <NavRail
             items={primaryNav}
@@ -294,10 +294,10 @@ export function AppShell() {
         {/* Main Column */}
         <div
           className={`${
-            hideSideNav ? '' : 'min-[600px]:pl-[88px]'
+            hideSideNav ? '' : 'min-[600px]:pl-[76px]'
           } print:pl-0 flex flex-col min-h-dvh min-w-0`}
         >
-          {/* [UX] Non-Home Slim 56px Glass AppBar (hidden on Home and full-screen Library) */}
+          {/* [UX] Non-Home Slim 50px Glass AppBar (hidden on Home and full-screen Library) */}
           {!isHome && !isLibraryRoute && !isWafulaRoute && (
             <AppBar
               title={pageTitle}
@@ -307,20 +307,20 @@ export function AppShell() {
             />
           )}
 
-          {/* Scrollable Screen Body */}
+          {/* Screen Body */}
           <main
             className={
               isLibraryRoute
-                ? 'flex-1 min-w-0 p-0 w-full'
+                ? 'flex-1 min-h-0 min-w-0 p-0 w-full flex flex-col'
                 : isWafulaRoute
-                  ? 'flex-1 min-w-0 p-0 w-full'
+                  ? 'flex-1 min-h-0 min-w-0 p-0 w-full flex flex-col'
                   : isHome
-                    ? 'flex-1 min-w-0 p-0 pb-24 min-[600px]:pb-8 w-full'
-                    : 'flex-1 min-w-0 px-2.5 py-3.5 pb-24 sm:px-4 lg:px-5 min-[600px]:pb-8 max-w-[1640px] w-full mx-auto'
+                    ? 'flex-1 min-h-0 min-w-0 p-0 pb-20 min-[600px]:pb-4 w-full flex flex-col'
+                    : 'flex-1 min-h-0 min-w-0 px-2.5 py-2.5 pb-20 sm:px-3.5 lg:px-4 min-[600px]:pb-4 max-w-[1440px] w-full mx-auto flex flex-col'
             }
           >
             <ErrorBoundary resetKey={location.pathname} inline>
-              <div key={location.pathname} className={isLibraryRoute || isWafulaRoute ? 'min-w-0' : 'rise min-w-0'}>
+              <div key={location.pathname} className={isLibraryRoute || isWafulaRoute ? 'flex-1 min-h-0 min-w-0' : 'rise flex-1 min-h-0 min-w-0'}>
                 <Outlet />
               </div>
             </ErrorBoundary>
@@ -340,17 +340,17 @@ export function AppShell() {
           title={schoolBrand.name}
           subtitle={schoolBrand.motto || 'Mwalimu Hub'}
         >
-          <div className="space-y-4">
-            <GlassCard padding="sm" className="flex items-center gap-3 !rounded-[18px]">
+          <div className="space-y-2.5">
+            <GlassCard padding="sm" className="flex items-center gap-2.5 !rounded-[14px]">
               {profile.photo ? (
                 <img
                   src={profile.photo}
                   alt={profile.name}
                   referrerPolicy="no-referrer"
-                  className="h-11 w-11 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
+                  className="h-9 w-9 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
                 />
               ) : (
-                <div className="h-11 w-11 rounded-full bg-[#0d1b5e] text-white flex items-center justify-center text-sm font-extrabold font-[var(--font-head)] shrink-0">
+                <div className="h-9 w-9 rounded-full bg-[#0d1b5e] text-white flex items-center justify-center text-xs font-extrabold font-[var(--font-head)] shrink-0">
                   {getInitials(profile.name || profile.username)}
                 </div>
               )}
@@ -358,13 +358,13 @@ export function AppShell() {
                 <p className="font-[var(--font-head)] text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
                   {profile.name || profile.username}
                 </p>
-                <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">{roleMeta}</p>
+                <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">{roleMeta}</p>
               </div>
             </GlassCard>
 
             {!isStudent && <AdminSchoolPicker variant="embedded" />}
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {isPlatformAdmin && <AppUpdateButton variant="row" />}
 
               {!isStudent && isHeadTeacher(profile) && (
@@ -374,9 +374,9 @@ export function AppShell() {
                     setMenuOpen(false);
                     navigate('/teach/settings');
                   }}
-                  className="btn-tonal w-full !min-h-[52px] !px-4 !rounded-[16px] !justify-start gap-3 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
+                  className="btn-tonal w-full !min-h-[42px] !px-3.5 !rounded-[13px] !justify-start gap-2.5 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
                 >
-                  <Settings className="h-5 w-5 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                  <Settings className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
                   <span className="flex-1 text-left">School &amp; exam settings</span>
                 </button>
               )}
@@ -387,9 +387,9 @@ export function AppShell() {
                   setMenuOpen(false);
                   navigate(isStudent ? '/learn/account' : '/teach/account');
                 }}
-                className="btn-tonal w-full !min-h-[52px] !px-4 !rounded-[16px] !justify-start gap-3 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
+                className="btn-tonal w-full !min-h-[42px] !px-3.5 !rounded-[13px] !justify-start gap-2.5 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
               >
-                <User className="h-5 w-5 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                <User className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
                 <span className="flex-1 text-left">My account</span>
               </button>
 
@@ -399,9 +399,9 @@ export function AppShell() {
                   setMenuOpen(false);
                   navigate(isStudent ? '/learn/support' : '/teach/support');
                 }}
-                className="btn-tonal w-full !min-h-[52px] !px-4 !rounded-[16px] !justify-start gap-3 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
+                className="btn-tonal w-full !min-h-[42px] !px-3.5 !rounded-[13px] !justify-start gap-2.5 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
               >
-                <LifeBuoy className="h-5 w-5 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                <LifeBuoy className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
                 <span className="flex-1 text-left">Support Centre</span>
               </button>
 
@@ -412,9 +412,9 @@ export function AppShell() {
                     setMenuOpen(false);
                     navigate('/teach/help');
                   }}
-                  className="btn-tonal w-full !min-h-[52px] !px-4 !rounded-[16px] !justify-start gap-3 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
+                  className="btn-tonal w-full !min-h-[42px] !px-3.5 !rounded-[13px] !justify-start gap-2.5 text-[var(--mh-navy)] dark:text-[var(--mh-text)]"
                 >
-                  <HelpCircle className="h-5 w-5 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
+                  <HelpCircle className="h-4 w-4 text-[var(--mh-primary)] shrink-0" aria-hidden="true" />
                   <span className="flex-1 text-left">How to use &amp; About</span>
                 </button>
               )}
@@ -425,9 +425,9 @@ export function AppShell() {
                   setMenuOpen(false);
                   void signOut();
                 }}
-                className="w-full min-h-[52px] px-4 rounded-[16px] bg-[var(--mh-be-bg)] text-[var(--mh-be)] text-sm font-extrabold font-[var(--font-head)] flex items-center gap-3 active:scale-[0.98] transition-transform"
+                className="w-full min-h-[42px] px-3.5 rounded-[13px] bg-[var(--mh-be-bg)] text-[var(--mh-be)] text-[13px] font-extrabold font-[var(--font-head)] flex items-center gap-2.5 active:scale-[0.98] transition-transform"
               >
-                <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="flex-1 text-left">Sign out</span>
               </button>
             </div>

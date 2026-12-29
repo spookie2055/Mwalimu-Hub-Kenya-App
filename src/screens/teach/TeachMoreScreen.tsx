@@ -334,25 +334,25 @@ export function TeachMoreScreen() {
         className="block min-w-0"
       >
         <GlassCard
-          padding="md"
-          className="h-full flex flex-col items-start justify-between gap-2.5 active:scale-[0.98] transition-transform"
+          padding="sm"
+          className="h-full flex flex-col items-start justify-between gap-1.5 active:scale-[0.98] transition-transform"
         >
           <div className="w-full flex items-start justify-between gap-2">
             <span
-              className={`h-10 w-10 rounded-[14px] inline-flex items-center justify-center shrink-0 ${tile.tone}`}
+              className={`h-8 w-8 rounded-[10px] inline-flex items-center justify-center shrink-0 ${tile.tone}`}
             >
-              <Icon className="h-5 w-5" aria-hidden="true" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
             </span>
             <ChevronRight
-              className="h-4 w-4 text-[var(--mh-muted)] mt-1 shrink-0"
+              className="h-3.5 w-3.5 text-[var(--mh-muted)] mt-1 shrink-0"
               aria-hidden="true"
             />
           </div>
           <div className="min-w-0 w-full">
-            <p className="text-sm font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 leading-tight font-[var(--font-head)]">
+            <p className="text-[13px] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-1 leading-tight font-[var(--font-head)]">
               {tile.label}
             </p>
-            <p className="text-[11px] font-semibold text-[var(--mh-muted)] line-clamp-2 mt-0.5">
+            <p className="text-[10.5px] font-semibold text-[var(--mh-muted)] line-clamp-1 mt-0.5">
               {tile.subtitle}
             </p>
           </div>
@@ -362,23 +362,23 @@ export function TeachMoreScreen() {
   };
 
   const renderGroup = (title: string, tiles: MoreTile[], first = false) => (
-    <section className="space-y-3">
+    <section className="space-y-2">
       <SectionHeader title={title} className={first ? '!mt-0' : ''} />
-      <div className="grid grid-cols-2 min-[760px]:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 min-[760px]:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5">
         {tiles.map((tile) => renderTileCard(tile, title))}
       </div>
     </section>
   );
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-3.5 pb-4">
       {renderGroup('Plan', PLAN_TILES, true)}
       {renderGroup('Communicate', COMMUNICATE_TILES)}
       {renderGroup('Manage', manageTiles)}
 
-      <section className="space-y-3">
+      <section className="space-y-2">
         <SectionHeader title="School" />
-        <div className="grid grid-cols-2 min-[760px]:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 min-[760px]:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5">
           {schoolTiles.map((tile) => renderTileCard(tile, 'school'))}
 
           {isPlatformAdmin && <AppUpdateButton variant="tile" />}
@@ -389,17 +389,17 @@ export function TeachMoreScreen() {
             className="block min-w-0 text-left"
           >
             <GlassCard
-              padding="md"
-              className="h-full !bg-[var(--mh-be-bg)] flex flex-col items-start justify-between gap-2.5 active:scale-[0.98] transition-transform"
+              padding="sm"
+              className="h-full !bg-[var(--mh-be-bg)] flex flex-col items-start justify-between gap-1.5 active:scale-[0.98] transition-transform"
             >
-              <span className="h-10 w-10 rounded-[14px] bg-[var(--mh-be)]/15 text-[var(--mh-be)] inline-flex items-center justify-center shrink-0">
-                <LogOut className="h-5 w-5" aria-hidden="true" />
+              <span className="h-8 w-8 rounded-[10px] bg-[var(--mh-be)]/15 text-[var(--mh-be)] inline-flex items-center justify-center shrink-0">
+                <LogOut className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0 w-full">
-                <p className="text-sm font-extrabold text-[var(--mh-be)] line-clamp-2 leading-tight font-[var(--font-head)]">
+                <p className="text-[13px] font-extrabold text-[var(--mh-be)] line-clamp-1 leading-tight font-[var(--font-head)]">
                   Sign out
                 </p>
-                <p className="text-[11px] font-semibold text-[var(--mh-be)]/80 line-clamp-2 mt-0.5">
+                <p className="text-[10.5px] font-semibold text-[var(--mh-be)]/80 line-clamp-1 mt-0.5">
                   End this session
                 </p>
               </div>

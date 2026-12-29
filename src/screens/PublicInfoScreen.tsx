@@ -37,35 +37,35 @@ export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
   return (
     <div className="min-h-dvh bg-[var(--mh-bg)] text-[var(--mh-text)] flex flex-col">
       <header className="sticky top-0 z-20 border-b border-[var(--mh-line)] bg-[var(--mh-surface)]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-4xl px-4 py-3 flex items-center justify-between gap-3">
+        <div className="mx-auto max-w-4xl px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
           <Link to="/" className="inline-flex items-center gap-2 min-w-0">
             <ProductLogo
               variant="wide"
               className="!border-0 !bg-transparent !shadow-none !p-0"
-              imgClassName="h-7 w-auto object-contain"
+              imgClassName="h-6 w-auto object-contain"
             />
           </Link>
-          <nav aria-label="Primary navigation" className="flex items-center gap-2 text-xs font-bold">
-            <Link to="/about" className="hidden sm:inline-flex btn-tonal !min-h-[36px] !px-3 !text-xs">
+          <nav aria-label="Primary navigation" className="flex items-center gap-1.5 text-xs font-bold">
+            <Link to="/about" className="hidden sm:inline-flex btn-tonal !min-h-[32px] !px-2.5 !text-xs">
               About
             </Link>
-            <Link to="/contact" className="hidden sm:inline-flex btn-tonal !min-h-[36px] !px-3 !text-xs">
+            <Link to="/contact" className="hidden sm:inline-flex btn-tonal !min-h-[32px] !px-2.5 !text-xs">
               Contact
             </Link>
-            <Link to="/library" className="btn-tonal !min-h-[36px] !px-3 !text-xs">
+            <Link to="/library" className="btn-tonal !min-h-[32px] !px-2.5 !text-xs">
               Library
             </Link>
-            <Link to="/results" className="btn-tonal !min-h-[36px] !px-3 !text-xs">
+            <Link to="/results" className="btn-tonal !min-h-[32px] !px-2.5 !text-xs">
               Results
             </Link>
-            <Link to="/login" className="btn-primary !min-h-[36px] !px-3.5 !text-xs">
+            <Link to="/login" className="btn-primary !min-h-[32px] !px-3 !text-xs">
               Sign in
             </Link>
           </nav>
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-4xl px-4 py-8 space-y-6">
+      <main className="flex-1 mx-auto w-full max-w-4xl px-3 sm:px-4 py-4 space-y-3.5">
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-[var(--mh-muted)]">
           <Link to="/" className="inline-flex items-center gap-1 hover:text-[var(--mh-primary)] transition-colors">
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

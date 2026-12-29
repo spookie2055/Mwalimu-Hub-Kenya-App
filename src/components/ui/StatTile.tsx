@@ -49,24 +49,24 @@ export function StatTile({
     variant === 'centered' ? (
       <>
         <span
-          className={`h-11 w-11 rounded-full ${
+          className={`h-9 w-9 rounded-full ${
             iconBgClass ?? 'bg-[rgba(var(--mh-primary-rgb),0.12)] dark:bg-[rgba(var(--mh-primary-rgb),0.22)]'
           } ${
             iconBgClass ? iconTextClass : 'text-[var(--mh-primary)]'
           } inline-flex items-center justify-center shrink-0 shadow-[0_0_14px_-4px_rgba(var(--mh-primary-rgb),0.32)] transition-transform duration-200 group-hover:scale-105`}
         >
-          <Icon className="h-5 w-5" aria-hidden="true" />
+          <Icon className="h-4 w-4" aria-hidden="true" />
         </span>
 
         <div className="min-w-0 w-full space-y-0.5 text-center">
-          <p className="text-[12px] leading-[1.25] font-bold text-[var(--mh-muted)] truncate">
+          <p className="text-[11px] leading-[1.2] font-bold text-[var(--mh-muted)] truncate">
             {label}
           </p>
-          <p className="num text-[22px] sm:text-[26px] leading-[1.12] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+          <p className="num text-[18px] sm:text-[21px] leading-[1.1] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
             {value}
           </p>
           {sublabel && (
-            <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">{sublabel}</p>
+            <p className="text-[10.5px] font-semibold text-[var(--mh-muted)] truncate">{sublabel}</p>
           )}
         </div>
       </>
@@ -74,22 +74,22 @@ export function StatTile({
       <>
         <div className="flex items-start justify-between gap-2">
           <span
-            className={`h-10 w-10 rounded-[14px] ${iconBgClass ?? gradientClass} ${iconTextClass} inline-flex items-center justify-center shadow-[0_6px_16px_-6px_rgba(var(--mh-primary-rgb),0.45)] shrink-0 transition-transform duration-200 group-hover:scale-105`}
+            className={`h-8 w-8 rounded-[10px] ${iconBgClass ?? gradientClass} ${iconTextClass} inline-flex items-center justify-center shadow-[0_6px_16px_-6px_rgba(var(--mh-primary-rgb),0.45)] shrink-0 transition-transform duration-200 group-hover:scale-105`}
           >
-            <Icon className="h-5 w-5" aria-hidden="true" />
+            <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
           {delta && <Pill tone={deltaTone}>{delta}</Pill>}
         </div>
 
-        <div className="min-w-0 space-y-1">
-          <p className="text-[12.5px] leading-[1.3] font-bold text-[var(--mh-muted)] truncate">
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-[11.5px] leading-[1.2] font-bold text-[var(--mh-muted)] truncate">
             {label}
           </p>
-          <p className="num text-[30px] leading-[1.08] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+          <p className="num text-[22px] sm:text-[25px] leading-[1.08] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
             {value}
           </p>
           {sublabel && (
-            <p className="text-xs font-semibold text-[var(--mh-muted)] truncate">{sublabel}</p>
+            <p className="text-[11px] font-semibold text-[var(--mh-muted)] truncate">{sublabel}</p>
           )}
         </div>
       </>
@@ -97,8 +97,8 @@ export function StatTile({
 
   const layoutClasses =
     variant === 'centered'
-      ? 'stat-tile mh-card-smooth glass !rounded-[20px] px-2.5 py-3.5 min-w-0 flex flex-col items-center justify-center gap-2 text-center'
-      : 'stat-tile mh-card-smooth glass !rounded-[22px] p-4 min-w-0 flex flex-col justify-between gap-3';
+      ? 'stat-tile mh-card-smooth glass !rounded-[16px] px-2 py-2.5 min-w-0 flex flex-col items-center justify-center gap-1.5 text-center'
+      : 'stat-tile mh-card-smooth glass !rounded-[16px] p-3 min-w-0 flex flex-col justify-between gap-2';
 
   if (interactive) {
     return (
@@ -128,10 +128,8 @@ export function StatGrid({
 }) {
   const colClass =
     columns === 3
-      ? 'grid grid-cols-3 gap-2.5 sm:gap-3'
-      : columns === 4
-      ? 'grid grid-cols-2 min-[760px]:grid-cols-4 gap-3'
-      : 'grid grid-cols-2 min-[760px]:grid-cols-4 gap-3';
+      ? 'grid grid-cols-3 gap-2 sm:gap-2.5'
+      : 'grid grid-cols-2 min-[760px]:grid-cols-4 gap-2 sm:gap-2.5';
 
   return <div className={`${colClass} ${className}`.trim()}>{children}</div>;
 }

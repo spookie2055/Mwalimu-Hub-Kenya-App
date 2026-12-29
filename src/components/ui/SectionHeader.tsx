@@ -21,13 +21,13 @@ export function SectionHeader({
   className = '',
 }: SectionHeaderProps) {
   return (
-    <div className={`mt-5 flex items-center justify-between gap-3 ${className}`.trim()}>
+    <div className={`mt-3 flex items-center justify-between gap-2.5 ${className}`.trim()}>
       <div className="min-w-0 flex-1">
-        <h2 className="font-[var(--font-head)] text-[18px] leading-snug font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
+        <h2 className="font-[var(--font-head)] text-[15.5px] leading-snug font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] truncate">
           {title}
         </h2>
         {subtitle && (
-          <p className="text-xs font-semibold text-[var(--mh-muted)] truncate mt-0.5">{subtitle}</p>
+          <p className="text-[11.5px] font-semibold text-[var(--mh-muted)] truncate mt-0.5">{subtitle}</p>
         )}
       </div>
 
@@ -36,7 +36,7 @@ export function SectionHeader({
       ) : actionTo && actionLabel ? (
         <Link
           to={actionTo}
-          className="btn-tonal !min-h-[38px] !px-3.5 !rounded-[12px] !text-xs whitespace-nowrap shrink-0"
+          className="btn-tonal !min-h-[32px] !px-3 !rounded-[10px] !text-[11.5px] whitespace-nowrap shrink-0"
         >
           {actionLabel}
         </Link>
@@ -44,7 +44,7 @@ export function SectionHeader({
         <button
           type="button"
           onClick={onAction}
-          className="btn-tonal !min-h-[38px] !px-3.5 !rounded-[12px] !text-xs whitespace-nowrap shrink-0"
+          className="btn-tonal !min-h-[32px] !px-3 !rounded-[10px] !text-[11.5px] whitespace-nowrap shrink-0"
         >
           {actionLabel}
         </button>

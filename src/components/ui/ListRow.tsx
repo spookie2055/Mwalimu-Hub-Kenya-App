@@ -119,14 +119,14 @@ export function ListRow({
           src={avatarPhoto}
           alt={typeof title === 'string' ? title : 'Avatar'}
           referrerPolicy="no-referrer"
-          className="h-11 w-11 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
+          className="h-9 w-9 rounded-full object-cover border border-[var(--mh-line)] shrink-0"
         />
       );
     }
     if (avatarText) {
       return (
         <span
-          className={`h-11 w-11 rounded-full ${LEADING_TONE_CLASSES[leadingTone]} inline-flex items-center justify-center text-sm font-extrabold font-[var(--font-head)] shrink-0`}
+          className={`h-9 w-9 rounded-full ${LEADING_TONE_CLASSES[leadingTone]} inline-flex items-center justify-center text-xs font-extrabold font-[var(--font-head)] shrink-0`}
         >
           {avatarText}
         </span>
@@ -135,9 +135,9 @@ export function ListRow({
     if (LeadingIcon) {
       return (
         <span
-          className={`h-11 w-11 rounded-[14px] ${LEADING_TONE_CLASSES[leadingTone]} inline-flex items-center justify-center shrink-0`}
+          className={`h-9 w-9 rounded-[11px] ${LEADING_TONE_CLASSES[leadingTone]} inline-flex items-center justify-center shrink-0`}
         >
-          <LeadingIcon className="h-5 w-5" aria-hidden="true" />
+          <LeadingIcon className="h-4 w-4" aria-hidden="true" />
         </span>
       );
     }
@@ -166,11 +166,11 @@ export function ListRow({
     <>
       {leadingNode}
       <div className="flex-1 min-w-0">
-        <p className="font-[var(--font-head)] text-[16px] leading-snug font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 break-words">
+        <p className="font-[var(--font-head)] text-[14px] leading-snug font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-2 break-words">
           {title}
         </p>
         {subtitle && (
-          <p className="text-[13.5px] leading-snug font-semibold text-[var(--mh-muted)] line-clamp-2 break-words mt-0.5">
+          <p className="text-[12px] leading-snug font-semibold text-[var(--mh-muted)] line-clamp-2 break-words mt-0.5">
             {subtitle}
           </p>
         )}
@@ -179,7 +179,7 @@ export function ListRow({
     </>
   );
 
-  const rowClasses = `glass !rounded-[20px] min-h-[72px] w-full px-3.5 py-2.5 flex items-center gap-3 text-left ${
+  const rowClasses = `glass !rounded-[16px] min-h-[54px] w-full px-3 py-2 flex items-center gap-2.5 text-left ${
     interactive ? 'active:scale-[0.985] transition-transform cursor-pointer' : ''
   } ${disabled ? 'opacity-60' : ''} ${className}`.trim();
 
@@ -255,5 +255,5 @@ export function ListStack({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={`flex flex-col gap-[10px] min-w-0 ${className}`.trim()}>{children}</div>;
+  return <div className={`flex flex-col gap-2 min-w-0 ${className}`.trim()}>{children}</div>;
 }

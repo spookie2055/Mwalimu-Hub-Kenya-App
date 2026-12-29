@@ -18,9 +18,9 @@ type GlassCardProps = GlassCardContainerProps | GlassCardFormProps;
 
 const PAD_CLASSES = {
   none: '',
-  sm: 'p-3.5',
-  md: 'p-4 sm:p-5',
-  lg: 'p-5 sm:p-6',
+  sm: 'p-2.5 sm:p-3',
+  md: 'p-3 sm:p-3.5',
+  lg: 'p-3.5 sm:p-4',
 } as const;
 
 export function GlassCard(props: GlassCardProps) {
