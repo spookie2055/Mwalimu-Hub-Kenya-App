@@ -1101,6 +1101,14 @@ export function SignInScreen() {
             className="mt-5 text-center text-[10.5px] font-medium text-[#7b7466] leading-relaxed"
           >
             <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+              <Link to="/about" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                About
+              </Link>
+              <span aria-hidden="true">·</span>
+              <Link to="/contact" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
+                Contact
+              </Link>
+              <span aria-hidden="true">·</span>
               <Link to="/results" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
                 Results Portal
               </Link>

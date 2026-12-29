@@ -534,6 +534,8 @@ export function RoleRouter() {
               <Route path="/portal" element={<ParentResultsPortalScreen />} />
               <Route path="/results" element={<ParentResultsPortalScreen />} />
               <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+              <Route path="/about" element={<PublicInfoScreen page="about" />} />
+              <Route path="/contact" element={<PublicInfoScreen page="contact" />} />
               <Route path="/support" element={<PublicInfoScreen page="support" />} />
               <Route path="/privacy" element={<PublicInfoScreen page="privacy" />} />
               <Route path="/terms" element={<PublicInfoScreen page="terms" />} />
@@ -623,6 +625,8 @@ export function RoleRouter() {
           <Route path="/portal" element={<ParentResultsPortalScreen />} />
           <Route path="/results" element={<ParentResultsPortalScreen />} />
           <Route path="/results/:slug" element={<ParentResultsPortalScreen />} />
+          <Route path="/about" element={<PublicInfoScreen page="about" />} />
+          <Route path="/contact" element={<PublicInfoScreen page="contact" />} />
           <Route path="/support" element={<PublicInfoScreen page="support" />} />
           <Route path="/privacy" element={<PublicInfoScreen page="privacy" />} />
           <Route path="/terms" element={<PublicInfoScreen page="terms" />} />

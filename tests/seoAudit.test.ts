@@ -85,14 +85,18 @@ test('public/sitemap.xml matches generator and only includes canonical public UR
 test('public/robots.txt matches generator and points to .online sitemap', () => {
   const txt = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
   assert.equal(txt.trim(), buildRobotsTxt().trim());
+  assert.equal(CANONICAL_ORIGIN, 'https://mwalimuhubtool.online');
   assert.ok(txt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`));
   assert.ok(!txt.includes('mwalimuhubkenya.co.ke'));
+  assert.ok(!txt.includes('www.mwalimuhubtool.online'));
   assert.ok(txt.includes('Disallow: /api/'));
+  assert.ok(txt.includes('Disallow: /admin/'));
   assert.ok(txt.includes('Disallow: /teach/'));
   assert.ok(txt.includes('Disallow: /learn/'));
   assert.ok(txt.includes('Disallow: /login'));
   assert.ok(txt.includes('Disallow: /pay/'));
   assert.ok(txt.includes('Disallow: /change-password'));
+  assert.ok(txt.includes('Disallow: /results/'));
 });
 
 test('public/llms.txt matches generator and contains valid Markdown overview', () => {
@@ -101,6 +105,9 @@ test('public/llms.txt matches generator and contains valid Markdown overview', (
   assert.match(md, /^# Mwalimu Hub\b/);
   assert.ok(!/<html|<!doctype/i.test(md), 'llms.txt must not be HTML');
   assert.ok(!md.includes('mwalimuhubkenya.co.ke'), 'llms.txt must use canonical .online domain');
+  assert.ok(!md.includes('www.mwalimuhubtool.online'), 'llms.txt must use non-www canonical origin');
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/about`));
+  assert.ok(md.includes(`${CANONICAL_ORIGIN}/contact`));
   assert.ok(md.includes(`${CANONICAL_ORIGIN}/library`));
   assert.ok(md.includes(`${CANONICAL_ORIGIN}/wafula`));
   assert.ok(md.includes(`${CANONICAL_ORIGIN}/results`));
@@ -125,13 +132,15 @@ test('ARD and legacy AI Catalog manifests strictly conform to official schema', 
 
 test('public/_headers and wrangler.jsonc protect discovery files cleanly', () => {
   const headers = fs.readFileSync(path.join(rootDir, 'public/_headers'), 'utf8');
-  for (const route of ['/login', '/teach/*', '/learn/*', '/api/*', '/pay/*', '/change-password']) {
+  for (const route of ['/login', '/admin/*', '/teach/*', '/learn/*', '/api/*', '/pay/*', '/change-password', '/results/*']) {
     assert.ok(headers.includes(route), `missing header rule for ${route}`);
   }
   for (const route of ['/sitemap.xml', '/robots.txt', '/llms.txt', '/.well-known/ard.json', '/.well-known/ai-catalog.json']) {
     assert.ok(headers.includes(route), `missing header rule for ${route}`);
   }
   assert.ok(headers.includes('! Cache-Control'), 'discovery rules should detach inherited Cache-Control');
+  assert.ok(headers.includes('! Server'), 'should detach Server header');
+  assert.ok(headers.includes('! X-Powered-By'), 'should detach X-Powered-By header');
   assert.ok(headers.includes('X-Robots-Tag: noindex, nofollow'));
 
   const wrangler = JSON.parse(fs.readFileSync(path.join(rootDir, 'wrangler.jsonc'), 'utf8')) as {
@@ -143,17 +152,22 @@ test('public/_headers and wrangler.jsonc protect discovery files cleanly', () =>
   }
 });
 
-test('index.html has canonical URL, discovery links, truthful JSON-LD without fake offers, and noscript links', () => {
+test('index.html has canonical URL, discovery links, visible semantic summary, truthful JSON-LD without fake offers, and links', () => {
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.ok(!html.includes('www.mwalimuhubtool.online'), 'index.html must not contain www origin');
   assert.ok(html.includes(`<link rel="canonical" href="${CANONICAL_ORIGIN}/" />`));
   assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/llms.txt"`));
   assert.ok(html.includes(`<link rel="ard" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ard.json" />`));
   assert.ok(html.includes(`<link rel="ai-catalog" type="application/json" href="${CANONICAL_ORIGIN}/.well-known/ai-catalog.json" />`));
   assert.ok(html.includes('<noscript>'), 'index.html should include noscript fallback HTML');
-  assert.ok(html.includes('href="https://www.mwalimuhubtool.online/library"'));
-  assert.ok(html.includes('href="https://www.mwalimuhubtool.online/support"'));
-  assert.ok(html.includes('href="https://www.mwalimuhubtool.online/privacy"'));
-  assert.ok(html.includes('href="https://www.mwalimuhubtool.online/terms"'));
+  assert.ok(html.includes('<h1>Mwalimu Hub Kenya</h1>'), 'index.html should include visible H1 before hydration');
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/about"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/contact"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/library"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/results"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/support"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/privacy"`));
+  assert.ok(html.includes(`href="${CANONICAL_ORIGIN}/terms"`));
 
   const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert.ok(ldMatch, 'missing JSON-LD script in index.html');
@@ -161,26 +175,64 @@ test('index.html has canonical URL, discovery links, truthful JSON-LD without fa
   const expected = buildBaseGraphJsonLd() as { '@graph': Array<Record<string, unknown>> };
   assert.deepEqual(parsed['@graph'], expected['@graph']);
 
+  const webSite = parsed['@graph'].find((n) => n['@type'] === 'WebSite');
+  assert.equal(webSite?.name, 'Mwalimu Hub Kenya');
+  assert.equal(webSite?.alternateName, 'mwalimuhubtool.online');
+  assert.equal(webSite?.url, CANONICAL_ORIGIN);
+
   const org = parsed['@graph'].find((n) => n['@type'] === 'Organization');
-  assert.equal(org?.name, 'Hart Technologies');
+  assert.equal(org?.name, 'Mwalimu Hub Kenya');
+  assert.equal(org?.url, CANONICAL_ORIGIN);
+  assert.equal(org?.logo, `${CANONICAL_ORIGIN}/logo.png`);
+  assert.ok(fs.existsSync(path.join(rootDir, 'public/logo.png')), 'public/logo.png must exist');
+
   const app = parsed['@graph'].find((n) => n['@type'] === 'SoftwareApplication');
   assert.ok(app, 'missing SoftwareApplication schema');
   assert.equal(app.offers, undefined, 'SoftwareApplication must not fabricate price/offers');
 });
 
-test('private routes resolve to noindex, nofollow and breadcrumbs exclude / and private paths', () => {
-  for (const p of ['/login', '/teach', '/teach/overview', '/learn/results', '/api/health', '/pay/abc', '/change-password']) {
+test('private routes resolve to noindex, nofollow and public trust pages remain indexable', () => {
+  for (const p of ['/login', '/admin', '/admin/users', '/teach', '/teach/overview', '/learn/results', '/api/health', '/pay/abc', '/change-password', '/results/term-1-2026']) {
     assert.equal(isPrivateNoindexPath(p), true, `${p} must be private`);
     assert.equal(resolveEffectiveMeta(p).robots, 'noindex, nofollow');
     assert.equal(resolveEffectiveMeta(p).isIndexable, false);
     assert.equal(buildBreadcrumbJsonLd(p), null);
   }
 
+  assert.equal(resolveEffectiveMeta('/results/term-1-2026').canonicalUrl, `${CANONICAL_ORIGIN}/results`);
+  assert.equal(resolveEffectiveMeta('/results').isIndexable, true);
+  assert.equal(resolveEffectiveMeta('/results').canonicalUrl, `${CANONICAL_ORIGIN}/results`);
+
   assert.equal(buildBreadcrumbJsonLd('/'), null);
   const libCrumb = buildBreadcrumbJsonLd('/library');
   assert.equal(libCrumb?.['@type'], 'BreadcrumbList');
+  assert.equal(resolveEffectiveMeta('/about').isIndexable, true);
+  assert.equal(resolveEffectiveMeta('/about').canonicalUrl, `${CANONICAL_ORIGIN}/about`);
+  assert.equal(resolveEffectiveMeta('/contact').isIndexable, true);
+  assert.equal(resolveEffectiveMeta('/contact').canonicalUrl, `${CANONICAL_ORIGIN}/contact`);
   assert.equal(resolveEffectiveMeta('/support').isIndexable, true);
   assert.equal(resolveEffectiveMeta('/privacy').isIndexable, true);
   assert.equal(resolveEffectiveMeta('/terms').isIndexable, true);
   assert.equal(resolveEffectiveMeta('/portal').canonicalUrl, `${CANONICAL_ORIGIN}/results-portal`);
 });
+
+test('worker redirects www.mwalimuhubtool.online page requests to canonical non-www origin with 301', async () => {
+  const { default: worker } = await import('../worker/index.js');
+  const env = {
+    ASSETS: {
+      fetch: async () => new Response('ok', { status: 200 }),
+    },
+  };
+
+  const rootRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/'), env);
+  assert.equal(rootRes.status, 301);
+  assert.equal(rootRes.headers.get('location'), 'https://mwalimuhubtool.online/');
+
+  const resultsRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/results?tab=lookup'), env);
+  assert.equal(resultsRes.status, 301);
+  assert.equal(resultsRes.headers.get('location'), 'https://mwalimuhubtool.online/results?tab=lookup');
+
+  const apiRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/api/health'), env);
+  assert.notEqual(apiRes.status, 301, 'API requests should not be 301 redirected from www');
+});
+

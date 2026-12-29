@@ -17,6 +17,7 @@ import {
   type PortalScoreCell,
 } from '../lib/portalSync';
 import { computeKnecPathwayPercentages } from '../lib/resultsAnalysis';
+import { CANONICAL_ORIGIN, applyCustomRouteSeo } from '../lib/seo';
 
 interface PortalSchoolMetaItem {
   schoolId: string;
@@ -163,6 +164,29 @@ export function ParentResultsPortalScreen() {
     void loadMeta();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [querySchoolId, queryExamId, routeSlug]);
+
+  // Keep the public /results lookup screen indexable with a clean canonical tag,
+  // while strictly marking individual learner report states as noindex, nofollow.
+  useEffect(() => {
+    const isIndividualReportState = Boolean(result || routeSlug || queryExamId || querySchoolId);
+    if (isIndividualReportState) {
+      applyCustomRouteSeo({
+        title: 'Learner Exam Report | Mwalimu Hub Kenya',
+        description:
+          'Private learner exam report verification on Mwalimu Hub Kenya. Individual learner reports are not indexed by search engines.',
+        canonicalUrl: `${CANONICAL_ORIGIN}/results`,
+        robots: 'noindex, nofollow',
+      });
+    } else {
+      applyCustomRouteSeo({
+        title: 'Online School Exam Results Portal | Mwalimu Hub Kenya',
+        description:
+          'Verify and view official Kenyan CBC examination results and downloadable PDF report cards published by partner schools on Mwalimu Hub Kenya.',
+        canonicalUrl: `${CANONICAL_ORIGIN}/results`,
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+      });
+    }
+  }, [result, routeSlug, queryExamId, querySchoolId]);
 
   const activeSchoolMeta = useMemo(() => {
     if (result?.school) {

@@ -1,7 +1,9 @@
-export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
+export const CANONICAL_ORIGIN = 'https://mwalimuhubtool.online';
 export const BRAND_OWNER = 'Hart Technologies';
 export const BRAND_SITE_NAME = 'Mwalimu Hub Kenya';
-export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/icon-512.png`;
+export const BRAND_ALTERNATE_NAME = 'mwalimuhubtool.online';
+export const DEFAULT_LOGO_URL = `${CANONICAL_ORIGIN}/logo.png`;
+export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/logo.png`;
 
 export interface PublicSeoPageConfig {
   path: string;
@@ -28,32 +30,54 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
   {
     path: '/',
     label: 'Homepage',
-    title: 'Mwalimu Hub Kenya | CBC School Management System & AI Tools',
+    title: 'Mwalimu Hub Kenya | CBC School Management & Exam Results',
     description:
-      'Manage your Kenyan school with Mwalimu Hub. Simplify CBC assessments, learner records, report cards, school administration and teacher workflows with practical digital tools and AI-powered educational support.',
-    h1: 'Mwalimu Hub Kenya — CBC School Management System',
-    lastmod: '2026-12-26',
+      'Mwalimu Hub Kenya helps schools manage CBC assessments, exam results, report cards, and teacher workflows, with secure online report verification for parents.',
+    h1: 'Mwalimu Hub Kenya',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
+  },
+  {
+    path: '/about',
+    label: 'About',
+    title: 'About Mwalimu Hub Kenya | CBC School Platform',
+    description:
+      'Learn how Mwalimu Hub Kenya supports schools, teachers, and parents with CBC exam results, merit lists, digital report cards, and daily classroom workflows.',
+    h1: 'About Mwalimu Hub Kenya',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'About',
+  },
+  {
+    path: '/contact',
+    label: 'Contact',
+    title: 'Contact Mwalimu Hub Kenya | Support & School Inquiries',
+    description:
+      'Contact Mwalimu Hub Kenya for school onboarding, parent report card help, account assistance, privacy requests, and general platform inquiries.',
+    h1: 'Contact Mwalimu Hub Kenya',
+    lastmod: '2026-12-29',
+    includeInSitemap: true,
+    breadcrumbName: 'Contact',
   },
   {
     path: '/library',
     label: 'Public Learning Library',
-    title: 'Public Learning Library | CBC Resources, Schemes & Past Papers | Mwalimu Hub',
+    title: 'Public Learning Library | CBC Resources, Schemes & Past Papers | Mwalimu Hub Kenya',
     description:
-      'Explore Kenyan CBC learning resources, schemes of work, lesson plans, revision materials, and past papers shared for teachers, learners, and parents on Mwalimu Hub.',
+      'Explore Kenyan CBC learning resources, schemes of work, lesson plans, revision materials, and past papers shared for teachers, learners, and parents.',
     h1: 'Public Learning Library',
-    lastmod: '2026-12-25',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Public Library',
   },
   {
     path: '/wafula',
     label: 'Wafula AI Assistant',
-    title: 'Wafula AI | Kenyan CBC Study & Teaching Assistant | Mwalimu Hub',
+    title: 'Wafula AI | Kenyan CBC Study & Teaching Assistant | Mwalimu Hub Kenya',
     description:
-      'Use Wafula AI for Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance — built by Hart Technologies for teachers and learners.',
+      'Use Wafula AI for Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance built for teachers and learners.',
     h1: 'Wafula AI Assistant',
-    lastmod: '2026-12-25',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Wafula AI',
   },
@@ -62,9 +86,9 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Exam Results Portal',
     title: 'Online School Exam Results Portal | Mwalimu Hub Kenya',
     description:
-      'Secure online Kenyan CBC examination results portal. Parents and guardians verify learner details to view official performance levels and downloadable PDF report cards.',
+      'Verify and view official Kenyan CBC examination results and downloadable PDF report cards published by partner schools on Mwalimu Hub Kenya.',
     h1: 'Online Exam Results Portal',
-    lastmod: '2026-12-25',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Exam Results Portal',
   },
@@ -75,7 +99,7 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     description:
       'Access official CBC assessment slips and report cards published by your school on Mwalimu Hub Kenya using the learner admission number and first name.',
     h1: 'Parent Results Portal',
-    lastmod: '2026-12-25',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Results Portal',
   },
@@ -84,9 +108,9 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Support & Onboarding',
     title: 'Support & School Onboarding | Mwalimu Hub Kenya',
     description:
-      'Get technical support, customer assistance, and CBC school onboarding guidance for Mwalimu Hub Kenya, developed and supported by Hart Technologies.',
+      'Get technical support, customer assistance, and CBC school onboarding guidance for Mwalimu Hub Kenya.',
     h1: 'Mwalimu Hub Support Centre',
-    lastmod: '2026-12-26',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Support',
   },
@@ -95,9 +119,9 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Privacy Policy',
     title: 'Privacy Policy & Learner Data Protection | Mwalimu Hub Kenya',
     description:
-      'Read how Mwalimu Hub Kenya by Hart Technologies safeguards school records, teacher accounts, and learner personal data under the Kenya Data Protection Act, 2019.',
+      'Read how Mwalimu Hub Kenya safeguards school records, teacher accounts, and learner personal data under the Kenya Data Protection Act, 2019.',
     h1: 'Privacy Policy',
-    lastmod: '2026-12-26',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Privacy Policy',
   },
@@ -106,9 +130,9 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Terms & Conditions',
     title: 'Terms & Conditions | Mwalimu Hub Kenya',
     description:
-      'Review the terms of service governing schools, teachers, parents, and public library visitors using Mwalimu Hub Kenya by Hart Technologies.',
+      'Review the terms of service governing schools, teachers, parents, and public visitors using Mwalimu Hub Kenya.',
     h1: 'Terms & Conditions',
-    lastmod: '2026-12-26',
+    lastmod: '2026-12-29',
     includeInSitemap: true,
     breadcrumbName: 'Terms & Conditions',
   },
@@ -116,6 +140,7 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
 
 export const PRIVATE_NOINDEX_PREFIXES = [
   '/login',
+  '/admin',
   '/teach',
   '/learn',
   '/api',
@@ -136,9 +161,14 @@ export function buildCanonicalUrl(pathname: string): string {
 
 export function isPrivateNoindexPath(pathname: string): boolean {
   const clean = normalizeSeoPath(pathname).toLowerCase();
-  return PRIVATE_NOINDEX_PREFIXES.some(
-    (prefix) => clean === prefix || clean.startsWith(`${prefix}/`)
-  );
+  if (PRIVATE_NOINDEX_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`))) {
+    return true;
+  }
+  // Individual school/exam/learner report paths under /results/:slug are never indexable
+  if (clean.startsWith('/results/')) {
+    return true;
+  }
+  return false;
 }
 
 export function getPublicSeoPage(pathname: string): PublicSeoPageConfig | null {
@@ -153,7 +183,7 @@ export function getPublicSeoPage(pathname: string): PublicSeoPageConfig | null {
     return PUBLIC_SEO_PAGES.find((p) => p.path === '/library') ?? null;
   }
   if (clean.startsWith('/results/')) {
-    return PUBLIC_SEO_PAGES.find((p) => p.path === '/results') ?? null;
+    return null;
   }
   return PUBLIC_SEO_PAGES.find((p) => p.path === clean) ?? null;
 }
@@ -173,14 +203,19 @@ export function resolveEffectiveMeta(
 
   if (isPrivateNoindexPath(clean)) {
     const isLogin = clean === '/login';
+    const isIndividualResult = clean.startsWith('/results/');
     return {
-      title: isLogin
-        ? 'Sign In | Mwalimu Hub Kenya'
-        : 'Workspace | Mwalimu Hub Kenya',
-      description: isLogin
-        ? 'Sign in to your Mwalimu Hub Kenya school workspace for teachers, school leaders, and learners.'
-        : 'Private authenticated workspace for Mwalimu Hub Kenya.',
-      canonicalUrl: isLogin ? buildCanonicalUrl('/login') : buildCanonicalUrl(clean),
+      title: isIndividualResult
+        ? 'Learner Exam Report | Mwalimu Hub Kenya'
+        : isLogin
+          ? 'Sign In | Mwalimu Hub Kenya'
+          : 'Workspace | Mwalimu Hub Kenya',
+      description: isIndividualResult
+        ? 'Private learner exam report verification on Mwalimu Hub Kenya. Individual learner reports are not indexed by search engines.'
+        : isLogin
+          ? 'Sign in to your Mwalimu Hub Kenya school workspace for teachers, school leaders, and learners.'
+          : 'Private authenticated workspace for Mwalimu Hub Kenya.',
+      canonicalUrl: isIndividualResult ? buildCanonicalUrl('/results') : buildCanonicalUrl(clean),
       robots: 'noindex, nofollow',
       isIndexable: false,
       pageConfig: null,
@@ -235,7 +270,7 @@ export function buildBreadcrumbJsonLd(pathname: string): Record<string, unknown>
       {
         '@type': 'ListItem',
         position: 1,
-        name: 'Mwalimu Hub Kenya',
+        name: BRAND_SITE_NAME,
         item: `${CANONICAL_ORIGIN}/`,
       },
       {
@@ -297,8 +332,8 @@ export function buildRobotsTxt(): string {
   return [
     'User-agent: *',
     'Allow: /',
-    'Allow: /assets/',
-    'Allow: /brand/',
+    'Allow: /about',
+    'Allow: /contact',
     'Allow: /library',
     'Allow: /wafula',
     'Allow: /results',
@@ -306,14 +341,18 @@ export function buildRobotsTxt(): string {
     'Allow: /support',
     'Allow: /privacy',
     'Allow: /terms',
+    'Allow: /assets/',
+    'Allow: /brand/',
     '',
-    '# Private authenticated workspaces & technical paths',
+    '# Private authenticated workspaces & internal routes',
     'Disallow: /api/',
+    'Disallow: /admin/',
     'Disallow: /teach/',
     'Disallow: /learn/',
     'Disallow: /login',
     'Disallow: /pay/',
     'Disallow: /change-password',
+    'Disallow: /results/',
     '',
     `Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`,
     '',
@@ -322,26 +361,26 @@ export function buildRobotsTxt(): string {
 
 export function buildLlmsTxt(): string {
   return [
-    '# Mwalimu Hub',
+    '# Mwalimu Hub Kenya',
     '',
-    '> Mwalimu Hub is a Kenyan education technology platform developed by Hart Technologies. It provides school management tools, teaching and learning resources, educational technology services and AI-supported learning experiences.',
+    '> Mwalimu Hub Kenya helps Kenyan schools manage CBC assessments, exam results, merit lists, report cards, timetables, and daily teacher workflows. Parents and guardians can verify published learner reports securely online.',
     '',
-    '## Main Platform',
+    '## Main Public Pages',
     '',
     `- Homepage: ${CANONICAL_ORIGIN}/`,
+    `- About: ${CANONICAL_ORIGIN}/about`,
+    `- Contact: ${CANONICAL_ORIGIN}/contact`,
     `- Library: ${CANONICAL_ORIGIN}/library`,
     `- Wafula AI: ${CANONICAL_ORIGIN}/wafula`,
-    `- Results information: ${CANONICAL_ORIGIN}/results`,
-    `- Parent results portal: ${CANONICAL_ORIGIN}/results-portal`,
+    `- Results portal lookup: ${CANONICAL_ORIGIN}/results`,
+    `- Parent results landing: ${CANONICAL_ORIGIN}/results-portal`,
     `- Support: ${CANONICAL_ORIGIN}/support`,
     `- Privacy Policy: ${CANONICAL_ORIGIN}/privacy`,
     `- Terms & Conditions: ${CANONICAL_ORIGIN}/terms`,
     '',
     '## Educational Resources',
     '',
-    'Mwalimu Hub Library is a verified teaching and learning resources marketplace for eligible Mwalimu Hub users.',
-    '',
-    'It includes resources such as:',
+    'Mwalimu Hub Library provides teaching and learning resources for Kenyan CBC schools, including:',
     '- CBC schemes of work.',
     '- Lesson plans.',
     '- Teaching notes.',
@@ -351,24 +390,9 @@ export function buildLlmsTxt(): string {
     '- Revision materials.',
     '- Educational e-courses.',
     '',
-    'Resources may be free or paid, depending on the seller. Sponsored listings are clearly identified.',
+    '## Access Boundaries',
     '',
-    '## Platform Features',
-    '',
-    '- School management.',
-    '- Learner records and assessment.',
-    '- Academic performance reporting.',
-    '- Timetables and school calendars.',
-    '- Teaching and learning resources.',
-    '- AI-supported educational assistance.',
-    '',
-    '## Publisher',
-    '',
-    'Hart Technologies.',
-    '',
-    '## Important Access Information',
-    '',
-    'Public descriptions and information pages are discoverable. Private school records, user accounts, payment information, protected downloads and authenticated workspaces are not public resources.',
+    'Public informational pages are discoverable. Individual learner reports, private school records, user accounts, payment records, and authenticated workspaces are protected and never indexed.',
     '',
   ].join('\n');
 }
@@ -395,42 +419,70 @@ export interface ArdCatalogManifest {
   entries: ArdCatalogEntry[];
 }
 
-const DISCOVERY_UPDATED_AT = '2026-12-26T00:00:00Z';
+const DISCOVERY_UPDATED_AT = '2026-12-29T00:00:00Z';
 
 function buildSharedCatalogEntries(): ArdCatalogEntry[] {
   return [
     {
-      identifier: 'urn:air:www.mwalimuhubtool.online:llms-guide:documentation',
-      displayName: 'Mwalimu Hub Overview (llms.txt)',
+      identifier: 'urn:air:mwalimuhubtool.online:llms-guide:documentation',
+      displayName: 'Mwalimu Hub Kenya Overview (llms.txt)',
       type: 'text/markdown',
       url: `${CANONICAL_ORIGIN}/llms.txt`,
       description:
-        'Concise Markdown overview of Mwalimu Hub Kenya by Hart Technologies, covering public platform routes, Library categories, and access boundaries.',
+        'Concise Markdown overview of Mwalimu Hub Kenya covering public pages, CBC school features, and privacy boundaries.',
       tags: ['education', 'kenya', 'cbc', 'overview', 'documentation'],
       representativeQueries: [
-        'What is Mwalimu Hub Kenya and who develops it?',
-        'List the public pages and features of Mwalimu Hub',
-        'What educational resources are on Mwalimu Hub Library?',
+        'What is Mwalimu Hub Kenya?',
+        'List the public pages and features of Mwalimu Hub Kenya',
+        'How does Mwalimu Hub Kenya protect learner results?',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
     },
     {
-      identifier: 'urn:air:www.mwalimuhubtool.online:library:catalog',
-      displayName: 'Mwalimu Hub Library — Verified Teaching & Learning Resources',
+      identifier: 'urn:air:mwalimuhubtool.online:about:page',
+      displayName: 'About Mwalimu Hub Kenya',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/about`,
+      description:
+        'Plain overview of how Mwalimu Hub Kenya supports CBC school exam results, teacher workflows, and parent report verification.',
+      tags: ['about', 'kenya', 'cbc', 'schools'],
+      representativeQueries: [
+        'About Mwalimu Hub Kenya platform',
+        'Who uses Mwalimu Hub Kenya?',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:mwalimuhubtool.online:contact:page',
+      displayName: 'Contact Mwalimu Hub Kenya',
+      type: 'text/html',
+      url: `${CANONICAL_ORIGIN}/contact`,
+      description:
+        'Contact details and support instructions for school onboarding, parent report card assistance, and privacy requests.',
+      tags: ['contact', 'support', 'schools'],
+      representativeQueries: [
+        'How to contact Mwalimu Hub Kenya support',
+        'Get school onboarding help from Mwalimu Hub Kenya',
+      ],
+      updatedAt: DISCOVERY_UPDATED_AT,
+    },
+    {
+      identifier: 'urn:air:mwalimuhubtool.online:library:catalog',
+      displayName: 'Mwalimu Hub Library — Teaching & Learning Resources',
       type: 'text/html',
       url: `${CANONICAL_ORIGIN}/library`,
       description:
-        'Public marketplace for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, set books, past papers, termly examinations, revision materials, and teacher e-courses.',
+        'Public catalogue for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, past papers, termly examinations, and revision materials.',
       tags: ['marketplace', 'cbc', 'schemes-of-work', 'lesson-plans', 'past-papers'],
       representativeQueries: [
         'Find Kenyan CBC schemes of work and lesson plans',
         'Browse past papers and revision materials on Mwalimu Hub Library',
-        'Discover verified teaching notes and teacher e-courses in Kenya',
+        'Discover verified teaching notes in Kenya',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
     },
     {
-      identifier: 'urn:air:www.mwalimuhubtool.online:wafula:assistant',
+      identifier: 'urn:air:mwalimuhubtool.online:wafula:assistant',
       displayName: 'Wafula AI — Kenyan CBC Study & Teaching Assistant',
       type: 'text/html',
       url: `${CANONICAL_ORIGIN}/wafula`,
@@ -440,42 +492,27 @@ function buildSharedCatalogEntries(): ArdCatalogEntry[] {
       representativeQueries: [
         'Get Kenyan CBC study and revision help from Wafula AI',
         'Prepare a CBC lesson explanation or practice quiz',
-        'Open the Wafula AI assistant on Mwalimu Hub',
+        'Open the Wafula AI assistant on Mwalimu Hub Kenya',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
     },
     {
-      identifier: 'urn:air:www.mwalimuhubtool.online:results-portal:web',
+      identifier: 'urn:air:mwalimuhubtool.online:results-portal:web',
       displayName: 'Mwalimu Hub Online Exam Results Portal',
       type: 'text/html',
       url: `${CANONICAL_ORIGIN}/results`,
       description:
-        'Public entry page where parents and guardians verify learner details to access school-published CBC examination results and report cards.',
+        'Public lookup page where parents and guardians verify learner details to view school-published CBC examination results and report cards.',
       tags: ['exam-results', 'parents', 'report-cards', 'cbc'],
       representativeQueries: [
-        'Check school CBC exam results on Mwalimu Hub',
+        'Check school CBC exam results on Mwalimu Hub Kenya',
         'Find the Mwalimu Hub parent results portal',
-        'How do parents view published report cards on Mwalimu Hub?',
+        'How do parents verify published report cards on Mwalimu Hub Kenya?',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
     },
     {
-      identifier: 'urn:air:www.mwalimuhubtool.online:support:documentation',
-      displayName: 'Mwalimu Hub Support & School Onboarding',
-      type: 'text/html',
-      url: `${CANONICAL_ORIGIN}/support`,
-      description:
-        'Public support and school onboarding guidance for Mwalimu Hub Kenya, operated by Hart Technologies.',
-      tags: ['support', 'onboarding', 'schools', 'contact'],
-      representativeQueries: [
-        'How do Kenyan schools contact Mwalimu Hub support?',
-        'Get onboarding help for Mwalimu Hub Kenya',
-        'Who operates and supports Mwalimu Hub?',
-      ],
-      updatedAt: DISCOVERY_UPDATED_AT,
-    },
-    {
-      identifier: 'urn:air:www.mwalimuhubtool.online:sitemap:index',
+      identifier: 'urn:air:mwalimuhubtool.online:sitemap:index',
       displayName: 'Mwalimu Hub XML Sitemap',
       type: 'application/xml',
       url: `${CANONICAL_ORIGIN}/sitemap.xml`,
@@ -483,7 +520,7 @@ function buildSharedCatalogEntries(): ArdCatalogEntry[] {
         'Canonical XML sitemap listing publicly accessible, indexable pages of Mwalimu Hub Kenya.',
       tags: ['sitemap', 'xml', 'discovery', 'seo'],
       representativeQueries: [
-        'Fetch the Mwalimu Hub XML sitemap',
+        'Fetch the Mwalimu Hub Kenya XML sitemap',
         'List canonical public URLs on mwalimuhubtool.online',
       ],
       updatedAt: DISCOVERY_UPDATED_AT,
@@ -496,9 +533,9 @@ export function buildArdManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:www.mwalimuhubtool.online',
+      identifier: 'did:web:mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/llms.txt`,
-      logoUrl: DEFAULT_OG_IMAGE,
+      logoUrl: DEFAULT_LOGO_URL,
     },
     entries: buildSharedCatalogEntries(),
   };
@@ -509,13 +546,13 @@ export function buildAiCatalogManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:www.mwalimuhubtool.online',
+      identifier: 'did:web:mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/support`,
-      logoUrl: DEFAULT_OG_IMAGE,
+      logoUrl: DEFAULT_LOGO_URL,
     },
     entries: [
       {
-        identifier: 'urn:air:www.mwalimuhubtool.online:ard:manifest',
+        identifier: 'urn:air:mwalimuhubtool.online:ard:manifest',
         displayName: 'Mwalimu Hub Agentic Resource Discovery Manifest',
         type: 'application/ai-catalog+json',
         url: `${CANONICAL_ORIGIN}/.well-known/ard.json`,
@@ -538,15 +575,25 @@ export function buildBaseGraphJsonLd(): Record<string, unknown> {
     '@context': 'https://schema.org',
     '@graph': [
       {
+        '@type': 'WebSite',
+        '@id': `${CANONICAL_ORIGIN}/#website`,
+        name: BRAND_SITE_NAME,
+        alternateName: BRAND_ALTERNATE_NAME,
+        url: CANONICAL_ORIGIN,
+        inLanguage: 'en-KE',
+        publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${CANONICAL_ORIGIN}/library?q={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      },
+      {
         '@type': 'Organization',
         '@id': `${CANONICAL_ORIGIN}/#organization`,
-        name: BRAND_OWNER,
-        url: `${CANONICAL_ORIGIN}/`,
-        logo: DEFAULT_OG_IMAGE,
-        brand: {
-          '@type': 'Brand',
-          name: BRAND_SITE_NAME,
-        },
+        name: BRAND_SITE_NAME,
+        url: CANONICAL_ORIGIN,
+        logo: DEFAULT_LOGO_URL,
         contactPoint: [
           {
             '@type': 'ContactPoint',
@@ -569,28 +616,15 @@ export function buildBaseGraphJsonLd(): Record<string, unknown> {
         },
       },
       {
-        '@type': 'WebSite',
-        '@id': `${CANONICAL_ORIGIN}/#website`,
-        url: `${CANONICAL_ORIGIN}/`,
-        name: BRAND_SITE_NAME,
-        inLanguage: 'en-KE',
-        publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
-        potentialAction: {
-          '@type': 'SearchAction',
-          target: `${CANONICAL_ORIGIN}/library?q={search_term_string}`,
-          'query-input': 'required name=search_term_string',
-        },
-      },
-      {
         '@type': 'SoftwareApplication',
         '@id': `${CANONICAL_ORIGIN}/#software`,
-        name: 'Mwalimu Hub',
-        alternateName: BRAND_SITE_NAME,
-        url: `${CANONICAL_ORIGIN}/`,
+        name: BRAND_SITE_NAME,
+        alternateName: BRAND_ALTERNATE_NAME,
+        url: CANONICAL_ORIGIN,
         applicationCategory: 'EducationalApplication',
         operatingSystem: 'Web browser',
         description:
-          'Kenyan CBC school management platform for assessment tracking, merit lists, report cards, timetables, digital library resources, parent results portals, and Wafula AI educational assistance.',
+          'Kenyan CBC school platform for exam results, assessment tracking, merit lists, digital report cards, teacher workflows, and secure parent report verification.',
         publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
       },
     ],

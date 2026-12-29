@@ -1,23 +1,23 @@
-# Mwalimu Hub
+# Mwalimu Hub Kenya
 
-> Mwalimu Hub is a Kenyan education technology platform developed by Hart Technologies. It provides school management tools, teaching and learning resources, educational technology services and AI-supported learning experiences.
+> Mwalimu Hub Kenya helps Kenyan schools manage CBC assessments, exam results, merit lists, report cards, timetables, and daily teacher workflows. Parents and guardians can verify published learner reports securely online.
 
-## Main Platform
+## Main Public Pages
 
-- Homepage: https://www.mwalimuhubtool.online/
-- Library: https://www.mwalimuhubtool.online/library
-- Wafula AI: https://www.mwalimuhubtool.online/wafula
-- Results information: https://www.mwalimuhubtool.online/results
-- Parent results portal: https://www.mwalimuhubtool.online/results-portal
-- Support: https://www.mwalimuhubtool.online/support
-- Privacy Policy: https://www.mwalimuhubtool.online/privacy
-- Terms & Conditions: https://www.mwalimuhubtool.online/terms
+- Homepage: https://mwalimuhubtool.online/
+- About: https://mwalimuhubtool.online/about
+- Contact: https://mwalimuhubtool.online/contact
+- Library: https://mwalimuhubtool.online/library
+- Wafula AI: https://mwalimuhubtool.online/wafula
+- Results portal lookup: https://mwalimuhubtool.online/results
+- Parent results landing: https://mwalimuhubtool.online/results-portal
+- Support: https://mwalimuhubtool.online/support
+- Privacy Policy: https://mwalimuhubtool.online/privacy
+- Terms & Conditions: https://mwalimuhubtool.online/terms
 
 ## Educational Resources
 
-Mwalimu Hub Library is a verified teaching and learning resources marketplace for eligible Mwalimu Hub users.
-
-It includes resources such as:
+Mwalimu Hub Library provides teaching and learning resources for Kenyan CBC schools, including:
 - CBC schemes of work.
 - Lesson plans.
 - Teaching notes.
@@ -27,21 +27,6 @@ It includes resources such as:
 - Revision materials.
 - Educational e-courses.
 
-Resources may be free or paid, depending on the seller. Sponsored listings are clearly identified.
+## Access Boundaries
 
-## Platform Features
-
-- School management.
-- Learner records and assessment.
-- Academic performance reporting.
-- Timetables and school calendars.
-- Teaching and learning resources.
-- AI-supported educational assistance.
-
-## Publisher
-
-Hart Technologies.
-
-## Important Access Information
-
-Public descriptions and information pages are discoverable. Private school records, user accounts, payment information, protected downloads and authenticated workspaces are not public resources.
+Public informational pages are discoverable. Individual learner reports, private school records, user accounts, payment records, and authenticated workspaces are protected and never indexed.

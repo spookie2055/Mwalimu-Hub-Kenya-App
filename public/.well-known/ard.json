@@ -2,17 +2,17 @@
   "specVersion": "1.0",
   "host": {
     "displayName": "Mwalimu Hub Kenya",
-    "identifier": "did:web:www.mwalimuhubtool.online",
-    "documentationUrl": "https://www.mwalimuhubtool.online/llms.txt",
-    "logoUrl": "https://www.mwalimuhubtool.online/icon-512.png"
+    "identifier": "did:web:mwalimuhubtool.online",
+    "documentationUrl": "https://mwalimuhubtool.online/llms.txt",
+    "logoUrl": "https://mwalimuhubtool.online/logo.png"
   },
   "entries": [
     {
-      "identifier": "urn:air:www.mwalimuhubtool.online:llms-guide:documentation",
-      "displayName": "Mwalimu Hub Overview (llms.txt)",
+      "identifier": "urn:air:mwalimuhubtool.online:llms-guide:documentation",
+      "displayName": "Mwalimu Hub Kenya Overview (llms.txt)",
       "type": "text/markdown",
-      "url": "https://www.mwalimuhubtool.online/llms.txt",
-      "description": "Concise Markdown overview of Mwalimu Hub Kenya by Hart Technologies, covering public platform routes, Library categories, and access boundaries.",
+      "url": "https://mwalimuhubtool.online/llms.txt",
+      "description": "Concise Markdown overview of Mwalimu Hub Kenya covering public pages, CBC school features, and privacy boundaries.",
       "tags": [
         "education",
         "kenya",
@@ -21,18 +21,53 @@
         "documentation"
       ],
       "representativeQueries": [
-        "What is Mwalimu Hub Kenya and who develops it?",
-        "List the public pages and features of Mwalimu Hub",
-        "What educational resources are on Mwalimu Hub Library?"
+        "What is Mwalimu Hub Kenya?",
+        "List the public pages and features of Mwalimu Hub Kenya",
+        "How does Mwalimu Hub Kenya protect learner results?"
       ],
-      "updatedAt": "2026-12-26T00:00:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
-      "identifier": "urn:air:www.mwalimuhubtool.online:library:catalog",
-      "displayName": "Mwalimu Hub Library — Verified Teaching & Learning Resources",
+      "identifier": "urn:air:mwalimuhubtool.online:about:page",
+      "displayName": "About Mwalimu Hub Kenya",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/library",
-      "description": "Public marketplace for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, set books, past papers, termly examinations, revision materials, and teacher e-courses.",
+      "url": "https://mwalimuhubtool.online/about",
+      "description": "Plain overview of how Mwalimu Hub Kenya supports CBC school exam results, teacher workflows, and parent report verification.",
+      "tags": [
+        "about",
+        "kenya",
+        "cbc",
+        "schools"
+      ],
+      "representativeQueries": [
+        "About Mwalimu Hub Kenya platform",
+        "Who uses Mwalimu Hub Kenya?"
+      ],
+      "updatedAt": "2026-12-29T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:mwalimuhubtool.online:contact:page",
+      "displayName": "Contact Mwalimu Hub Kenya",
+      "type": "text/html",
+      "url": "https://mwalimuhubtool.online/contact",
+      "description": "Contact details and support instructions for school onboarding, parent report card assistance, and privacy requests.",
+      "tags": [
+        "contact",
+        "support",
+        "schools"
+      ],
+      "representativeQueries": [
+        "How to contact Mwalimu Hub Kenya support",
+        "Get school onboarding help from Mwalimu Hub Kenya"
+      ],
+      "updatedAt": "2026-12-29T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:mwalimuhubtool.online:library:catalog",
+      "displayName": "Mwalimu Hub Library — Teaching & Learning Resources",
+      "type": "text/html",
+      "url": "https://mwalimuhubtool.online/library",
+      "description": "Public catalogue for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, past papers, termly examinations, and revision materials.",
       "tags": [
         "marketplace",
         "cbc",
@@ -43,15 +78,15 @@
       "representativeQueries": [
         "Find Kenyan CBC schemes of work and lesson plans",
         "Browse past papers and revision materials on Mwalimu Hub Library",
-        "Discover verified teaching notes and teacher e-courses in Kenya"
+        "Discover verified teaching notes in Kenya"
       ],
-      "updatedAt": "2026-12-26T00:00:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
-      "identifier": "urn:air:www.mwalimuhubtool.online:wafula:assistant",
+      "identifier": "urn:air:mwalimuhubtool.online:wafula:assistant",
       "displayName": "Wafula AI — Kenyan CBC Study & Teaching Assistant",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/wafula",
+      "url": "https://mwalimuhubtool.online/wafula",
       "description": "Public web interface for Wafula AI, supporting Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance.",
       "tags": [
         "ai-assistant",
@@ -62,16 +97,16 @@
       "representativeQueries": [
         "Get Kenyan CBC study and revision help from Wafula AI",
         "Prepare a CBC lesson explanation or practice quiz",
-        "Open the Wafula AI assistant on Mwalimu Hub"
+        "Open the Wafula AI assistant on Mwalimu Hub Kenya"
       ],
-      "updatedAt": "2026-12-26T00:00:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
-      "identifier": "urn:air:www.mwalimuhubtool.online:results-portal:web",
+      "identifier": "urn:air:mwalimuhubtool.online:results-portal:web",
       "displayName": "Mwalimu Hub Online Exam Results Portal",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/results",
-      "description": "Public entry page where parents and guardians verify learner details to access school-published CBC examination results and report cards.",
+      "url": "https://mwalimuhubtool.online/results",
+      "description": "Public lookup page where parents and guardians verify learner details to view school-published CBC examination results and report cards.",
       "tags": [
         "exam-results",
         "parents",
@@ -79,36 +114,17 @@
         "cbc"
       ],
       "representativeQueries": [
-        "Check school CBC exam results on Mwalimu Hub",
+        "Check school CBC exam results on Mwalimu Hub Kenya",
         "Find the Mwalimu Hub parent results portal",
-        "How do parents view published report cards on Mwalimu Hub?"
+        "How do parents verify published report cards on Mwalimu Hub Kenya?"
       ],
-      "updatedAt": "2026-12-26T00:00:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
-      "identifier": "urn:air:www.mwalimuhubtool.online:support:documentation",
-      "displayName": "Mwalimu Hub Support & School Onboarding",
-      "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/support",
-      "description": "Public support and school onboarding guidance for Mwalimu Hub Kenya, operated by Hart Technologies.",
-      "tags": [
-        "support",
-        "onboarding",
-        "schools",
-        "contact"
-      ],
-      "representativeQueries": [
-        "How do Kenyan schools contact Mwalimu Hub support?",
-        "Get onboarding help for Mwalimu Hub Kenya",
-        "Who operates and supports Mwalimu Hub?"
-      ],
-      "updatedAt": "2026-12-26T00:00:00Z"
-    },
-    {
-      "identifier": "urn:air:www.mwalimuhubtool.online:sitemap:index",
+      "identifier": "urn:air:mwalimuhubtool.online:sitemap:index",
       "displayName": "Mwalimu Hub XML Sitemap",
       "type": "application/xml",
-      "url": "https://www.mwalimuhubtool.online/sitemap.xml",
+      "url": "https://mwalimuhubtool.online/sitemap.xml",
       "description": "Canonical XML sitemap listing publicly accessible, indexable pages of Mwalimu Hub Kenya.",
       "tags": [
         "sitemap",
@@ -117,10 +133,10 @@
         "seo"
       ],
       "representativeQueries": [
-        "Fetch the Mwalimu Hub XML sitemap",
+        "Fetch the Mwalimu Hub Kenya XML sitemap",
         "List canonical public URLs on mwalimuhubtool.online"
       ],
-      "updatedAt": "2026-12-26T00:00:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     }
   ]
 }

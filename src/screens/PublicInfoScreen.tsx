@@ -1,10 +1,10 @@
-import { ArrowLeft, BookOpen, CheckCircle2, FileText, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookOpen, CheckCircle2, FileText, Mail, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { Link } from 'react-router';
 import { ProductLogo } from '../components/brand/ProductLogo';
 import { GlassCard } from '../components/ui';
 import { BRAND_OWNER, BRAND_SITE_NAME, CANONICAL_ORIGIN } from '../lib/seoConfig';
 
-export type PublicInfoPageType = 'support' | 'privacy' | 'terms';
+export type PublicInfoPageType = 'about' | 'contact' | 'support' | 'privacy' | 'terms';
 
 interface PublicInfoScreenProps {
   page: PublicInfoPageType;
@@ -12,21 +12,25 @@ interface PublicInfoScreenProps {
 
 const CONTACT_EMAILS = [
   { label: 'Technical Support Desk', email: 'supportdesk@mwalimuhubkenya.co.ke', note: 'Account help, school onboarding, and system issues' },
-  { label: 'General Inquiries', email: 'info@mwalimuhubkenya.co.ke', note: 'Platform information and partnerships' },
-  { label: 'School Onboarding', email: 'schools@mwalimuhubkenya.co.ke', note: 'Registering a new Kenyan CBC school' },
-  { label: 'Customer Service', email: 'customerservice@mwalimuhubkenya.co.ke', note: 'Parent portal and resource purchase assistance' },
+  { label: 'General Inquiries', email: 'info@mwalimuhubkenya.co.ke', note: 'Platform information and school partnerships' },
+  { label: 'School Onboarding', email: 'schools@mwalimuhubkenya.co.ke', note: 'Registering a Kenyan CBC school' },
+  { label: 'Customer Service', email: 'customerservice@mwalimuhubkenya.co.ke', note: 'Parent portal and resource assistance' },
 ];
 
 export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
   const titleMap: Record<PublicInfoPageType, string> = {
+    about: 'About Mwalimu Hub Kenya',
+    contact: 'Contact Mwalimu Hub Kenya',
     support: 'Mwalimu Hub Support Centre',
     privacy: 'Privacy Policy',
     terms: 'Terms & Conditions',
   };
 
   const subtitleMap: Record<PublicInfoPageType, string> = {
+    about: 'A Kenyan school platform built to simplify CBC exam results, teacher workflows, and secure parent report verification.',
+    contact: 'Reach our team for school onboarding, parent results portal assistance, privacy requests, or general questions.',
     support: 'Technical assistance, school onboarding, and parent portal help for Kenyan CBC schools.',
-    privacy: 'How Hart Technologies collects, secures, and protects school and learner data under the Kenya Data Protection Act, 2019.',
+    privacy: 'How Mwalimu Hub Kenya collects, secures, and protects school and learner data under the Kenya Data Protection Act, 2019.',
     terms: 'Terms governing use of Mwalimu Hub Kenya by schools, educators, learners, parents, and public visitors.',
   };
 
@@ -42,11 +46,17 @@ export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
             />
           </Link>
           <nav aria-label="Primary navigation" className="flex items-center gap-2 text-xs font-bold">
+            <Link to="/about" className="hidden sm:inline-flex btn-tonal !min-h-[36px] !px-3 !text-xs">
+              About
+            </Link>
+            <Link to="/contact" className="hidden sm:inline-flex btn-tonal !min-h-[36px] !px-3 !text-xs">
+              Contact
+            </Link>
             <Link to="/library" className="btn-tonal !min-h-[36px] !px-3 !text-xs">
               Library
             </Link>
-            <Link to="/wafula" className="btn-tonal !min-h-[36px] !px-3 !text-xs">
-              Wafula AI
+            <Link to="/results" className="btn-tonal !min-h-[36px] !px-3 !text-xs">
+              Results
             </Link>
             <Link to="/login" className="btn-primary !min-h-[36px] !px-3.5 !text-xs">
               Sign in
@@ -73,6 +83,130 @@ export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
             {subtitleMap[page]}
           </p>
         </section>
+
+        {page === 'about' && (
+          <div className="space-y-5">
+            <GlassCard padding="lg" className="space-y-4 text-sm leading-relaxed">
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-[var(--mh-primary)]" aria-hidden="true" />
+                <h2 className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                  What Mwalimu Hub Kenya Does
+                </h2>
+              </div>
+              <p className="text-[var(--mh-muted)]">
+                {BRAND_SITE_NAME} ({CANONICAL_ORIGIN}) is an educational platform created by {BRAND_OWNER} for Kenyan Competency-Based Curriculum (CBC) schools. It brings together exam result processing, learner records, class timetables, merit lists, digital report cards, and day-to-day teacher workflows in one straightforward workspace.
+              </p>
+              <p className="text-[var(--mh-muted)]">
+                Schools publish verified assessment results so parents and guardians can check official learner progress reports online using the learner&rsquo;s admission number and first name. Teachers also have access to classroom planning tools, CBC curriculum references, and optional digital learning resources.
+              </p>
+            </GlassCard>
+
+            <GlassCard padding="lg" className="space-y-4">
+              <h2 className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                Who We Serve
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                <div className="rounded-2xl border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-4 space-y-1">
+                  <h3 className="font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">School Leaders</h3>
+                  <p className="text-xs text-[var(--mh-muted)] leading-relaxed">
+                    Oversee classes, staff allocations, term calendars, exam publication, and school-wide performance summaries.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-4 space-y-1">
+                  <h3 className="font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">Teachers &amp; Learners</h3>
+                  <p className="text-xs text-[var(--mh-muted)] leading-relaxed">
+                    Prepare CBC lessons, record assessments, generate class reports, and study with guided educational tools.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-4 space-y-1">
+                  <h3 className="font-bold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">Parents &amp; Guardians</h3>
+                  <p className="text-xs text-[var(--mh-muted)] leading-relaxed">
+                    Verify published exam results privately online and download official PDF report cards when released by the school.
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-[var(--mh-muted)] pt-1">
+                Read our{' '}
+                <Link to="/privacy" className="font-bold text-[var(--mh-primary)] hover:underline">
+                  Privacy Policy
+                </Link>{' '}
+                and{' '}
+                <Link to="/terms" className="font-bold text-[var(--mh-primary)] hover:underline">
+                  Terms &amp; Conditions
+                </Link>{' '}
+                to learn how learner records are protected, or visit our{' '}
+                <Link to="/contact" className="font-bold text-[var(--mh-primary)] hover:underline">
+                  Contact page
+                </Link>{' '}
+                to get in touch.
+              </p>
+            </GlassCard>
+          </div>
+        )}
+
+        {page === 'contact' && (
+          <div className="space-y-5">
+            <GlassCard padding="lg" className="space-y-4">
+              <div className="flex items-center gap-2">
+                <Mail className="h-5 w-5 text-[var(--mh-primary)]" aria-hidden="true" />
+                <h2 className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                  Official Contact Channels
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {CONTACT_EMAILS.map((item) => (
+                  <div
+                    key={item.email}
+                    className="rounded-2xl border border-[var(--mh-line)] bg-[var(--mh-bg)]/60 p-3.5 space-y-1"
+                  >
+                    <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                      {item.label}
+                    </p>
+                    <a
+                      href={`mailto:${item.email}`}
+                      className="text-xs font-bold text-[var(--mh-primary)] hover:underline break-all"
+                    >
+                      {item.email}
+                    </a>
+                    <p className="text-[11px] font-medium text-[var(--mh-muted)]">{item.note}</p>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+
+            <GlassCard padding="lg" className="space-y-3 text-sm leading-relaxed">
+              <h2 className="font-[var(--font-head)] text-lg font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
+                How to Get Help Quickly
+              </h2>
+              <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-[var(--mh-muted)]">
+                <li>
+                  <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">Parents checking exam results:</strong>{' '}
+                  Open the{' '}
+                  <Link to="/results" className="font-bold text-[var(--mh-primary)] hover:underline">
+                    Exam Results Portal
+                  </Link>
+                  , select your school, and enter the learner&rsquo;s admission number and first name. If results are not visible yet, confirm with the school administration that the exam has been published.
+                </li>
+                <li>
+                  <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">Schools onboarding to {BRAND_SITE_NAME}:</strong>{' '}
+                  Email our onboarding desk with your school name, county, and preferred contact person to set up your school account.
+                </li>
+                <li>
+                  <strong className="text-[var(--mh-navy)] dark:text-[var(--mh-text)]">Privacy &amp; policy requests:</strong>{' '}
+                  Contact our support desk for data correction or access requests. See our{' '}
+                  <Link to="/privacy" className="font-bold text-[var(--mh-primary)] hover:underline">
+                    Privacy Policy
+                  </Link>{' '}
+                  and{' '}
+                  <Link to="/terms" className="font-bold text-[var(--mh-primary)] hover:underline">
+                    Terms &amp; Conditions
+                  </Link>
+                  .
+                </li>
+              </ul>
+            </GlassCard>
+          </div>
+        )}
 
         {page === 'support' && (
           <div className="space-y-5">
@@ -283,6 +417,8 @@ export function PublicInfoScreen({ page }: PublicInfoScreenProps) {
         <div className="mx-auto max-w-4xl px-4 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-[var(--mh-muted)]">
           <span>&copy; {new Date().getFullYear()} {BRAND_OWNER} &middot; {BRAND_SITE_NAME}</span>
           <div className="flex flex-wrap items-center gap-4">
+            <Link to="/about" className="hover:text-[var(--mh-primary)] transition-colors">About</Link>
+            <Link to="/contact" className="hover:text-[var(--mh-primary)] transition-colors">Contact</Link>
             <Link to="/support" className="hover:text-[var(--mh-primary)] transition-colors">Support</Link>
             <Link to="/privacy" className="hover:text-[var(--mh-primary)] transition-colors">Privacy Policy</Link>
             <Link to="/terms" className="hover:text-[var(--mh-primary)] transition-colors">Terms &amp; Conditions</Link>

@@ -898,6 +898,22 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // Consolidate www to the single canonical non-www HTTPS origin for page/asset navigation
+    if (
+      url.hostname === 'www.mwalimuhubtool.online' &&
+      !url.pathname.startsWith('/api/') &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const target = `https://mwalimuhubtool.online${url.pathname}${url.search}`;
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: target,
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
     // Handle same-domain CORS preflight cleanly for Gemini, Wafula, and Public Library endpoints
     if (
       request.method === 'OPTIONS' &&
@@ -1097,14 +1113,15 @@ export default {
     // Serve Vite SPA assets for all non-API routes
     const assetResponse = await env.ASSETS.fetch(request);
     const cleanPath = url.pathname.toLowerCase();
-    const isPrivateRoute = ['/login', '/teach', '/learn', '/pay', '/change-password'].some(
+    const isPrivateRoute = ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password'].some(
       (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
-    );
-    if (!isPrivateRoute) {
-      return assetResponse;
-    }
+    ) || cleanPath.startsWith('/results/');
     const headers = new Headers(assetResponse.headers);
-    headers.set('X-Robots-Tag', 'noindex, nofollow');
+    headers.delete('X-Powered-By');
+    headers.delete('Server');
+    if (isPrivateRoute) {
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+    }
     return new Response(assetResponse.body, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,

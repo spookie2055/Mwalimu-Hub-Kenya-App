@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
-Allow: /assets/
-Allow: /brand/
+Allow: /about
+Allow: /contact
 Allow: /library
 Allow: /wafula
 Allow: /results
@@ -9,13 +9,17 @@ Allow: /results-portal
 Allow: /support
 Allow: /privacy
 Allow: /terms
+Allow: /assets/
+Allow: /brand/
 
-# Private authenticated workspaces & technical paths
+# Private authenticated workspaces & internal routes
 Disallow: /api/
+Disallow: /admin/
 Disallow: /teach/
 Disallow: /learn/
 Disallow: /login
 Disallow: /pay/
 Disallow: /change-password
+Disallow: /results/
 
-Sitemap: https://www.mwalimuhubtool.online/sitemap.xml
+Sitemap: https://mwalimuhubtool.online/sitemap.xml
