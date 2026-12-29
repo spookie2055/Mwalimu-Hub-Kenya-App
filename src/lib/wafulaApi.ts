@@ -10,9 +10,19 @@ import {
 } from './publicLibraryFallback';
 import { SUPABASE_ANON_KEY, supabase } from './supabase';
 import { stripMarkdownForPlainText } from './wafulaFormat';
+import type { WafulaVisualAsset } from '../components/wafula/WafulaImageCard';
 import type { WafulaMascotState } from './wafulaMascot';
 
-export type WafulaMode = 'learner' | 'teacher' | 'admin' | 'research' | 'career';
+export type WafulaMode =
+  | 'conversation'
+  | 'learner'
+  | 'teacher'
+  | 'admin'
+  | 'research'
+  | 'creative'
+  | 'visual'
+  | 'career'
+  | 'wellbeing';
 
 export interface WafulaCitation {
   title: string;
@@ -46,9 +56,14 @@ export interface WafulaChatMessage {
   role: 'user' | 'assistant';
   content: string;
   mascotState?: WafulaMascotState;
+  inferredMode?: WafulaMode;
   sourceMode?: string;
   sourceNotice?: string;
   citations?: WafulaCitation[];
+  images?: WafulaVisualAsset[];
+  imageLoading?: boolean;
+  imagePrompt?: string;
+  imageError?: string | null;
   safeguarding?: WafulaSafeguardingNotice | null;
   providerKey?: string;
   model?: string;
@@ -719,6 +734,83 @@ export const wafulaApi = {
   deleteTeacherResource: (id: string) =>
     apiJson<{ ok: boolean }>(`/api/wafula/resources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  // Educational Image Generation
+  getImageStatus: () =>
+    apiJsonWithTimeout<{
+      ok: boolean;
+      image: {
+        configured: boolean;
+        provider: string;
+        model: string;
+        requiresPaidTier: boolean;
+        quota: {
+          usedToday: number;
+          limitPerDay: number;
+          remainingToday: number;
+          burstPerMinute: number;
+        };
+      };
+    }>('/api/wafula/image/status', undefined, 5000),
+  generateImage: async (payload: {
+    prompt: string;
+    aspectRatio?: '1:1' | '4:3' | '3:4' | '16:9' | '3:2' | '2:3';
+    subject?: string;
+    gradeLevel?: string;
+  }): Promise<{
+    ok: boolean;
+    image?: WafulaVisualAsset;
+    quota?: { usedToday: number; limitPerDay: number; remainingToday: number };
+    code?: string;
+    error?: string;
+  }> => {
+    const headers = await authHeaders();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch('/api/wafula/image', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        return {
+          ok: false,
+          code: 'image_unavailable',
+          error: 'Visual generation service is currently unavailable on this address.',
+        };
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        image?: WafulaVisualAsset;
+        quota?: { usedToday: number; limitPerDay: number; remainingToday: number };
+        code?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          code: data.code || `http_${res.status}`,
+          error: data.error || 'Wafula could not generate that image right now.',
+          quota: data.quota,
+        };
+      }
+      return { ok: true, image: data.image, quota: data.quota };
+    } catch (err) {
+      return {
+        ok: false,
+        code: err instanceof Error && err.name === 'AbortError' ? 'image_timeout' : 'image_network_error',
+        error:
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Generating that visual took too long. Try a shorter description.'
+            : 'Could not reach the visual generator. Check your connection and retry.',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
   // Release Notes (in-app updates for all authenticated users — always bounded by timeout)
   getPendingReleases: () =>
     apiJsonWithTimeout<{ ok: boolean; pending: AppReleaseRecord[]; mandatory: AppReleaseRecord[]; isFirstTimeUser: boolean }>(
@@ -1025,6 +1117,9 @@ export const wafulaApi = {
 export interface StreamCallbacks {
   onMeta?: (meta: {
     conversationId: string | null;
+    mode?: WafulaMode;
+    inferredMode?: WafulaMode;
+    suggestImage?: boolean;
     sourceMode?: string;
     sourceNotice?: string;
     citations?: WafulaCitation[];
@@ -1035,6 +1130,9 @@ export interface StreamCallbacks {
   onDone?: (payload: {
     conversationId: string | null;
     reply: string;
+    mode?: WafulaMode;
+    inferredMode?: WafulaMode;
+    suggestImage?: boolean;
     providerKey?: string;
     model?: string;
     mascotState?: WafulaMascotState;

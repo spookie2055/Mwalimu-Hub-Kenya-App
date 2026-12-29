@@ -12,7 +12,10 @@ import {
   GraduationCap,
   HeartHandshake,
   Home,
+  ImagePlus,
   MessageSquare,
+  Mic,
+  MicOff,
   PanelLeft,
   Paperclip,
   Pencil,
@@ -55,8 +58,19 @@ import {
 } from '../../lib/wafulaApi';
 import { resolveWafulaMascotSpec, type WafulaMascotState } from '../../lib/wafulaMascot';
 import { stripMarkdownForPlainText } from '../../lib/wafulaFormat';
+import {
+  isBrowserSpeechRecognitionSupported,
+  speakWafulaText,
+  stopWafulaSpeech,
+} from '../../lib/wafulaVoice';
 import { ConfirmSheet, EmptyState, GlassCard, WafulaAvatar } from '../ui';
+import {
+  WafulaImageCard,
+  WafulaImageLoadingCard,
+  WafulaImageNoticeCard,
+} from './WafulaImageCard';
 import { WafulaMessageBody } from './WafulaMessageBody';
+import { WafulaSourceReader, type WafulaReadableSource } from './WafulaSourceReader';
 import { WafulaTeacherGenerators } from './WafulaTeacherGenerators';
 
 type WorkspaceTab = 'home' | 'chat' | 'tools' | 'library' | 'career';
@@ -114,12 +128,40 @@ const TEACHER_TEMPLATES: TeacherTemplate[] = [
   },
 ];
 
-const LEARNER_STARTERS = [
-  { label: 'Explain step by step', prompt: 'Help me understand fractions with a Kenyan everyday example. Guide me step by step instead of giving only the answer.' },
-  { label: 'Quiz me gently', prompt: 'Give me 3 short CBC revision questions on plant photosynthesis and wait before showing full explanations.' },
-  { label: 'Research a topic', prompt: 'Help me research renewable energy in Kenya: key findings, what to verify, and follow-up questions.' },
-  { label: 'Explore careers', prompt: 'I enjoy Mathematics and helping people. Which Kenyan CBC Senior School pathways and careers fit best?' },
+const LEARNER_STARTERS: Array<{ label: string; prompt: string; mode?: WafulaMode }> = [
+  {
+    label: 'Explain fractions using chapati',
+    prompt: 'Explain fractions step by step using a chapati example, then ask me one quick practice question.',
+    mode: 'learner',
+  },
+  {
+    label: 'Draw a labelled diagram of a plant cell',
+    prompt: 'Draw a labelled diagram of a plant cell and walk me through each main part.',
+    mode: 'visual',
+  },
+  {
+    label: 'Quiz me gently',
+    prompt: 'Give me 3 short CBC revision questions on plant photosynthesis and wait for my answers before explaining.',
+    mode: 'learner',
+  },
+  {
+    label: 'Explore Senior School pathways',
+    prompt: 'I enjoy Mathematics and helping people. Which Kenyan CBC Senior School pathways and careers could fit me?',
+    mode: 'career',
+  },
 ];
+
+const MODE_DISPLAY_LABELS: Record<WafulaMode, string> = {
+  conversation: 'Chat',
+  learner: 'Tutor',
+  teacher: 'Teacher',
+  admin: 'Admin',
+  research: 'Research',
+  creative: 'Creative',
+  visual: 'Visual',
+  career: 'Career',
+  wellbeing: 'Wellbeing',
+};
 
 export function WafulaWorkspace() {
   const { profile, activeSchool } = useAuth();
@@ -159,6 +201,9 @@ export function WafulaWorkspace() {
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [sharedMsgId, setSharedMsgId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [activeSource, setActiveSource] = useState<WafulaReadableSource | null>(null);
+  const [autoModeBadge, setAutoModeBadge] = useState<WafulaMode | null>(null);
+  const [isListening, setIsListening] = useState(false);
 
   // Library / Progress / Career state
   const [savedItems, setSavedItems] = useState<WafulaSavedItem[]>([]);
@@ -182,6 +227,8 @@ export function WafulaWorkspace() {
   const submitLockRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const speechRecRef = useRef<{ stop?: () => void } | null>(null);
+  const speechSupported = useMemo(() => isBrowserSpeechRecognitionSupported(), []);
 
   const groupedConversations = useMemo(() => {
     const now = new Date();
@@ -233,6 +280,8 @@ export function WafulaWorkspace() {
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      stopWafulaSpeech();
+      speechRecRef.current?.stop?.();
     };
   }, []);
 
@@ -326,6 +375,119 @@ export function WafulaWorkspace() {
     setMascotState('idle');
   }, []);
 
+  const requestVisualForMessage = useCallback(
+    async (msgId: string, promptText: string) => {
+      const cleanPrompt = promptText.trim();
+      if (!cleanPrompt) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, imageLoading: true, imageError: null, imagePrompt: cleanPrompt }
+            : m
+        )
+      );
+      const res = await wafulaApi.generateImage({
+        prompt: cleanPrompt,
+        aspectRatio: '4:3',
+        subject,
+        gradeLevel,
+      });
+      if (!res.ok || !res.image) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId
+              ? {
+                  ...m,
+                  imageLoading: false,
+                  imageError: res.error || 'Wafula could not generate that visual right now.',
+                }
+              : m
+          )
+        );
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                imageLoading: false,
+                imageError: null,
+                images: [res.image!],
+              }
+            : m
+        )
+      );
+    },
+    [subject, gradeLevel]
+  );
+
+  const toggleVoiceDictation = useCallback(() => {
+    if (isListening) {
+      speechRecRef.current?.stop?.();
+      speechRecRef.current = null;
+      setIsListening(false);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      showToast('Voice typing is not supported in this browser.');
+      return;
+    }
+    try {
+      const recognition = new Rec();
+      recognition.lang = language === 'sw' ? 'sw-KE' : 'en-KE';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const lastIdx = event.results.length - 1;
+        const transcript = event.results[lastIdx]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setComposer((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        }
+      };
+      recognition.onerror = () => {
+        setIsListening(false);
+        speechRecRef.current = null;
+        showToast('Could not hear your microphone clearly. Check mic permissions and try again.');
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+        speechRecRef.current = null;
+      };
+      speechRecRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      speechRecRef.current = null;
+      showToast('Could not start voice input right now.');
+    }
+  }, [isListening, language, showToast]);
+
   const handleSend = useCallback(
     async (promptOverride?: string, modeOverride?: WafulaMode) => {
       const text = (promptOverride ?? composer).trim();
@@ -341,11 +503,21 @@ export function WafulaWorkspace() {
       setErrorMsg('');
       setSending(true);
       submitLockRef.current = true;
-      setMascotState(activeMode === 'research' ? 'researching' : activeMode === 'teacher' ? 'teacher_assistance' : 'thinking');
+      setAutoModeBadge(null);
+      setMascotState(
+        activeMode === 'research'
+          ? 'researching'
+          : activeMode === 'teacher' || activeMode === 'admin'
+            ? 'teacher_assistance'
+            : activeMode === 'visual'
+              ? 'discovery'
+              : 'thinking'
+      );
 
       const userMsgId = `u_${Date.now()}`;
       const assistantMsgId = `a_${Date.now() + 1}`;
       const historyPayload = messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+      let visualTriggered = false;
 
       setMessages((prev) => [
         ...prev,
@@ -353,6 +525,11 @@ export function WafulaWorkspace() {
         { id: assistantMsgId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
       ]);
       if (!promptOverride) setComposer('');
+
+      if (activeMode === 'visual') {
+        visualTriggered = true;
+        void requestVisualForMessage(assistantMsgId, text);
+      }
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -367,21 +544,27 @@ export function WafulaWorkspace() {
             language,
             conversationId: activeConversationId,
             history: historyPayload,
-            socraticHints: activeMode === 'learner',
+            socraticHints: activeMode === 'learner' || activeMode === 'conversation',
             attachmentText: attachment?.text,
             attachmentName: attachment?.name,
           },
           {
             onMeta: (meta) => {
               if (meta.conversationId) setActiveConversationId(meta.conversationId);
+              if (meta.inferredMode) setAutoModeBadge(meta.inferredMode);
               if (meta.safeguarding && meta.safeguarding.level >= 2) {
                 setMascotState('encouraging');
+              }
+              if (meta.suggestImage && !visualTriggered) {
+                visualTriggered = true;
+                void requestVisualForMessage(assistantMsgId, text);
               }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
                         ...m,
+                        inferredMode: meta.inferredMode ?? m.inferredMode,
                         sourceMode: meta.sourceMode,
                         sourceNotice: meta.sourceNotice,
                         citations: meta.citations,
@@ -392,20 +575,28 @@ export function WafulaWorkspace() {
               );
             },
             onDelta: (chunk) => {
-              setMascotState(activeMode === 'teacher' ? 'teacher_assistance' : 'explaining');
+              setMascotState(
+                activeMode === 'teacher' || activeMode === 'admin' ? 'teacher_assistance' : 'explaining'
+              );
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m))
               );
             },
             onDone: (done) => {
               if (done.conversationId) setActiveConversationId(done.conversationId);
+              if (done.inferredMode) setAutoModeBadge(done.inferredMode);
               setMascotState(done.mascotState ?? 'discovery');
+              if (done.suggestImage && !visualTriggered) {
+                visualTriggered = true;
+                void requestVisualForMessage(assistantMsgId, text);
+              }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
                         ...m,
                         content: done.reply || m.content,
+                        inferredMode: done.inferredMode ?? m.inferredMode,
                         providerKey: done.providerKey,
                         model: done.model,
                         sourceMode: done.sourceMode ?? m.sourceMode,
@@ -427,7 +618,7 @@ export function WafulaWorkspace() {
             onError: (err) => {
               setErrorMsg(err.error);
               setMascotState('error');
-              setMessages((prev) => prev.filter((m) => !(m.id === assistantMsgId && !m.content)));
+              setMessages((prev) => prev.filter((m) => !(m.id === assistantMsgId && !m.content && !m.images?.length)));
             },
           },
           controller.signal
@@ -443,7 +634,19 @@ export function WafulaWorkspace() {
         abortRef.current = null;
       }
     },
-    [composer, isOffline, mode, messages, subject, gradeLevel, language, activeConversationId, attachment, historyQuery]
+    [
+      composer,
+      isOffline,
+      mode,
+      messages,
+      subject,
+      gradeLevel,
+      language,
+      activeConversationId,
+      attachment,
+      historyQuery,
+      requestVisualForMessage,
+    ]
   );
 
   const openConversation = async (conv: WafulaConversationSummary) => {
@@ -637,9 +840,9 @@ export function WafulaWorkspace() {
           </div>
         )}
         {overview && overview.providerStatus && !overview.providerStatus.configured && (
-          <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-800 dark:text-rose-200">
             <ShieldAlert className="h-4 w-4 shrink-0" />
-            No AI API key is configured on the server yet. Add GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
+            No AI API key is configured on the server yet. Add GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY in Settings → Secrets.
           </div>
         )}
         {overview?.migrationRequired && (
@@ -723,14 +926,19 @@ export function WafulaWorkspace() {
                   <button
                     key={item.label}
                     type="button"
-                    onClick={() => void handleSend(item.prompt, isStaff ? 'teacher' : 'learner')}
-                    className="text-left rounded-2xl border border-[var(--mh-line)] bg-sky-50/60 hover:bg-sky-100/70 p-3 transition-colors"
+                    onClick={() =>
+                      void handleSend(
+                        item.prompt,
+                        'mode' in item && item.mode ? item.mode : isStaff ? 'teacher' : 'learner'
+                      )
+                    }
+                    className="text-left rounded-2xl border border-[var(--mh-line)] bg-sky-50/60 dark:bg-slate-800/60 hover:bg-sky-100/70 dark:hover:bg-slate-800 p-3 transition-colors"
                   >
-                    <p className="font-[var(--font-head)] text-xs font-extrabold text-[var(--mh-navy)] flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#0029b7]" />
+                    <p className="font-[var(--font-head)] text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#0029b7] dark:text-sky-300 shrink-0" />
                       {item.label}
                     </p>
-                    <p className="text-[11px] font-medium text-[var(--mh-muted)] line-clamp-2 mt-1">
+                    <p className="text-[11px] font-medium text-[var(--mh-muted)] dark:text-slate-400 line-clamp-2 mt-1">
                       {'subtitle' in item ? String(item.subtitle) : String(item.prompt)}
                     </p>
                   </button>
@@ -967,11 +1175,14 @@ export function WafulaWorkspace() {
                 >
                   {(
                     [
-                      { id: 'learner', label: 'Learner', show: true },
+                      { id: 'conversation', label: 'Chat', show: true },
+                      { id: 'learner', label: 'Tutor', show: true },
+                      { id: 'visual', label: 'Visual', show: true },
+                      { id: 'research', label: 'Research', show: true },
+                      { id: 'creative', label: 'Creative', show: true },
+                      { id: 'career', label: 'Career', show: true },
                       { id: 'teacher', label: 'Teacher', show: isStaff },
                       { id: 'admin', label: 'Admin', show: isAdmin },
-                      { id: 'research', label: 'Research', show: true },
-                      { id: 'career', label: 'Career', show: true },
                     ] as const
                   )
                     .filter((m) => m.show)
@@ -982,7 +1193,7 @@ export function WafulaWorkspace() {
                         role="tab"
                         aria-selected={mode === m.id}
                         onClick={() => setMode(m.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors shrink-0 ${
+                        className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors shrink-0 ${
                           mode === m.id
                             ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -992,6 +1203,11 @@ export function WafulaWorkspace() {
                       </button>
                     ))}
                 </div>
+                {autoModeBadge && autoModeBadge !== mode && (
+                  <span className="hidden xl:inline text-[11px] font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0">
+                    · Auto: {MODE_DISPLAY_LABELS[autoModeBadge] || autoModeBadge}
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
@@ -1071,7 +1287,12 @@ export function WafulaWorkspace() {
                         <button
                           key={item.label}
                           type="button"
-                          onClick={() => void handleSend(item.prompt, isStaff ? 'teacher' : 'learner')}
+                          onClick={() =>
+                            void handleSend(
+                              item.prompt,
+                              'mode' in item && item.mode ? item.mode : isStaff ? 'teacher' : 'learner'
+                            )
+                          }
                           className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800/80 p-3.5 text-left transition-colors"
                         >
                           <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
@@ -1113,15 +1334,47 @@ export function WafulaWorkspace() {
                         </div>
                       ) : (
                         <div className="space-y-2.5 min-w-0">
+                          {msg.imageLoading && (
+                            <WafulaImageLoadingCard prompt={msg.imagePrompt || ''} />
+                          )}
+                          {Array.isArray(msg.images) &&
+                            msg.images.map((img) => (
+                              <WafulaImageCard
+                                key={img.id}
+                                image={img}
+                                onRetry={() =>
+                                  msg.imagePrompt
+                                    ? void requestVisualForMessage(msg.id, msg.imagePrompt)
+                                    : undefined
+                                }
+                              />
+                            ))}
+                          {!msg.imageLoading && msg.imageError && (
+                            <WafulaImageNoticeCard
+                              message={msg.imageError}
+                              onRetry={() =>
+                                msg.imagePrompt
+                                  ? void requestVisualForMessage(msg.id, msg.imagePrompt)
+                                  : undefined
+                              }
+                            />
+                          )}
+
                           {msg.content ? (
-                            <WafulaMessageBody content={msg.content} />
+                            <WafulaMessageBody
+                              content={msg.content}
+                              restrictExternalLinks={!isStaff}
+                              onOpenSource={(src) => setActiveSource(src)}
+                            />
                           ) : (
-                            <div className="flex items-center gap-1.5 pt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
-                              <span>Wafula is replying</span>
-                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
-                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
-                              <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />
-                            </div>
+                            !msg.imageLoading && (
+                              <div className="flex items-center gap-1.5 pt-1 text-[13.5px] text-slate-500 dark:text-slate-400">
+                                <span>Wafula is replying</span>
+                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-2" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400 mh-loader-dot mh-loader-dot-3" />
+                              </div>
+                            )
                           )}
 
                           {msg.content && (
@@ -1147,19 +1400,20 @@ export function WafulaWorkspace() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
                                   if (speakingMsgId === msg.id) {
-                                    window.speechSynthesis.cancel();
+                                    stopWafulaSpeech();
                                     setSpeakingMsgId(null);
                                     return;
                                   }
-                                  window.speechSynthesis.cancel();
-                                  const u = new SpeechSynthesisUtterance(stripMarkdownForPlainText(msg.content));
-                                  u.rate = 0.98;
-                                  u.onend = () => setSpeakingMsgId(null);
-                                  u.onerror = () => setSpeakingMsgId(null);
                                   setSpeakingMsgId(msg.id);
-                                  window.speechSynthesis.speak(u);
+                                  const started = speakWafulaText(msg.content, language, {
+                                    onEnd: () => setSpeakingMsgId(null),
+                                    onError: () => setSpeakingMsgId(null),
+                                  });
+                                  if (!started) {
+                                    setSpeakingMsgId(null);
+                                    showToast('Read aloud is not supported in this browser.');
+                                  }
                                 }}
                                 className={`h-8 w-8 min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
                                   speakingMsgId === msg.id
@@ -1237,6 +1491,12 @@ export function WafulaWorkspace() {
                                 </button>
                               )}
 
+                              {msg.inferredMode && (
+                                <span className="ml-1 text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                                  <span aria-hidden="true">· </span>
+                                  {MODE_DISPLAY_LABELS[msg.inferredMode] || msg.inferredMode}
+                                </span>
+                              )}
                               {msg.sourceNotice && (
                                 <span className="ml-1 text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
                                   <span aria-hidden="true">· </span>
@@ -1252,36 +1512,32 @@ export function WafulaWorkspace() {
                             </div>
                           )}
 
-                            {msg.citations && msg.citations.length > 0 && (
-                              <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                                <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                {msg.citations.map((c, idx) => {
-                                  const safeUrl =
-                                    typeof c.url === 'string' && /^https?:\/\//i.test(c.url.trim())
-                                      ? c.url.trim()
-                                      : '';
-                                  return (
-                                    <span key={idx}>
-                                      {idx > 0 && <span aria-hidden="true"> · </span>}
-                                      {safeUrl ? (
-                                        <a
-                                          href={safeUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="underline decoration-slate-300 dark:decoration-slate-600 hover:text-[var(--mh-navy)] dark:hover:text-sky-300 transition-colors"
-                                        >
-                                          {c.title} ({c.authority})
-                                        </a>
-                                      ) : (
-                                        <span>
-                                          {c.title} ({c.authority})
-                                        </span>
-                                      )}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
+                          {msg.citations && msg.citations.length > 0 && (
+                            <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
+                              <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {msg.citations.map((c, idx) => (
+                                <span key={idx}>
+                                  {idx > 0 && <span aria-hidden="true"> · </span>}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveSource({
+                                        title: c.title,
+                                        authority: c.authority,
+                                        url: c.url,
+                                        snippet: c.snippet,
+                                        sourceType: c.sourceType,
+                                        verifiedDate: c.verifiedDate,
+                                      })
+                                    }
+                                    className="underline decoration-slate-300 dark:decoration-slate-600 underline-offset-2 hover:text-[var(--mh-navy)] dark:hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mh-primary)]/40 rounded-sm transition-colors text-left"
+                                  >
+                                    {c.title} ({c.authority})
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1317,7 +1573,7 @@ export function WafulaWorkspace() {
 
                 <div className="flex items-end gap-1.5 rounded-[26px] border border-slate-300/85 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.2)] focus-within:border-slate-400 dark:focus-within:border-slate-500 transition-colors">
                   <label
-                    className="h-9 w-9 rounded-full inline-flex items-center justify-center cursor-pointer text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white shrink-0 transition-colors"
+                    className="h-10 w-10 rounded-full inline-flex items-center justify-center cursor-pointer text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white shrink-0 transition-colors"
                     title="Attach TXT, MD, CSV, PDF, or image"
                   >
                     <Paperclip className="h-4 w-4" aria-hidden="true" />
@@ -1328,6 +1584,30 @@ export function WafulaWorkspace() {
                       onChange={(e) => void handleAttachmentSelect(e.target.files?.[0])}
                     />
                   </label>
+
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      const prompt = composer.trim();
+                      if (prompt) {
+                        void handleSend(prompt, 'visual');
+                      } else {
+                        setMode('visual');
+                        setComposer('Draw a labelled diagram of ');
+                        composerRef.current?.focus();
+                      }
+                    }}
+                    aria-label="Draw educational diagram or illustration"
+                    title="Draw a diagram or educational illustration"
+                    className={`h-10 w-10 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                      mode === 'visual'
+                        ? 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                  </button>
 
                   <textarea
                     ref={composerRef}
@@ -1340,16 +1620,42 @@ export function WafulaWorkspace() {
                         void handleSend();
                       }
                     }}
-                    placeholder={mode === 'teacher' ? 'Message Wafula about a lesson, exam, or note…' : 'Message Wafula…'}
-                    className="flex-1 min-h-[36px] max-h-[168px] py-1.5 px-1 bg-transparent border-0 text-[14.75px] leading-[1.5] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none focus:ring-0"
+                    placeholder={
+                      mode === 'visual'
+                        ? 'Describe a diagram or illustration for Wafula to draw…'
+                        : mode === 'teacher'
+                          ? 'Message Wafula about a lesson, exam, or note…'
+                          : 'Ask Wafula anything…'
+                    }
+                    className="flex-1 min-h-[40px] max-h-[168px] py-2 px-1 bg-transparent border-0 text-[14.75px] leading-[1.5] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none focus:ring-0"
                   />
+
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleVoiceDictation}
+                      aria-label={isListening ? 'Stop voice input' : 'Speak your message'}
+                      title={isListening ? 'Stop listening' : 'Speak your message'}
+                      className={`h-10 w-10 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                        isListening
+                          ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 animate-pulse'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {isListening ? (
+                        <MicOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Mic className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
 
                   {sending ? (
                     <button
                       type="button"
                       onClick={stopGeneration}
                       aria-label="Stop generating"
-                      className="h-9 w-9 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 inline-flex items-center justify-center shrink-0 hover:opacity-90 active:scale-95 transition-all"
+                      className="h-10 w-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 inline-flex items-center justify-center shrink-0 hover:opacity-90 active:scale-95 transition-all"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     </button>
@@ -1359,7 +1665,7 @@ export function WafulaWorkspace() {
                       onClick={() => void handleSend()}
                       disabled={!composer.trim()}
                       aria-label="Send message"
-                      className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-all ${
+                      className={`h-10 w-10 rounded-full inline-flex items-center justify-center shrink-0 transition-all ${
                         !composer.trim()
                           ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                           : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 active:scale-95'
@@ -1371,7 +1677,7 @@ export function WafulaWorkspace() {
                 </div>
 
                 <p className="text-[10.5px] text-center text-slate-400 dark:text-slate-500">
-                  Wafula can make mistakes. Review lesson drafts against current KICD curriculum designs.
+                  Wafula can make mistakes. Verify curriculum references against current KICD designs.
                 </p>
               </div>
             </div>
@@ -1696,6 +2002,13 @@ export function WafulaWorkspace() {
           </GlassCard>
         </div>
       )}
+
+      {/* In-App Source Reader (keeps learners safely inside Mwalimu Hub) */}
+      <WafulaSourceReader
+        source={activeSource}
+        allowExternalOpen={isStaff}
+        onClose={() => setActiveSource(null)}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmSheet

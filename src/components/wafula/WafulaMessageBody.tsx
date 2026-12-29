@@ -6,7 +6,18 @@ import {
   type WafulaInlineRun,
 } from '../../lib/wafulaFormat';
 
-function renderInlineRuns(runs: WafulaInlineRun[], keyPrefix: string): ReactNode[] {
+export interface WafulaMessageLinkSource {
+  title: string;
+  url: string;
+  authority?: string;
+  sourceType?: string;
+}
+
+function renderInlineRuns(
+  runs: WafulaInlineRun[],
+  keyPrefix: string,
+  linkOpts?: { restrictExternalLinks?: boolean; onOpenSource?: (src: WafulaMessageLinkSource) => void }
+): ReactNode[] {
   return runs.map((run, idx) => {
     const key = `${keyPrefix}_${idx}`;
     switch (run.kind) {
@@ -15,19 +26,19 @@ function renderInlineRuns(runs: WafulaInlineRun[], keyPrefix: string): ReactNode
       case 'bold':
         return (
           <strong key={key} className="font-semibold text-slate-950 dark:text-slate-50">
-            {renderInlineRuns(run.children, key)}
+            {renderInlineRuns(run.children, key, linkOpts)}
           </strong>
         );
       case 'italic':
         return (
           <em key={key} className="italic">
-            {renderInlineRuns(run.children, key)}
+            {renderInlineRuns(run.children, key, linkOpts)}
           </em>
         );
       case 'boldItalic':
         return (
           <strong key={key} className="font-semibold italic text-slate-950 dark:text-slate-50">
-            {renderInlineRuns(run.children, key)}
+            {renderInlineRuns(run.children, key, linkOpts)}
           </strong>
         );
       case 'code':
@@ -39,7 +50,33 @@ function renderInlineRuns(runs: WafulaInlineRun[], keyPrefix: string): ReactNode
             {run.text}
           </code>
         );
-      case 'link':
+      case 'link': {
+        const shouldIntercept = Boolean(linkOpts?.onOpenSource || linkOpts?.restrictExternalLinks);
+        if (shouldIntercept) {
+          let host = '';
+          try {
+            host = new URL(run.href).hostname.replace(/^www\./, '');
+          } catch {
+            host = '';
+          }
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() =>
+                linkOpts?.onOpenSource?.({
+                  title: run.text || host || 'Referenced source',
+                  url: run.href,
+                  authority: host || undefined,
+                  sourceType: 'live_web',
+                })
+              }
+              className="inline font-medium text-[var(--mh-primary)] underline decoration-[var(--mh-primary)]/40 underline-offset-2 hover:decoration-[var(--mh-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mh-primary)]/40 rounded-sm transition-colors text-left"
+            >
+              {run.text}
+            </button>
+          );
+        }
         return (
           <a
             key={key}
@@ -51,16 +88,21 @@ function renderInlineRuns(runs: WafulaInlineRun[], keyPrefix: string): ReactNode
             {run.text}
           </a>
         );
+      }
     }
   });
 }
 
-function renderTextWithLineBreaks(text: string, keyPrefix: string): ReactNode[] {
+function renderTextWithLineBreaks(
+  text: string,
+  keyPrefix: string,
+  linkOpts?: { restrictExternalLinks?: boolean; onOpenSource?: (src: WafulaMessageLinkSource) => void }
+): ReactNode[] {
   const lines = text.split('\n');
   return lines.map((line, idx) => (
     <Fragment key={`${keyPrefix}_ln_${idx}`}>
       {idx > 0 && <br />}
-      {renderInlineRuns(parseInlineRuns(line), `${keyPrefix}_ln_${idx}`)}
+      {renderInlineRuns(parseInlineRuns(line), `${keyPrefix}_ln_${idx}`, linkOpts)}
     </Fragment>
   ));
 }
@@ -108,18 +150,26 @@ interface WafulaMessageBodyProps {
   content: string;
   compact?: boolean;
   className?: string;
+  restrictExternalLinks?: boolean;
+  onOpenSource?: (src: WafulaMessageLinkSource) => void;
 }
 
 /**
- * Renders Wafula AI responses as clean, ChatGPT-grade editorial typography using pure React JSX
+ * Renders Wafula AI responses as clean, editorial typography using pure React JSX
  * (zero dangerouslySetInnerHTML, zero leaked markdown asterisks).
  */
 export function WafulaMessageBody({
   content,
   compact = false,
   className = '',
+  restrictExternalLinks = false,
+  onOpenSource,
 }: WafulaMessageBodyProps) {
   const blocks = useMemo(() => parseWafulaBlocks(content), [content]);
+  const linkOpts = useMemo(
+    () => ({ restrictExternalLinks, onOpenSource }),
+    [restrictExternalLinks, onOpenSource]
+  );
 
   if (blocks.length === 0) return null;
 
@@ -152,7 +202,7 @@ export function WafulaMessageBody({
                 key={key}
                 className={`${sizes[block.level]} font-[var(--font-head)] text-slate-950 dark:text-white leading-snug`}
               >
-                {renderInlineRuns(parseInlineRuns(block.text), key)}
+                {renderInlineRuns(parseInlineRuns(block.text), key, linkOpts)}
               </h4>
             );
           }
@@ -160,7 +210,7 @@ export function WafulaMessageBody({
           case 'paragraph':
             return (
               <p key={key} className="m-0">
-                {renderTextWithLineBreaks(block.text, key)}
+                {renderTextWithLineBreaks(block.text, key, linkOpts)}
               </p>
             );
 
@@ -172,7 +222,7 @@ export function WafulaMessageBody({
                     key={`${key}_li_${itemIdx}`}
                     className={`pl-1 ${item.indent === 1 ? 'ml-4 list-[circle]' : item.indent >= 2 ? 'ml-8 list-[square]' : ''}`}
                   >
-                    {renderInlineRuns(parseInlineRuns(item.text), `${key}_li_${itemIdx}`)}
+                    {renderInlineRuns(parseInlineRuns(item.text), `${key}_li_${itemIdx}`, linkOpts)}
                   </li>
                 ))}
               </ul>
@@ -190,7 +240,7 @@ export function WafulaMessageBody({
                     key={`${key}_ol_${itemIdx}`}
                     className={`pl-1 ${item.indent === 1 ? 'ml-4' : item.indent >= 2 ? 'ml-8' : ''}`}
                   >
-                    {renderInlineRuns(parseInlineRuns(item.text), `${key}_ol_${itemIdx}`)}
+                    {renderInlineRuns(parseInlineRuns(item.text), `${key}_ol_${itemIdx}`, linkOpts)}
                   </li>
                 ))}
               </ol>
@@ -205,7 +255,7 @@ export function WafulaMessageBody({
                 key={key}
                 className="my-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 px-4 py-2.5 text-slate-700 dark:text-slate-200 italic"
               >
-                {renderTextWithLineBreaks(block.text, key)}
+                {renderTextWithLineBreaks(block.text, key, linkOpts)}
               </blockquote>
             );
 
@@ -223,7 +273,7 @@ export function WafulaMessageBody({
                           key={`${key}_h_${hIdx}`}
                           className="px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap"
                         >
-                          {renderInlineRuns(parseInlineRuns(header), `${key}_h_${hIdx}`)}
+                          {renderInlineRuns(parseInlineRuns(header), `${key}_h_${hIdx}`, linkOpts)}
                         </th>
                       ))}
                     </tr>
@@ -236,7 +286,7 @@ export function WafulaMessageBody({
                             key={`${key}_r_${rIdx}_c_${cIdx}`}
                             className="px-3 py-2 text-slate-700 dark:text-slate-200 align-top"
                           >
-                            {renderInlineRuns(parseInlineRuns(cell), `${key}_r_${rIdx}_c_${cIdx}`)}
+                            {renderInlineRuns(parseInlineRuns(cell), `${key}_r_${rIdx}_c_${cIdx}`, linkOpts)}
                           </td>
                         ))}
                       </tr>

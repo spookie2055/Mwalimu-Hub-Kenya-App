@@ -37,8 +37,10 @@ import {
   type WafulaQuota,
 } from '../lib/wafulaAssistantApi';
 import { stripMarkdownForPlainText } from '../lib/wafulaFormat';
+import { speakWafulaText, stopWafulaSpeech } from '../lib/wafulaVoice';
 import { WafulaAvatar } from './ui/WafulaAvatar';
 import { WafulaMessageBody } from './wafula/WafulaMessageBody';
+import { WafulaSourceReader, type WafulaReadableSource } from './wafula/WafulaSourceReader';
 
 const MODES: ReadonlyArray<{
   id: WafulaMode;
@@ -122,6 +124,7 @@ export function WafulaAssistantPanel({
   const navigate = useNavigate();
   const { user, profile, activeSchool } = useAuth();
   const isSignedInSchool = Boolean(user && profile);
+  const isStaff = profile?.role === 'teacher' || profile?.role === 'admin';
   const schoolHomePath = profile?.role === 'student' ? '/learn' : '/teach';
   const schoolLibraryPath = profile?.role === 'student' ? '/learn/library' : '/teach/library';
   const backPath = isSignedInSchool ? schoolHomePath : '/library';
@@ -143,6 +146,7 @@ export function WafulaAssistantPanel({
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  const [activeSource, setActiveSource] = useState<WafulaReadableSource | null>(null);
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -171,9 +175,7 @@ export function WafulaAssistantPanel({
     clearWafulaHistory();
     return () => {
       clearWafulaHistory();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopWafulaSpeech();
       recognitionRef.current?.stop();
     };
   }, []);
@@ -296,10 +298,8 @@ export function WafulaAssistantPanel({
     setErrorMsg(null);
     setShowMoreMenu(false);
     setShowModeMenu(false);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setSpeakingId(null);
-    }
+    stopWafulaSpeech();
+    setSpeakingId(null);
     inputRef.current?.focus();
   };
 
@@ -323,22 +323,20 @@ export function WafulaAssistantPanel({
   };
 
   const handleSpeak = (msg: WafulaChatMessage) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setVoiceHint('Read aloud is not supported in this browser.');
-      return;
-    }
     if (speakingId === msg.id) {
-      window.speechSynthesis.cancel();
+      stopWafulaSpeech();
       setSpeakingId(null);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(stripMarkdownForPlainText(msg.content));
-    utterance.rate = 0.98;
-    utterance.onend = () => setSpeakingId(null);
-    utterance.onerror = () => setSpeakingId(null);
     setSpeakingId(msg.id);
-    window.speechSynthesis.speak(utterance);
+    const started = speakWafulaText(msg.content, 'en', {
+      onEnd: () => setSpeakingId(null),
+      onError: () => setSpeakingId(null),
+    });
+    if (!started) {
+      setSpeakingId(null);
+      setVoiceHint('Read aloud is not supported in this browser.');
+    }
   };
 
   const handleShare = (msg: WafulaChatMessage) => {
@@ -728,7 +726,12 @@ export function WafulaAssistantPanel({
                 </div>
               ) : (
                 <div key={msg.id} className="space-y-2.5 min-w-0">
-                  <WafulaMessageBody content={msg.content} compact={!fullPage} />
+                  <WafulaMessageBody
+                    content={msg.content}
+                    compact={!fullPage}
+                    restrictExternalLinks={!isStaff}
+                    onOpenSource={(src) => setActiveSource(src)}
+                  />
 
                   {/* Reference-matched muted icon action row */}
                   <div className="flex items-center gap-0.5 pt-0.5 text-slate-400 dark:text-slate-500">
@@ -937,6 +940,11 @@ export function WafulaAssistantPanel({
           </button>
         </form>
       </div>
+      <WafulaSourceReader
+        source={activeSource}
+        allowExternalOpen={isStaff}
+        onClose={() => setActiveSource(null)}
+      />
     </div>
   );
 }

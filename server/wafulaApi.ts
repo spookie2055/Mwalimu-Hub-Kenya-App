@@ -17,6 +17,7 @@ import {
   type WafulaProviderKey,
   type WafulaProviderMeta,
 } from './wafulaProviders.ts';
+import { generateEducationalImage, getImageAdapterStatus } from '../worker/wafulaImage.js';
 import {
   CURATED_CBC_CAREER_PATHWAYS,
   DEFAULT_SAFEGUARDING_POLICY,
@@ -26,7 +27,10 @@ import {
   evaluateMilestoneAchievements,
   getVoiceAdapterStatus,
   getServerSearchHealth,
+  inferWafulaMode,
+  mascotStateForMode,
   runResearchEngine,
+  shouldGenerateEducationalImage,
   testServerTavilyConnection,
   validateDocumentUpload,
   wrapUntrustedReferenceData,
@@ -487,17 +491,10 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       return;
     }
 
-    const requestedMode = cleanStr(body.mode, 20).toLowerCase();
-    let mode: WafulaRoleMode =
-      requestedMode === 'teacher' ||
-      requestedMode === 'admin' ||
-      requestedMode === 'research' ||
-      requestedMode === 'career'
-        ? requestedMode
-        : 'learner';
-    // Server-side RBAC enforcement — never trust client-selected privileged modes
-    if (mode === 'admin' && user.role !== 'admin') mode = user.role === 'teacher' ? 'teacher' : 'learner';
-    if (mode === 'teacher' && user.role === 'student') mode = 'learner';
+    const requestedMode = cleanStr(body.mode, 24).toLowerCase();
+    // Server-side contextual inference + strict RBAC enforcement
+    const mode: WafulaRoleMode = inferWafulaMode(message, requestedMode, user.role) as WafulaRoleMode;
+    const suggestImage = shouldGenerateEducationalImage(message, mode);
 
     const subject = cleanStr(body.subject, 80);
     const gradeLevel = cleanStr(body.gradeLevel, 40);
@@ -621,6 +618,7 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       referenceContext: combinedContextParts.join('\n\n'),
       sourceNotice: research.notice,
       safeguarding,
+      imageAttached: suggestImage,
     });
 
     // Save user message if persisted
@@ -647,6 +645,8 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     sendEvent('meta', {
       conversationId: conversationId || null,
       mode,
+      inferredMode: mode,
+      suggestImage,
       sourceMode: research.sourceMode,
       sourceNotice: research.notice,
       citations: research.citations,
@@ -723,11 +723,7 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     const finalMascotState =
       safeguarding.level >= 2
         ? 'encouraging'
-        : mode === 'teacher'
-          ? 'teacher_assistance'
-          : mode === 'research'
-            ? 'discovery'
-            : 'explaining';
+        : mascotStateForMode(mode);
 
     if (conversationId) {
       await Promise.all([
@@ -767,6 +763,9 @@ export function registerWafulaPlatformRoutes(app: Express): void {
     sendEvent('done', {
       conversationId: conversationId || null,
       reply: result.text,
+      mode,
+      inferredMode: mode,
+      suggestImage,
       providerKey: result.providerKey,
       model: result.model,
       usedFallback: result.usedFallback,
@@ -779,6 +778,65 @@ export function registerWafulaPlatformRoutes(app: Express): void {
       migrationRequired,
     });
     res.end();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Educational Image Generation & Voice Status
+  // ---------------------------------------------------------------------------
+  app.get('/api/wafula/image/status', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    const status = getImageAdapterStatus(process.env, auth.user.role, auth.user.userId);
+    res.json({ ok: true, image: status });
+  });
+
+  app.post('/api/wafula/image', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+
+    const cfg = loadPlatformConfig();
+    if (!cfg.features.enabled) {
+      res.status(503).json({ error: 'Wafula AI is currently disabled by your administrator.' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const prompt = cleanStr(body.prompt ?? body.description ?? body.message, 400);
+    const aspectRatio = cleanStr(body.aspectRatio, 12) || '4:3';
+    const subject = cleanStr(body.subject, 80);
+    const gradeLevel = cleanStr(body.gradeLevel, 40);
+
+    const result = await generateEducationalImage({
+      prompt,
+      aspectRatio,
+      subject,
+      gradeLevel,
+      role: auth.user.role,
+      clientKey: auth.user.userId,
+      env: process.env,
+    });
+
+    if (!result.ok) {
+      res.status(result.status || 502).json({
+        ok: false,
+        code: result.code,
+        error: result.error,
+        quota: result.quota,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      image: result.image,
+      quota: result.quota,
+    });
+  });
+
+  app.get('/api/wafula/voice/status', async (req: Request, res: Response) => {
+    const auth = await verifySession(req);
+    if (!auth.ok || !auth.user) return void res.status(auth.status).json({ error: auth.message });
+    res.json({ ok: true, voice: getVoiceAdapterStatus() });
   });
 
   // ---------------------------------------------------------------------------
