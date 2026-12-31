@@ -41,6 +41,10 @@ import {
   type TimetablePeriod,
   type TimetableSlotData,
 } from '../../lib/timetableHelpers';
+import type {
+  AutoOptimizeResult,
+  TimetableAuditReport,
+} from '../../lib/timetableOptimizer';
 import type { UserProfile } from '../../types/app';
 import { M3FullScreenPage } from '../m3/M3FullScreenPage';
 import { Chip, GlassCard, Pill, SaveButton, Sheet } from '../ui';
@@ -1122,29 +1126,79 @@ export function TimetableAutofillModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/*  4. Cross-Level Clash Resolver Sheet                                       */
+/*  4. Timetable Audit, Workload Rating & Autonomous KICD/TSC Fix Sheet       */
 /* -------------------------------------------------------------------------- */
 
 interface TimetableClashesModalProps {
   clashes: ReadonlyArray<CrossLevelClashPair>;
+  audit: TimetableAuditReport;
+  optimizationPreview: AutoOptimizeResult | null;
   canEdit: boolean;
   saving: boolean;
   onAutoFixAll: () => void;
+  onRunOptimizePreview: () => void;
+  onApplyOptimizePreview: () => void;
+  onDiscardPreview: () => void;
   onEditSlot: (slot: CrossLevelClashSlot, day: DayKey) => void;
   onClearSlot: (slot: CrossLevelClashSlot, day: DayKey) => void;
   onClose: () => void;
 }
 
+type AuditSheetTab = 'overview' | 'clashes' | 'workloads' | 'kicd' | 'preview';
+
+function ScoreBar({ label, value, max }: { label: string; value: number; max: number }) {
+  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  const barClass =
+    pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-500' : pct >= 45 ? 'bg-amber-500' : 'bg-red-500';
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px] font-bold">
+        <span className="text-[var(--mh-muted)]">{label}</span>
+        <span className="num text-[var(--mh-navy)] dark:text-slate-100">
+          {value}/{max}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+          style={{ width: `${Math.max(3, Math.min(100, pct))}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function TimetableClashesModal({
   clashes,
+  audit,
+  optimizationPreview,
   canEdit,
   saving,
   onAutoFixAll,
+  onRunOptimizePreview,
+  onApplyOptimizePreview,
+  onDiscardPreview,
   onEditSlot,
   onClearSlot,
   onClose,
 }: TimetableClashesModalProps) {
   const crossCount = clashes.filter((c) => c.crossLevel).length;
+  const [activeTab, setActiveTab] = useState<AuditSheetTab>(() =>
+    optimizationPreview ? 'preview' : clashes.length > 0 ? 'overview' : 'overview'
+  );
+
+  useEffect(() => {
+    if (optimizationPreview) setActiveTab('preview');
+  }, [optimizationPreview]);
+
+  const ratingTone =
+    audit.ratingLabel === 'Critical Clashes'
+      ? 'be'
+      : audit.ratingLabel === 'Needs Balancing'
+      ? 'ae'
+      : audit.ratingLabel === 'Exemplary'
+      ? 'ee'
+      : 'me';
 
   const renderSlotCard = (slot: CrossLevelClashSlot, day: DayKey) => {
     const timeText = formatTimeRange12h(slot.start, slot.end) || slot.periodId;
@@ -1189,49 +1243,133 @@ export function TimetableClashesModal({
     <Sheet
       open
       onClose={onClose}
-      title={clashes.length > 0 ? `Fix timetable clashes (${clashes.length})` : 'Timetable clashes'}
-      subtitle={
-        clashes.length > 0
-          ? `${crossCount} Primary↔JSS conflict${crossCount === 1 ? '' : 's'} checked against real clock times.`
-          : 'All lessons across Upper Primary and JSS are clash-free.'
-      }
-      maxWidthClass="min-[600px]:max-w-xl"
+      title={`Timetable Rating & Fix (${audit.overallScore}/100)`}
+      subtitle={`${audit.ratingLabel} · KICD weekly allocations, TSC workloads & ${crossCount} Primary↔JSS clash${crossCount === 1 ? '' : 'es'}.`}
+      maxWidthClass="min-[600px]:max-w-2xl"
     >
       <div className="space-y-4">
-        {clashes.length === 0 ? (
-          <div className="rounded-[18px] border border-[var(--mh-ee)]/35 bg-[var(--mh-ee-bg)] p-5 text-center space-y-2">
-            <CheckCircle2 className="h-8 w-8 text-[var(--mh-ee)] mx-auto" aria-hidden="true" />
-            <p className="text-sm font-extrabold text-[var(--mh-ee)]">
-              All clear — zero clashes!
-            </p>
-            <p className="text-xs text-[var(--mh-muted)]">
-              No teacher is double-booked across Upper Primary or JSS at the same clock time.
-            </p>
-          </div>
-        ) : (
-          <>
+        {/* Summary rating card */}
+        <div className="rounded-[18px] border border-[var(--mh-line)] bg-[var(--mh-bg)] dark:bg-[#11192e] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="num text-2xl font-black text-[var(--mh-navy)] dark:text-slate-100">
+                {audit.overallScore}
+              </span>
+              <span className="text-xs font-bold text-[var(--mh-muted)]">/ 100</span>
+              <Pill tone={ratingTone}>{audit.ratingLabel}</Pill>
+            </div>
             {canEdit && (
-              <div className="rounded-[16px] border border-[var(--mh-primary)]/25 bg-[rgba(var(--mh-primary-rgb),0.07)] p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
-                    One-click automatic fix
-                  </p>
-                  <p className="text-[11px] text-[var(--mh-muted)]">
-                    Moves colliding lessons to free, clash-free slots in the same class without touching breaks or CLUBS.
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onRunOptimizePreview}
+                  className="btn-tonal !min-h-[40px] !px-3.5 !text-xs inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Analyze &amp; preview fix</span>
+                </button>
                 <SaveButton
                   saving={saving}
-                  idleLabel="Auto-fix all clashes"
+                  idleLabel="Auto-fix & save"
                   savingLabel="Fixing..."
                   onClick={onAutoFixAll}
-                  className="!min-h-[44px] !px-4 !text-xs shrink-0"
+                  className="!min-h-[40px] !px-4 !text-xs shrink-0"
                 />
               </div>
             )}
+          </div>
 
-            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
-              {clashes.map((clash) => (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <ScoreBar label="Clash-free" value={audit.scores.clashFree} max={35} />
+            <ScoreBar label="TSC workload" value={audit.scores.workloadBalance} max={25} />
+            <ScoreBar label="KICD targets" value={audit.scores.kicdCompliance} max={25} />
+            <ScoreBar label="Daily spread" value={audit.scores.distribution} max={15} />
+          </div>
+        </div>
+
+        {/* Sub-navigation */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <Chip selected={activeTab === 'overview'} onClick={() => setActiveTab('overview')}>
+            Overview
+          </Chip>
+          <Chip selected={activeTab === 'clashes'} onClick={() => setActiveTab('clashes')}>
+            Clashes ({clashes.length})
+          </Chip>
+          <Chip selected={activeTab === 'workloads'} onClick={() => setActiveTab('workloads')}>
+            TSC Workloads ({audit.workloads.length})
+          </Chip>
+          <Chip selected={activeTab === 'kicd'} onClick={() => setActiveTab('kicd')}>
+            KICD Subjects ({audit.grades.length})
+          </Chip>
+          {optimizationPreview && (
+            <Chip selected={activeTab === 'preview'} onClick={() => setActiveTab('preview')}>
+              Fix Preview ({optimizationPreview.actions.length})
+            </Chip>
+          )}
+        </div>
+
+        <div className="max-h-[48vh] overflow-y-auto pr-1 space-y-3">
+          {activeTab === 'overview' && (
+            <div className="space-y-2.5">
+              {audit.summaryNotes.map((note) => (
+                <div
+                  key={note}
+                  className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] dark:bg-[#11192e] px-3.5 py-2.5 text-xs font-semibold text-[var(--mh-navy)] dark:text-slate-100 flex items-start gap-2"
+                >
+                  {note.toLowerCase().includes('zero') ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  )}
+                  <span>{note}</span>
+                </div>
+              ))}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                <div className="rounded-[12px] border border-[var(--mh-line)] p-2.5 text-center">
+                  <p className="num text-base font-black text-[var(--mh-navy)] dark:text-slate-100">
+                    {audit.overloadedTeachers.length}
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[var(--mh-muted)]">Overloaded staff</p>
+                </div>
+                <div className="rounded-[12px] border border-[var(--mh-line)] p-2.5 text-center">
+                  <p className="num text-base font-black text-[var(--mh-navy)] dark:text-slate-100">
+                    {audit.totalUnderAllocated}
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[var(--mh-muted)]">KICD short slots</p>
+                </div>
+                <div className="rounded-[12px] border border-[var(--mh-line)] p-2.5 text-center">
+                  <p className="num text-base font-black text-[var(--mh-navy)] dark:text-slate-100">
+                    {audit.totalSameDayRepeats}
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[var(--mh-muted)]">Same-day repeats</p>
+                </div>
+                <div className="rounded-[12px] border border-[var(--mh-line)] p-2.5 text-center">
+                  <p className="num text-base font-black text-[var(--mh-navy)] dark:text-slate-100">
+                    {audit.totalEmptySlots}
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[var(--mh-muted)]">Empty lessons</p>
+                </div>
+              </div>
+              <p className="text-[11px] font-semibold text-[var(--mh-muted)] pt-1">
+                Auto-fix autonomously resolves clashes (move, 2-slot swap, or qualified substitute reassignment), fills or balances subjects to KICD weekly allocations, transfers lessons off overloaded teachers within TSC caps, and spreads repeated subjects without touching breaks, assembly, lunch, games, or CLUBS.
+              </p>
+            </div>
+          )}
+
+          {activeTab === 'clashes' &&
+            (clashes.length === 0 ? (
+              <div className="rounded-[18px] border border-[var(--mh-ee)]/35 bg-[var(--mh-ee-bg)] p-5 text-center space-y-2">
+                <CheckCircle2 className="h-8 w-8 text-[var(--mh-ee)] mx-auto" aria-hidden="true" />
+                <p className="text-sm font-extrabold text-[var(--mh-ee)]">
+                  All clear — zero clashes!
+                </p>
+                <p className="text-xs text-[var(--mh-muted)]">
+                  No teacher is double-booked across Upper Primary or JSS at the same clock time.
+                </p>
+              </div>
+            ) : (
+              clashes.map((clash) => (
                 <div
                   key={clash.id}
                   className="rounded-[18px] border border-[var(--mh-be)]/35 bg-[var(--mh-be-bg)]/60 dark:bg-red-950/20 p-3.5 space-y-2.5"
@@ -1250,23 +1388,207 @@ export function TimetableClashesModal({
                       {clash.crossLevel ? 'Primary ↔ JSS' : 'Same level'}
                     </Pill>
                   </div>
-
                   <div className="grid grid-cols-1 gap-2">
                     {renderSlotCard(clash.a, clash.day)}
                     {renderSlotCard(clash.b, clash.day)}
                   </div>
                 </div>
+              ))
+            ))}
+
+          {activeTab === 'workloads' && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                Benchmarks: Upper Primary optimal 22–30/wk (cap 32) · JSS / mixed optimal 18–27/wk (cap 28).
+              </p>
+              {audit.workloads.length === 0 ? (
+                <p className="text-xs font-semibold text-[var(--mh-muted)] py-4 text-center">
+                  No teachers assigned to timetable lessons yet.
+                </p>
+              ) : (
+                audit.workloads.map((w) => (
+                  <div
+                    key={w.teacherKey}
+                    className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] dark:bg-[#11192e] p-3 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100 truncate">
+                          {w.teacherName}
+                          {w.tsc ? ` · TSC ${w.tsc}` : ''}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                          {w.weeklyLessons} lessons/wk · Peak {w.peakDailyLessons}/day
+                          {w.maxConsecutive >= 2 ? ` · Max ${w.maxConsecutive} back-to-back` : ''}
+                        </p>
+                      </div>
+                      <Pill
+                        tone={
+                          w.rating === 'overloaded'
+                            ? 'be'
+                            : w.rating === 'heavy'
+                            ? 'ae'
+                            : w.rating === 'optimal'
+                            ? 'ee'
+                            : 'neutral'
+                        }
+                      >
+                        {w.rating}
+                      </Pill>
+                    </div>
+                    {w.flags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {w.flags.map((f) => (
+                          <span
+                            key={f}
+                            className="text-[10.5px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-md px-1.5 py-0.5"
+                          >
+                            {f}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === 'kicd' && (
+            <div className="space-y-3">
+              {audit.grades.map((g) => (
+                <div
+                  key={g.grade}
+                  className="rounded-[14px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] dark:bg-[#11192e] p-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
+                        {g.grade} ({g.lessonMinutesTarget} min/lesson)
+                      </p>
+                      <p className="text-[11px] font-semibold text-[var(--mh-muted)]">
+                        {g.totalScheduled} scheduled
+                        {g.weeklyTotalTarget ? ` / ${g.weeklyTotalTarget} KICD target` : ''}
+                        {g.emptyTeachingSlots > 0 ? ` · ${g.emptyTeachingSlots} empty` : ''}
+                      </p>
+                    </div>
+                    <Pill tone={g.compliancePct >= 88 ? 'ee' : g.compliancePct >= 70 ? 'me' : 'ae'}>
+                      {g.compliancePct}% match
+                    </Pill>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {g.subjects.map((s) => (
+                      <div
+                        key={s.learningArea}
+                        className={`rounded-[10px] border px-2 py-1.5 text-[10.5px] font-bold flex items-center justify-between gap-1 ${
+                          s.status === 'met'
+                            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300'
+                            : s.status === 'over'
+                            ? 'border-blue-200 bg-blue-50/70 text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-300'
+                            : 'border-amber-200 bg-amber-50/70 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300'
+                        }`}
+                      >
+                        <span className="truncate">{s.code}</span>
+                        <span className="num shrink-0">
+                          {s.actualPerWeek}/{s.targetPerWeek || '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
-          </>
-        )}
+          )}
+
+          {activeTab === 'preview' && optimizationPreview && (
+            <div className="space-y-3">
+              <div className="rounded-[16px] border border-[var(--mh-primary)]/30 bg-[rgba(var(--mh-primary-rgb),0.07)] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-[var(--mh-navy)] dark:text-slate-100">
+                    Autonomous Fix Preview: {optimizationPreview.beforeAudit.overallScore} →{' '}
+                    {optimizationPreview.afterAudit.overallScore}/100{' '}
+                    <span className="text-emerald-700 dark:text-emerald-300">
+                      ({optimizationPreview.scoreDelta >= 0 ? `+${optimizationPreview.scoreDelta}` : optimizationPreview.scoreDelta} pts)
+                    </span>
+                  </p>
+                  <Pill tone={optimizationPreview.afterAudit.clashCount === 0 ? 'ee' : 'ae'}>
+                    {optimizationPreview.afterAudit.clashCount} clashes left
+                  </Pill>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  <Pill tone="primary">{optimizationPreview.counts.clashesFixed} clash fixes</Pill>
+                  <Pill tone="me">{optimizationPreview.counts.kicdAdjusted} KICD adjustments</Pill>
+                  <Pill tone="ee">{optimizationPreview.counts.workloadsBalanced} load transfers</Pill>
+                  <Pill tone="neutral">{optimizationPreview.counts.spacingImproved} spacing swaps</Pill>
+                </div>
+                {canEdit && optimizationPreview.actions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <SaveButton
+                      saving={saving}
+                      idleLabel="Apply & save changes"
+                      savingLabel="Saving..."
+                      onClick={onApplyOptimizePreview}
+                      className="!min-h-[40px] !px-4 !text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={onDiscardPreview}
+                      className="btn-tonal !min-h-[40px] !px-3.5 !text-xs"
+                    >
+                      Discard preview
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {optimizationPreview.actions.length === 0 ? (
+                <p className="text-xs font-semibold text-[var(--mh-muted)] py-3 text-center">
+                  No additional automatic moves improved the timetable score.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {optimizationPreview.actions.slice(0, 60).map((act, idx) => (
+                    <div
+                      key={`${act.kind}-${idx}-${act.grade}-${act.day}-${act.periodId}`}
+                      className="rounded-[12px] border border-[var(--mh-line)] bg-[var(--mh-surface-solid)] dark:bg-[#11192e] px-3 py-2 text-[11.5px] font-semibold text-[var(--mh-navy)] dark:text-slate-100"
+                    >
+                      {act.description}
+                    </div>
+                  ))}
+                  {optimizationPreview.actions.length > 60 && (
+                    <p className="text-[11px] font-semibold text-[var(--mh-muted)] text-center">
+                      + {optimizationPreview.actions.length - 60} more automatic adjustments
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {optimizationPreview.unresolvedNotes.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300">
+                    Needs manual staff decision
+                  </p>
+                  {optimizationPreview.unresolvedNotes.map((n) => (
+                    <p
+                      key={n}
+                      className="text-[11px] font-semibold text-[var(--mh-muted)] bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900 rounded-[10px] px-3 py-2"
+                    >
+                      {n}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex items-center justify-end pt-3 border-t border-[var(--mh-line)]">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="btn-tonal !min-h-[46px] !px-5 !text-xs"
+            className="btn-tonal !min-h-[44px] !px-5 !text-xs"
           >
             Close
           </button>

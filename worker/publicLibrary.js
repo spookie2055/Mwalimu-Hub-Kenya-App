@@ -1451,6 +1451,257 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       return jsonResp({ ok: true }, 200, corsHeaders);
     }
 
+    if (pathname === '/api/public-library/auth/forgot-otp' && method === 'POST') {
+      if (!checkRateLimit(request, 'pl_otp', 10, 60_000)) {
+        return jsonResp({ error: 'Too many OTP requests. Please wait a minute.' }, 429, corsHeaders);
+      }
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) return jsonResp({ error: parsed.error }, parsed.status, corsHeaders);
+      const email = normalizeEmail(parsed.data.email);
+      if (!email) return jsonResp({ error: 'Enter a valid email address.' }, 400, corsHeaders);
+
+      const rows = await sbRestJson(
+        sb,
+        `public_library_reader_accounts?email=eq.${encodeURIComponent(email)}&select=id,email,name&limit=1`
+      );
+      const account = Array.isArray(rows) ? rows[0] : null;
+      if (!account) {
+        return jsonResp(
+          { error: 'No Public Library account was found for that email address.' },
+          404,
+          corsHeaders
+        );
+      }
+
+      const configKey = `reader_otp:${await sha256Hex(email)}`;
+      const existingRows = await sbRestJson(
+        sb,
+        `public_library_config?key=eq.${encodeURIComponent(configKey)}&select=key,value&limit=1`
+      );
+      const existing = Array.isArray(existingRows) ? existingRows[0]?.value : null;
+      const nowMs = Date.now();
+      if (existing?.sentAt && nowMs - Date.parse(existing.sentAt) < 45_000) {
+        const waitSec = Math.max(1, Math.ceil((45_000 - (nowMs - Date.parse(existing.sentAt))) / 1000));
+        return jsonResp(
+          { error: `Please wait ${waitSec}s before requesting another OTP code.` },
+          429,
+          corsHeaders
+        );
+      }
+
+      const resendKey = String(env.RESEND_API_KEY || '').trim();
+      const fromEmail = String(env.EMAIL_FROM || 'Mwalimu Hub <onboarding@resend.dev>').trim();
+      if (!resendKey) {
+        return jsonResp(
+          {
+            error:
+              'Email OTP delivery is not configured on this server yet. Contact supportdesk@mwalimuhubkenya.co.ke for help resetting your password.',
+          },
+          503,
+          corsHeaders
+        );
+      }
+
+      const otpArr = new Uint32Array(1);
+      crypto.getRandomValues(otpArr);
+      const otpCode = String(100000 + (otpArr[0] % 900000));
+      const salt = randomHex(16);
+      const otpHash = await sha256Hex(`${salt}:${otpCode}`);
+      const expiresInSeconds = 10 * 60;
+      const sentAt = new Date(nowMs).toISOString();
+      const expiresAt = new Date(nowMs + expiresInSeconds * 1000).toISOString();
+
+      const emailRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [email],
+          subject: `Mwalimu Hub Library reset code: ${otpCode}`,
+          text: `Your 6-digit Mwalimu Hub Public Library password reset code is: ${otpCode}\n\nThis code expires in 10 minutes. Never share it with anyone.`,
+          html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 8px;color:#0b1e5b;">Mwalimu Hub Library</h2><p style="margin:0 0 16px;color:#334155;font-size:14px;">Use this 6-digit code to reset your Public Library password:</p><div style="font-size:28px;font-weight:800;letter-spacing:0.25em;color:#0038c7;background:#f1f5f9;padding:14px 18px;border-radius:12px;text-align:center;margin-bottom:16px;">${otpCode}</div><p style="margin:0;color:#64748b;font-size:12px;">This code expires in 10 minutes. If you did not request a password reset, you can safely ignore this email.</p></div>`,
+        }),
+      }).catch(() => null);
+
+      if (!emailRes || !emailRes.ok) {
+        return jsonResp(
+          { error: 'Could not send the reset OTP email right now. Please try again shortly.' },
+          502,
+          corsHeaders
+        );
+      }
+
+      await sbRestJson(sb, 'public_library_config?on_conflict=key', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          key: configKey,
+          value: {
+            accountId: account.id,
+            email,
+            salt,
+            otpHash,
+            sentAt,
+            expiresAt,
+            attempts: 0,
+          },
+          updated_at: sentAt,
+          updated_by: 'public_library_otp',
+        }),
+      });
+
+      const [localPart, domainPart] = email.split('@');
+      const maskedEmail =
+        localPart.length <= 2
+          ? `${localPart[0] || '*'}*@${domainPart}`
+          : `${localPart.slice(0, 2)}${'*'.repeat(Math.min(5, Math.max(2, localPart.length - 2)))}@${domainPart}`;
+
+      return jsonResp({ ok: true, email, maskedEmail, expiresInSeconds }, 200, corsHeaders);
+    }
+
+    if (pathname === '/api/public-library/auth/reset-otp' && method === 'POST') {
+      if (!checkRateLimit(request, 'pl_otp_verify', 20, 60_000)) {
+        return jsonResp({ error: 'Too many attempts. Please wait a minute.' }, 429, corsHeaders);
+      }
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) return jsonResp({ error: parsed.error }, parsed.status, corsHeaders);
+      const email = normalizeEmail(parsed.data.email);
+      const otp = cleanStr(parsed.data.otp, 12).replace(/\s+/g, '');
+      const newPassword = typeof parsed.data.newPassword === 'string' ? parsed.data.newPassword : '';
+
+      if (!email) return jsonResp({ error: 'Enter a valid email address.' }, 400, corsHeaders);
+      if (!/^\d{6}$/.test(otp)) {
+        return jsonResp({ error: 'Enter the 6-digit OTP code sent to your email.' }, 400, corsHeaders);
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return jsonResp({ error: 'New password must be at least 6 characters.' }, 400, corsHeaders);
+      }
+
+      const configKey = `reader_otp:${await sha256Hex(email)}`;
+      const existingRows = await sbRestJson(
+        sb,
+        `public_library_config?key=eq.${encodeURIComponent(configKey)}&select=key,value&limit=1`
+      );
+      const challenge = Array.isArray(existingRows) ? existingRows[0]?.value : null;
+      const nowMs = Date.now();
+      if (!challenge || !challenge.expiresAt || Date.parse(challenge.expiresAt) <= nowMs) {
+        await sbRestJson(sb, `public_library_config?key=eq.${encodeURIComponent(configKey)}`, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=minimal' },
+        }).catch(() => {});
+        return jsonResp(
+          { error: 'This OTP code has expired. Request a new 6-digit code.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const attempts = Number(challenge.attempts) || 0;
+      if (attempts >= 5) {
+        await sbRestJson(sb, `public_library_config?key=eq.${encodeURIComponent(configKey)}`, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=minimal' },
+        }).catch(() => {});
+        return jsonResp(
+          { error: 'Too many invalid attempts. Request a new OTP code.' },
+          429,
+          corsHeaders
+        );
+      }
+
+      const expectedHex = await sha256Hex(`${challenge.salt}:${otp}`);
+      const match = timingSafeEqualBytes(hexToBytes(expectedHex), hexToBytes(String(challenge.otpHash || '')));
+      if (!match) {
+        await sbRestJson(sb, 'public_library_config?on_conflict=key', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({
+            key: configKey,
+            value: { ...challenge, attempts: attempts + 1 },
+            updated_at: new Date(nowMs).toISOString(),
+            updated_by: 'public_library_otp',
+          }),
+        });
+        return jsonResp(
+          { error: 'Invalid 6-digit OTP code. Please check your email and try again.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const accRows = await sbRestJson(
+        sb,
+        `public_library_reader_accounts?id=eq.${encodeURIComponent(challenge.accountId)}&select=id,email,name&limit=1`
+      );
+      const account = Array.isArray(accRows) ? accRows[0] : null;
+      if (!account) {
+        await sbRestJson(sb, `public_library_config?key=eq.${encodeURIComponent(configKey)}`, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=minimal' },
+        }).catch(() => {});
+        return jsonResp({ error: 'Account not found.' }, 404, corsHeaders);
+      }
+
+      const now = new Date(nowMs).toISOString();
+      const { salt, hash, iters } = await hashReaderPassword(newPassword);
+      const rawToken = randomHex(32);
+      const tokenHash = await sha256Hex(rawToken);
+      const expiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+
+      await Promise.all([
+        sbRestJson(sb, `public_library_reader_accounts?id=eq.${encodeURIComponent(account.id)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            password_salt: salt,
+            password_hash: hash,
+            password_algo: 'pbkdf2-sha256',
+            password_iters: iters,
+            last_login_at: now,
+          }),
+        }),
+        sbRestJson(sb, `public_library_config?key=eq.${encodeURIComponent(configKey)}`, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=minimal' },
+        }),
+        sbRestJson(sb, `public_library_reader_sessions?account_id=eq.${encodeURIComponent(account.id)}`, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=minimal' },
+        }),
+      ]);
+
+      await sbRestJson(sb, 'public_library_reader_sessions', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          token_hash: tokenHash,
+          account_id: account.id,
+          email: account.email,
+          created_at: now,
+          expires_at: expiresAt,
+        }),
+      });
+
+      const purchases = await sbRestJson(
+        sb,
+        `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
+      );
+      return jsonResp(
+        {
+          ok: true,
+          sessionToken: rawToken,
+          account: { id: account.id, email: account.email, name: account.name },
+          purchases: (Array.isArray(purchases) ? purchases : []).map(mapPurchaseSummary),
+          message: 'Password reset complete. You are now signed in.',
+        },
+        200,
+        corsHeaders
+      );
+    }
+
     // 4. POST /api/public-library/mpesa/callback
     if (pathname === '/api/public-library/mpesa/callback' && method === 'POST') {
       const parsed = await readJsonBody(request);

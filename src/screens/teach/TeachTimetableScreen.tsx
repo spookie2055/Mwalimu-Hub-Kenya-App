@@ -60,7 +60,6 @@ import {
   JSS_GRADES,
   UPPER_PRIMARY_GRADES,
   autoFillTimetableSlots,
-  autoFixTimetableClashes,
   buildCrossLevelClashIndex,
   buildTeacherCodeEntries,
   buildTeacherCodeLookup,
@@ -93,6 +92,11 @@ import {
   type TimetableSlotData,
   type TimetableTab,
 } from '../../lib/timetableHelpers';
+import {
+  auditTimetableCompliance,
+  autoOptimizeTimetable,
+  type AutoOptimizeResult,
+} from '../../lib/timetableOptimizer';
 import {
   exportSingleClassTimetablePdf,
   exportTeacherTimetablePdf,
@@ -259,6 +263,7 @@ export function TeachTimetableScreen() {
   const [timesModal, setTimesModal] = useState<TimesModalTarget | null>(null);
   const [showAutofillModal, setShowAutofillModal] = useState(false);
   const [showClashesModal, setShowClashesModal] = useState(false);
+  const [optimizationPreview, setOptimizationPreview] = useState<AutoOptimizeResult | null>(null);
   const [showTeacherCodesModal, setShowTeacherCodesModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSavedTs, setLastSavedTs] = useState<number | null>(null);
@@ -418,6 +423,19 @@ export function TeachTimetableScreen() {
     [slotsMap, allOrderedGrades]
   );
 
+  const auditReport = useMemo(
+    () =>
+      auditTimetableCompliance({
+        slotsMap,
+        periodsByLevel,
+        clubConfig,
+        teachers,
+        grades: allOrderedGrades,
+        schoolSettings: settingsDoc?.body ?? null,
+      }),
+    [slotsMap, periodsByLevel, clubConfig, teachers, allOrderedGrades, settingsDoc?.body]
+  );
+
   const persistTimetable = async (params: {
     nextPeriodsByLevel: PeriodsByLevel;
     nextSlots: SlotsMap;
@@ -550,32 +568,88 @@ export function TeachTimetableScreen() {
     if (ok) setShowTeacherCodesModal(false);
   };
 
-  const handleAutoFixClashes = async () => {
-    const { nextSlots, fixedCount, remainingClashes } = autoFixTimetableClashes({
+  const handleRunOptimizePreview = () => {
+    const result = autoOptimizeTimetable({
       slotsMap,
       periodsByLevel,
       clubConfig,
+      teachers,
+      grades: allOrderedGrades,
+      schoolSettings: settingsDoc?.body ?? null,
     });
-    if (fixedCount === 0) {
+    setOptimizationPreview(result);
+    if (result.actions.length === 0) {
       showError(
-        remainingClashes > 0
-          ? 'No free clash-free slot was available. Edit or clear a colliding lesson below.'
-          : 'No clashes to fix.'
+        result.afterAudit.clashCount > 0
+          ? 'No automatic swap or free slot could resolve the remaining clash. Check teacher assignments or bell periods.'
+          : 'Timetable is already balanced — no automatic changes needed.'
       );
-      return;
+    } else {
+      showSuccess(
+        `Preview ready: rating ${result.beforeAudit.overallScore} → ${result.afterAudit.overallScore}/100 (${result.actions.length} change${result.actions.length === 1 ? '' : 's'}).`
+      );
     }
-    const message =
-      remainingClashes === 0
-        ? `Fixed all clashes (${fixedCount} lesson${fixedCount === 1 ? '' : 's'} moved).`
-        : `Moved ${fixedCount} lesson${fixedCount === 1 ? '' : 's'}. ${remainingClashes} clash${
-            remainingClashes === 1 ? '' : 'es'
-          } still need manual review.`;
-    await persistTimetable({
+  };
+
+  const handleApplyOptimizePreview = async () => {
+    if (!optimizationPreview || optimizationPreview.actions.length === 0) return;
+    const { nextSlots, beforeAudit, afterAudit, counts } = optimizationPreview;
+    const parts: string[] = [];
+    if (counts.clashesFixed > 0) parts.push(`${counts.clashesFixed} clash fix${counts.clashesFixed === 1 ? '' : 'es'}`);
+    if (counts.kicdAdjusted > 0) parts.push(`${counts.kicdAdjusted} KICD`);
+    if (counts.workloadsBalanced > 0) parts.push(`${counts.workloadsBalanced} load transfer${counts.workloadsBalanced === 1 ? '' : 's'}`);
+    if (counts.spacingImproved > 0) parts.push(`${counts.spacingImproved} spread`);
+    const ok = await persistTimetable({
       nextPeriodsByLevel: periodsByLevel,
       nextSlots,
       nextClub: clubConfig,
+      successMessage: `Autonomous fix saved: ${beforeAudit.overallScore} → ${afterAudit.overallScore}/100 (${parts.join(', ')}).`,
+    });
+    if (ok) setOptimizationPreview(null);
+  };
+
+  const handleAutoFixClashes = async () => {
+    const result = autoOptimizeTimetable({
+      slotsMap,
+      periodsByLevel,
+      clubConfig,
+      teachers,
+      grades: allOrderedGrades,
+      schoolSettings: settingsDoc?.body ?? null,
+    });
+    if (result.actions.length === 0) {
+      setOptimizationPreview(result);
+      showError(
+        result.afterAudit.clashCount > 0
+          ? 'No free clash-free slot or substitute teacher was available. Edit or clear a colliding lesson below.'
+          : 'Timetable is already balanced against KICD/TSC rules.'
+      );
+      return;
+    }
+    const parts: string[] = [];
+    if (result.counts.clashesFixed > 0) {
+      parts.push(`${result.counts.clashesFixed} clash fix${result.counts.clashesFixed === 1 ? '' : 'es'}`);
+    }
+    if (result.counts.kicdAdjusted > 0) {
+      parts.push(`${result.counts.kicdAdjusted} KICD balance`);
+    }
+    if (result.counts.workloadsBalanced > 0) {
+      parts.push(`${result.counts.workloadsBalanced} load transfer${result.counts.workloadsBalanced === 1 ? '' : 's'}`);
+    }
+    if (result.counts.spacingImproved > 0) {
+      parts.push(`${result.counts.spacingImproved} spacing swap${result.counts.spacingImproved === 1 ? '' : 's'}`);
+    }
+    const message =
+      result.afterAudit.clashCount === 0
+        ? `Fixed & balanced: ${result.beforeAudit.overallScore} → ${result.afterAudit.overallScore}/100 (${parts.join(', ')}).`
+        : `Improved ${result.beforeAudit.overallScore} → ${result.afterAudit.overallScore}/100 (${parts.join(', ')}). ${result.afterAudit.clashCount} clash${result.afterAudit.clashCount === 1 ? '' : 'es'} still need manual review.`;
+    const ok = await persistTimetable({
+      nextPeriodsByLevel: periodsByLevel,
+      nextSlots: result.nextSlots,
+      nextClub: clubConfig,
       successMessage: message,
     });
+    if (ok) setOptimizationPreview(result.afterAudit.clashCount > 0 ? result : null);
   };
 
   const handleEditClashSlot = (slot: CrossLevelClashSlot, day: DayKey) => {
@@ -1686,6 +1760,18 @@ export function TeachTimetableScreen() {
                   <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Auto-fill</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowClashesModal(true)}
+                  className={`min-h-[44px] px-3.5 rounded-[14px] border text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                    auditReport.clashCount > 0
+                      ? 'border-[var(--mh-be)]/45 bg-[var(--mh-be-bg)] text-[var(--mh-be)]'
+                      : 'border-[var(--mh-primary)]/35 bg-[rgba(var(--mh-primary-rgb),0.08)] text-[var(--mh-primary)]'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Rate &amp; Fix ({auditReport.overallScore}/100)</span>
+                </button>
               </>
             )}
 
@@ -1731,22 +1817,22 @@ export function TeachTimetableScreen() {
             />
             <StatTile
               icon={AlertTriangle}
-              label="Cross-level clashes"
-              value={clashIndex.totalClashes}
+              label="KICD / TSC & Clashes"
+              value={clashIndex.totalClashes > 0 ? `${clashIndex.totalClashes} clash${clashIndex.totalClashes === 1 ? '' : 'es'}` : `${auditReport.overallScore}/100`}
               sublabel={
                 clashIndex.totalClashes > 0
-                  ? clashIndex.crossLevelClashes > 0
-                    ? `${clashIndex.crossLevelClashes} Primary↔JSS · Tap to fix`
-                    : 'Tap to fix clashes'
-                  : 'Real-clock checked'
+                  ? `${auditReport.overallScore}/100 · ${auditReport.overloadedTeachers.length} overloaded`
+                  : `${auditReport.ratingLabel} · Tap to audit`
               }
-              delta={clashIndex.totalClashes > 0 ? 'Fix' : 'Clear'}
-              deltaTone={clashIndex.totalClashes > 0 ? 'be' : 'ee'}
+              delta={clashIndex.totalClashes > 0 ? 'Fix' : auditReport.overallScore >= 85 ? 'Good' : 'Balance'}
+              deltaTone={clashIndex.totalClashes > 0 ? 'be' : auditReport.overallScore >= 85 ? 'ee' : 'ae'}
               onClick={() => setShowClashesModal(true)}
               gradientClass={
                 clashIndex.totalClashes > 0
                   ? 'bg-gradient-to-b from-[#c9372e] to-[#a82a22]'
-                  : 'bg-gradient-to-b from-[#118a58] to-[#0b6e47]'
+                  : auditReport.overallScore >= 85
+                  ? 'bg-gradient-to-b from-[#118a58] to-[#0b6e47]'
+                  : 'bg-gradient-to-b from-[#b45309] to-[#92400e]'
               }
             />
             <StatTile
@@ -1861,13 +1947,21 @@ export function TeachTimetableScreen() {
       {showClashesModal && (
         <TimetableClashesModal
           clashes={clashPairs}
+          audit={auditReport}
+          optimizationPreview={optimizationPreview}
           canEdit={canEdit}
           saving={saving}
           onAutoFixAll={() => void handleAutoFixClashes()}
+          onRunOptimizePreview={handleRunOptimizePreview}
+          onApplyOptimizePreview={() => void handleApplyOptimizePreview()}
+          onDiscardPreview={() => setOptimizationPreview(null)}
           onEditSlot={handleEditClashSlot}
           onClearSlot={(slot, day) => void handleClearClashSlot(slot, day)}
           onClose={() => {
-            if (!saving) setShowClashesModal(false);
+            if (!saving) {
+              setShowClashesModal(false);
+              setOptimizationPreview(null);
+            }
           }}
         />
       )}

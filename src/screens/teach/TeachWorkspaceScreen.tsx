@@ -10,6 +10,7 @@ import {
   FlaskConical,
   HeartHandshake,
   LayoutDashboard,
+  LayoutGrid,
   Lock,
   Sparkles,
   Trophy,
@@ -20,6 +21,7 @@ import { M3PullToRefresh } from '../../components/m3/M3PullToRefresh';
 import { QueryErrorBanner } from '../../components/QueryErrorBanner';
 import { EmptyState, GlassCard, Pill, Skeleton } from '../../components/ui';
 import { WorkspaceActionQueue } from '../../components/teach/workspace/WorkspaceActionQueue';
+import { WorkspaceArrangementSection } from '../../components/teach/workspace/WorkspaceArrangementSection';
 import { WorkspaceCocurricularSection } from '../../components/teach/workspace/WorkspaceCocurricularSection';
 import { WorkspaceGncSection } from '../../components/teach/workspace/WorkspaceGncSection';
 import { WorkspaceInterventionsSection } from '../../components/teach/workspace/WorkspaceInterventionsSection';
@@ -68,6 +70,7 @@ import type { UserProfile } from '../../types/app';
 type WorkspaceTab =
   | 'overview'
   | 'classes'
+  | 'arrangement'
   | 'performance'
   | 'teaching'
   | 'planner'
@@ -80,6 +83,7 @@ type WorkspaceTab =
 const TABS: ReadonlyArray<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Action Queue', icon: LayoutDashboard },
   { id: 'classes', label: 'My Classes', icon: Users },
+  { id: 'arrangement', label: 'Arrangement', icon: LayoutGrid },
   { id: 'performance', label: 'Performance', icon: ClipboardCheck },
   { id: 'teaching', label: 'Teaching', icon: BookOpen },
   { id: 'planner', label: 'Class Planner', icon: CalendarDays },
@@ -431,13 +435,23 @@ export function TeachWorkspaceScreen() {
                   <h3 className="font-[var(--font-head)] text-base font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
                     {activeGrade} Register &amp; Teaching Team ({snapshot.learnerCount} learners)
                   </h3>
-                  <Link
-                    to={`/teach/learners?grade=${encodeURIComponent(activeGrade)}`}
-                    className="btn-tonal !min-h-[40px] !px-3.5 !text-xs"
-                  >
-                    <span>Open full learner profiles</span>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab('arrangement')}
+                      className="btn-primary !min-h-[40px] !px-3.5 !text-xs"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Recommend class arrangements</span>
+                    </button>
+                    <Link
+                      to={`/teach/learners?grade=${encodeURIComponent(activeGrade)}`}
+                      className="btn-tonal !min-h-[40px] !px-3.5 !text-xs"
+                    >
+                      <span>Open full learner profiles</span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </div>
 
                 <GlassCard padding="md" className="space-y-2.5">
@@ -494,6 +508,22 @@ export function TeachWorkspaceScreen() {
                   </div>
                 </GlassCard>
               </div>
+            )}
+
+            {tab === 'arrangement' && activeSchoolId && (
+              <WorkspaceArrangementSection
+                schoolId={activeSchoolId}
+                schoolName={schoolName}
+                grade={activeGrade}
+                learnerDocs={learnerDocs}
+                examDocs={examDocs}
+                markDocs={markDocs}
+                interventions={bundle.interventions}
+                tuesdayReferrals={bundle.tuesdayReferrals}
+                cocurricularParticipation={bundle.cocurricularParticipation}
+                careerPortfolios={bundle.careerPortfolios}
+                onNotify={(msg) => showSuccess(msg)}
+              />
             )}
 
             {tab === 'performance' && activeSchoolId && (

@@ -138,11 +138,11 @@ function buildPageHtml(template, opts) {
     jsonLdScript
   );
 
-  const rootMarker = /<div id="root">[\s\S]*?<\/div>\s*(?=<noscript>)/i;
-  if (!rootMarker.test(html)) {
-    throw new Error('Could not locate <div id="root">...</div> before <noscript> in dist/index.html');
+  const noscriptMarker = /<noscript>[\s\S]*?<\/noscript>/i;
+  if (!noscriptMarker.test(html)) {
+    throw new Error('Could not locate <noscript>...</noscript> in dist/index.html');
   }
-  html = html.replace(rootMarker, `<div id="root">\n      ${bodyHtml}\n    </div>\n    `);
+  html = html.replace(noscriptMarker, `<noscript>\n      ${bodyHtml}\n    </noscript>`);
 
   return html;
 }

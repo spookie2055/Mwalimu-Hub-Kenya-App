@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
   BookOpen,
   Eye,
   Lock,
-  LogOut,
   MessageSquareText,
   Search,
   ShieldCheck,
   Smartphone,
   X,
 } from 'lucide-react';
+import {
+  PUBLIC_LIB_SESSION_KEY,
+  PublicLibraryAuthModal,
+  type PublicReaderAccount,
+  type PublicReaderPurchase,
+} from '../components/library/PublicLibraryAuthModal';
 import { PublicLibraryView } from '../components/library/PublicLibraryView';
 import {
   AudienceLandingPanel,
@@ -42,8 +47,6 @@ import { CANONICAL_ORIGIN } from '../lib/seoConfig';
 import { useAuth } from '../context/AuthContext';
 import { invokeWalletTopup } from '../lib/walletBackend';
 import type { PublicLibraryCategory, PublicLibraryItem } from '../lib/wafulaApi';
-
-const PUBLIC_LIB_SESSION_KEY = 'mh_public_lib_session';
 
 const CATEGORIES: Array<{ id: PublicLibraryCategory | 'all'; label: string; short: string }> = [
   { id: 'all', label: 'All Resources', short: 'All' },
@@ -83,24 +86,6 @@ interface ViewerData {
   fileUrl: string;
   videoEmbedUrl: string;
   contentText: string;
-}
-
-interface PublicReaderAccount {
-  id: string;
-  email: string;
-  name: string;
-}
-
-interface PublicReaderPurchase {
-  id: string;
-  resourceId: string;
-  resourceTitle: string;
-  amountKes: number;
-  status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
-  paymentMethod: 'stk_push' | 'sms_code';
-  mpesaReceipt: string;
-  createdAt: string;
-  verifiedAt: string | null;
 }
 
 interface PaymentInstructions {
@@ -190,12 +175,6 @@ export function PublicLibraryScreen() {
   const [pubAccount, setPubAccount] = useState<PublicReaderAccount | null>(null);
   const [pubPurchases, setPubPurchases] = useState<PublicReaderPurchase[]>([]);
   const [pubAuthOpen, setPubAuthOpen] = useState(false);
-  const [pubAuthMode, setPubAuthMode] = useState<'login' | 'register'>('login');
-  const [pubAuthName, setPubAuthName] = useState('');
-  const [pubAuthEmail, setPubAuthEmail] = useState('');
-  const [pubAuthPassword, setPubAuthPassword] = useState('');
-  const [pubAuthBusy, setPubAuthBusy] = useState(false);
-  const [pubAuthError, setPubAuthError] = useState('');
 
   // Protected view-only in-app reader state
   const [viewerData, setViewerData] = useState<ViewerData | null>(null);
@@ -306,47 +285,19 @@ export function PublicLibraryScreen() {
       .catch(() => {});
   }, []);
 
-  const handlePublicAuthSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setPubAuthBusy(true);
-    setPubAuthError('');
-    try {
-      const endpoint =
-        pubAuthMode === 'register'
-          ? '/api/public-library/auth/register'
-          : '/api/public-library/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: pubAuthName.trim(),
-          email: pubAuthEmail.trim(),
-          password: pubAuthPassword,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        sessionToken?: string;
-        account?: PublicReaderAccount;
-        purchases?: PublicReaderPurchase[];
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.sessionToken || !data.account) {
-        throw new Error(data.error || 'Could not sign in to Public Library.');
-      }
-      localStorage.setItem(PUBLIC_LIB_SESSION_KEY, data.sessionToken);
-      setPubSessionToken(data.sessionToken);
-      setPubAccount(data.account);
-      setPubPurchases(data.purchases ?? []);
-      setCheckoutEmail(data.account.email);
-      setPubAuthPassword('');
-      setPubAuthError('');
-    } catch (err) {
-      setPubAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      setPubAuthBusy(false);
-    }
-  };
+  const handlePublicAuthenticated = useCallback(
+    (payload: {
+      sessionToken: string;
+      account: PublicReaderAccount;
+      purchases: PublicReaderPurchase[];
+    }) => {
+      setPubSessionToken(payload.sessionToken);
+      setPubAccount(payload.account);
+      setPubPurchases(payload.purchases);
+      setCheckoutEmail(payload.account.email);
+    },
+    []
+  );
 
   const handlePublicLogout = async () => {
     if (pubSessionToken) {
@@ -584,7 +535,7 @@ export function PublicLibraryScreen() {
     }
   };
 
-  const openModal = (item: PublicLibraryItem) => {
+  const openModal = (item: PublicLibraryItem, focusPay = false) => {
     if (item.isSponsored || (item.adType && item.adType !== 'none')) {
       void fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/event`, {
         method: 'POST',
@@ -595,7 +546,7 @@ export function PublicLibraryScreen() {
       }).catch(() => {});
     }
     const from = `${window.location.pathname}${window.location.search}`;
-    navigate(buildProductPath(item), { state: { from } });
+    navigate(`${buildProductPath(item)}${focusPay ? '#access-panel' : ''}`, { state: { from } });
   };
 
   const closeDetail = () => {
@@ -919,6 +870,13 @@ export function PublicLibraryScreen() {
         isSignedInSchool={isSignedInSchool}
         schoolLibraryTo={schoolLibraryTo}
         onSearchChange={setQ}
+        onAudienceChange={(val) => {
+          setCategory('all');
+          setAudienceFilter(val);
+          if (val === 'teaching') navigate('/library/teaching-resources');
+          else if (val === 'learning') navigate('/library/learning-resources');
+          else navigate('/library');
+        }}
         onGradeChange={setGrade}
         onLearningAreaChange={setLearningArea}
         onTermChange={setTerm}
@@ -1319,200 +1277,16 @@ export function PublicLibraryScreen() {
         </div>
       )}
 
-      {/* Separate Public Library Email Sign-In / My Purchases Modal */}
-      {pubAuthOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Public Library Account"
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPubAuthOpen(false);
-          }}
-        >
-          <div className="w-full max-w-md rounded-[24px] bg-white border border-slate-100 shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-[#0f172a]">
-                  {pubAccount ? 'My Public Library Account' : 'Public Library Email Sign-In'}
-                </h2>
-                <p className="text-[11px] font-semibold text-slate-500">
-                  Separate from School Library username login
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPubAuthOpen(false)}
-                aria-label="Close account modal"
-                className="h-8 w-8 rounded-full text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-              {pubAccount ? (
-                <>
-                  <div className="rounded-2xl bg-teal-50 border border-teal-100 p-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-teal-950 truncate">{pubAccount.name}</p>
-                      <p className="text-xs font-semibold text-teal-700 truncate">{pubAccount.email}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handlePublicLogout()}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-teal-200 text-xs font-bold text-slate-700 hover:bg-slate-50 shrink-0"
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      Sign Out
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
-                      My Purchased Resources ({pubPurchases.length})
-                    </h3>
-                    {pubPurchases.length === 0 ? (
-                      <p className="text-xs font-medium text-slate-500 rounded-xl bg-slate-50 p-3.5">
-                        You haven&apos;t purchased any schemes, lesson plans, or past papers yet. Any item you buy while signed in appears here.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {pubPurchases.map((p) => {
-                          const target = allItems.find((r) => r.id === p.resourceId);
-                          const statusColor =
-                            p.status === 'verified'
-                              ? 'text-emerald-700 bg-emerald-50'
-                              : p.status === 'pending_verification' || p.status === 'pending'
-                                ? 'text-amber-800 bg-amber-50'
-                                : 'text-rose-700 bg-rose-50';
-                          return (
-                            <div
-                              key={p.id}
-                              className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-xs font-extrabold text-slate-900 truncate">
-                                  {p.resourceTitle}
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  KSh {p.amountKes.toLocaleString('en-KE')} ·{' '}
-                                  {p.paymentMethod === 'sms_code' ? `SMS ${p.mpesaReceipt}` : 'M-Pesa STK'}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase ${statusColor}`}>
-                                  {p.status.replace('_', ' ')}
-                                </span>
-                                {p.status === 'verified' && target && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPubAuthOpen(false);
-                                      openModal(target);
-                                    }}
-                                    className="px-2.5 py-1 rounded-lg bg-[#1e40af] text-white text-[11px] font-bold"
-                                  >
-                                    Open
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPubAuthMode('login');
-                        setPubAuthError('');
-                      }}
-                      className={`h-9 rounded-lg text-xs font-extrabold transition-all ${
-                        pubAuthMode === 'login' ? 'bg-white text-[#0f172a] shadow-sm' : 'text-slate-600'
-                      }`}
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPubAuthMode('register');
-                        setPubAuthError('');
-                      }}
-                      className={`h-9 rounded-lg text-xs font-extrabold transition-all ${
-                        pubAuthMode === 'register' ? 'bg-white text-[#0f172a] shadow-sm' : 'text-slate-600'
-                      }`}
-                    >
-                      Create Account
-                    </button>
-                  </div>
-
-                  <form onSubmit={(e) => void handlePublicAuthSubmit(e)} className="space-y-3">
-                    {pubAuthMode === 'register' && (
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Full Name</label>
-                        <input
-                          type="text"
-                          value={pubAuthName}
-                          onChange={(e) => setPubAuthName(e.target.value)}
-                          placeholder="e.g. Jane Wanjiku"
-                          className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
-                        />
-                      </div>
-                    )}
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Email Address</label>
-                      <input
-                        type="email"
-                        required
-                        value={pubAuthEmail}
-                        onChange={(e) => setPubAuthEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Password</label>
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={pubAuthPassword}
-                        onChange={(e) => setPubAuthPassword(e.target.value)}
-                        placeholder={pubAuthMode === 'register' ? 'At least 6 characters' : 'Enter your password'}
-                        className="w-full h-11 px-3 text-sm rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                    {pubAuthError && (
-                      <p className="text-xs font-semibold text-rose-600">{pubAuthError}</p>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={pubAuthBusy}
-                      className="w-full h-11 rounded-xl bg-[#0f766e] hover:bg-[#0d9488] text-white text-xs font-extrabold disabled:opacity-60"
-                    >
-                      {pubAuthBusy
-                        ? 'Please wait…'
-                        : pubAuthMode === 'register'
-                          ? 'Create Public Library Account'
-                          : 'Sign In with Email'}
-                    </button>
-                  </form>
-                  <p className="text-[11px] text-slate-500 text-center">
-                    Use this email account to keep all purchased Schemes of Work, Lesson Plans &amp; Past Papers across visits.
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <PublicLibraryAuthModal
+        open={pubAuthOpen}
+        onClose={() => setPubAuthOpen(false)}
+        account={pubAccount}
+        purchases={pubPurchases}
+        allItems={allItems}
+        onAuthenticated={handlePublicAuthenticated}
+        onLogout={handlePublicLogout}
+        onOpenPurchasedItem={(target) => openModal(target)}
+      />
     </>
   );
 }

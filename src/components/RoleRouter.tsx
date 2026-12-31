@@ -1,7 +1,8 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { trackAnalyticsEvent } from '../lib/analyticsTracker';
+import { lazyWithRetry as lazy } from '../lib/lazyWithRetry';
 import { applyRouteSeo, isSearchCrawler, loadPublicSeoOverrides } from '../lib/seo';
 import { NotFoundScreen } from '../screens/NotFoundScreen';
 import { SignInScreen } from '../screens/SignInScreen';

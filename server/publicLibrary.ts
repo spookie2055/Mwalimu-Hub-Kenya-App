@@ -179,6 +179,17 @@ export interface PublicReaderSession {
   expiresAt: string;
 }
 
+export interface PublicReaderOtpChallenge {
+  id: string;
+  accountId: string;
+  email: string;
+  salt: string;
+  otpHash: string;
+  sentAt: string;
+  expiresAt: string;
+  attempts: number;
+}
+
 export interface SellerWalletRecord {
   userId: string;
   displayName: string;
@@ -249,6 +260,7 @@ interface PublicLibraryStore {
   purchases: PublicLibraryPurchase[];
   publicAccounts: PublicReaderAccount[];
   publicSessions: PublicReaderSession[];
+  publicOtpChallenges: PublicReaderOtpChallenge[];
   sellerWallets: SellerWalletRecord[];
   salesLedger: SellerSalesLedgerEntry[];
   payoutRequests: SellerPayoutRequest[];
@@ -499,6 +511,9 @@ function loadStore(): PublicLibraryStore {
         purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
         publicAccounts: Array.isArray(parsed.publicAccounts) ? parsed.publicAccounts : [],
         publicSessions: Array.isArray(parsed.publicSessions) ? parsed.publicSessions : [],
+        publicOtpChallenges: Array.isArray(parsed.publicOtpChallenges)
+          ? parsed.publicOtpChallenges
+          : [],
         sellerWallets: Array.isArray(parsed.sellerWallets) ? parsed.sellerWallets : [],
         salesLedger: Array.isArray(parsed.salesLedger) ? parsed.salesLedger : [],
         payoutRequests: Array.isArray(parsed.payoutRequests) ? parsed.payoutRequests : [],
@@ -525,6 +540,7 @@ function loadStore(): PublicLibraryStore {
     purchases: [],
     publicAccounts: [],
     publicSessions: [],
+    publicOtpChallenges: [],
     sellerWallets: [],
     salesLedger: [],
     payoutRequests: [],
@@ -1325,6 +1341,209 @@ export function registerPublicLibraryRoutes(
       saveStore(store);
     }
     res.json({ ok: true });
+  });
+
+  app.post('/api/public-library/auth/forgot-otp', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = normalizePublicReaderEmail(body.email);
+    if (!email) {
+      return void res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+
+    const store = loadStore();
+    const nowMs = Date.now();
+    store.publicOtpChallenges = store.publicOtpChallenges.filter(
+      (c) => Date.parse(c.expiresAt) > nowMs
+    );
+
+    const account = store.publicAccounts.find((a) => a.email.toLowerCase() === email);
+    if (!account) {
+      return void res.status(404).json({
+        error: 'No Public Library account was found for that email address.',
+      });
+    }
+
+    const recent = store.publicOtpChallenges.find(
+      (c) => c.email.toLowerCase() === email && nowMs - Date.parse(c.sentAt) < 45_000
+    );
+    if (recent) {
+      const waitSec = Math.max(1, Math.ceil((45_000 - (nowMs - Date.parse(recent.sentAt))) / 1000));
+      return void res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another OTP code.`,
+      });
+    }
+
+    const resendKey = process.env.RESEND_API_KEY?.trim();
+    const fromEmail =
+      process.env.EMAIL_FROM?.trim() ||
+      process.env.SMTP_FROM?.trim() ||
+      'Mwalimu Hub <onboarding@resend.dev>';
+    if (!resendKey) {
+      return void res.status(503).json({
+        error:
+          'Email OTP delivery is not configured yet on this server. Contact supportdesk@mwalimuhubkenya.co.ke for assistance.',
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const salt = crypto.randomBytes(16).toString('hex');
+    const otpHash = crypto.createHmac('sha256', salt).update(otpCode).digest('hex');
+    const expiresInSeconds = 10 * 60;
+    const sentAt = new Date(nowMs).toISOString();
+    const expiresAt = new Date(nowMs + expiresInSeconds * 1000).toISOString();
+
+    const emailRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: `Mwalimu Hub Library reset code: ${otpCode}`,
+        text: `Your 6-digit Mwalimu Hub Public Library password reset code is: ${otpCode}\n\nThis code expires in 10 minutes. Never share it with anyone.`,
+        html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 8px;color:#0b1e5b;">Mwalimu Hub Library</h2><p style="margin:0 0 16px;color:#334155;font-size:14px;">Use this 6-digit code to reset your Public Library password:</p><div style="font-size:28px;font-weight:800;letter-spacing:0.25em;color:#0038c7;background:#f1f5f9;padding:14px 18px;border-radius:12px;text-align:center;margin-bottom:16px;">${otpCode}</div><p style="margin:0;color:#64748b;font-size:12px;">This code expires in 10 minutes. If you did not request a password reset, you can safely ignore this email.</p></div>`,
+      }),
+    }).catch(() => null);
+
+    if (!emailRes || !emailRes.ok) {
+      return void res.status(502).json({
+        error: 'Could not send the reset OTP email right now. Please try again shortly.',
+      });
+    }
+
+    const challenge: PublicReaderOtpChallenge = {
+      id: `pl_otp_${nowMs}_${crypto.randomBytes(4).toString('hex')}`,
+      accountId: account.id,
+      email,
+      salt,
+      otpHash,
+      sentAt,
+      expiresAt,
+      attempts: 0,
+    };
+    store.publicOtpChallenges = [
+      ...store.publicOtpChallenges.filter((c) => c.email.toLowerCase() !== email),
+      challenge,
+    ];
+    saveStore(store);
+
+    const [localPart, domainPart] = email.split('@');
+    const maskedEmail =
+      localPart.length <= 2
+        ? `${localPart[0] || '*'}*@${domainPart}`
+        : `${localPart.slice(0, 2)}${'*'.repeat(Math.min(5, Math.max(2, localPart.length - 2)))}@${domainPart}`;
+
+    res.json({
+      ok: true,
+      email,
+      maskedEmail,
+      expiresInSeconds,
+    });
+  });
+
+  app.post('/api/public-library/auth/reset-otp', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = normalizePublicReaderEmail(body.email);
+    const otp = cleanStr(body.otp, 12).replace(/\s+/g, '');
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!email) {
+      return void res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      return void res.status(400).json({ error: 'Enter the 6-digit OTP code sent to your email.' });
+    }
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return void res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+
+    const store = loadStore();
+    const nowMs = Date.now();
+    const idx = store.publicOtpChallenges.findIndex((c) => c.email.toLowerCase() === email);
+    const challenge = idx >= 0 ? store.publicOtpChallenges[idx] : null;
+    if (!challenge || Date.parse(challenge.expiresAt) <= nowMs) {
+      if (idx >= 0) {
+        store.publicOtpChallenges.splice(idx, 1);
+        saveStore(store);
+      }
+      return void res.status(400).json({
+        error: 'This OTP code has expired. Request a new 6-digit code.',
+      });
+    }
+
+    if (challenge.attempts >= 5) {
+      store.publicOtpChallenges.splice(idx, 1);
+      saveStore(store);
+      return void res.status(429).json({
+        error: 'Too many invalid attempts. Request a new OTP code.',
+      });
+    }
+
+    const expectedHex = crypto.createHmac('sha256', challenge.salt).update(otp).digest('hex');
+    const match =
+      expectedHex.length === challenge.otpHash.length &&
+      crypto.timingSafeEqual(Buffer.from(expectedHex, 'hex'), Buffer.from(challenge.otpHash, 'hex'));
+
+    if (!match) {
+      challenge.attempts += 1;
+      saveStore(store);
+      return void res.status(400).json({
+        error: 'Invalid 6-digit OTP code. Please check your email and try again.',
+      });
+    }
+
+    const account = store.publicAccounts.find((a) => a.id === challenge.accountId);
+    if (!account) {
+      store.publicOtpChallenges.splice(idx, 1);
+      saveStore(store);
+      return void res.status(404).json({ error: 'Account not found.' });
+    }
+
+    const { salt, hash } = hashReaderPassword(newPassword);
+    account.passwordSalt = salt;
+    account.passwordHash = hash;
+    account.lastLoginAt = new Date(nowMs).toISOString();
+
+    // Remove used OTP and invalidate existing sessions, then sign the user in cleanly
+    store.publicOtpChallenges.splice(idx, 1);
+    store.publicSessions = store.publicSessions.filter(
+      (s) => s.accountId !== account.id && Date.parse(s.expiresAt) > nowMs
+    );
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    store.publicSessions.push({
+      tokenHash: sha256(rawToken),
+      accountId: account.id,
+      email: account.email,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt,
+    });
+    saveStore(store);
+
+    const purchases = store.purchases
+      .filter((p) => (p.buyerEmail || '').toLowerCase() === email)
+      .slice(0, 100)
+      .map((p) => ({
+        id: p.id,
+        resourceId: p.resourceId,
+        resourceTitle: p.resourceTitle,
+        amountKes: p.amountKes,
+        status: p.status,
+        paymentMethod: p.paymentMethod || 'stk_push',
+        mpesaReceipt: p.mpesaReceipt,
+        createdAt: p.createdAt,
+        verifiedAt: p.verifiedAt,
+      }));
+
+    res.json({
+      ok: true,
+      sessionToken: rawToken,
+      account: { id: account.id, email: account.email, name: account.name },
+      purchases,
+      message: 'Password reset complete. You are now signed in.',
+    });
   });
 
   // Real Lipa na M-Pesa payment instructions (Paybill/Till + Daraja availability)

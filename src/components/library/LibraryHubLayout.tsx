@@ -1,18 +1,13 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
-  Bookmark,
   BookOpen,
   Download,
-  ExternalLink,
   Eye,
   Heart,
   Lock,
   Menu,
-  MessageSquare,
-  Pin,
   Search,
-  Send,
   Share2,
   X,
 } from 'lucide-react';
@@ -76,13 +71,6 @@ export interface LibraryCardModel {
   hideOpenIcon?: boolean;
 }
 
-interface LocalStudyNote {
-  id: string;
-  author: string;
-  text: string;
-  time: string;
-}
-
 const COVER_TONES: Record<LibraryCardModel['coverTone'], string> = {
   cyan: 'from-[#5bc8da] via-[#76d4e3] to-[#4ab8cf]',
   sky: 'from-[#60b9f0] via-[#7cc9f5] to-[#3f9de0]',
@@ -125,25 +113,6 @@ function safeImageSrc(raw?: string): string | null {
     return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
   } catch {
     return null;
-  }
-}
-
-function loadNotes(resourceId: string): LocalStudyNote[] {
-  try {
-    const raw = window.localStorage.getItem(`mh_lib_notes_v1_${resourceId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as LocalStudyNote[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveNotes(resourceId: string, notes: LocalStudyNote[]) {
-  try {
-    window.localStorage.setItem(`mh_lib_notes_v1_${resourceId}`, JSON.stringify(notes.slice(-40)));
-  } catch {
-    // Ignore storage quota errors
   }
 }
 
@@ -255,7 +224,6 @@ export function LibraryHubLayout({
 }: LibraryHubLayoutProps) {
   const navigate = useNavigate();
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
-  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
 
   const handleExit = () => {
     if (onExit) {
@@ -273,8 +241,6 @@ export function LibraryHubLayout({
     }
   };
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks(bookmarksStorageKey));
-  const [notesByRes, setNotesByRes] = useState<Record<string, LocalStudyNote[]>>({});
-  const [noteInput, setNoteInput] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const displayedItems = useMemo(() => {
@@ -290,14 +256,6 @@ export function LibraryHubLayout({
     }
     return displayedItems[0] ?? items[0] ?? null;
   }, [items, displayedItems, selectedId]);
-
-  useEffect(() => {
-    if (!activeItem) return;
-    setNotesByRes((prev) => {
-      if (prev[activeItem.id]) return prev;
-      return { ...prev, [activeItem.id]: loadNotes(activeItem.id) };
-    });
-  }, [activeItem?.id]);
 
   const toggleBookmark = (id: string) => {
     setBookmarks((prev) => {
@@ -322,28 +280,6 @@ export function LibraryHubLayout({
       // ignore
     }
   };
-
-  const handlePostNote = (e: FormEvent) => {
-    e.preventDefault();
-    if (!activeItem) return;
-    const clean = noteInput.trim();
-    if (!clean) return;
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const newNote: LocalStudyNote = {
-      id: `${Date.now()}`,
-      author: currentUserName,
-      text: clean.slice(0, 300),
-      time: `${hh}:${mm}`,
-    };
-    const next = [...(notesByRes[activeItem.id] ?? []), newNote];
-    setNotesByRes((prev) => ({ ...prev, [activeItem.id]: next }));
-    saveNotes(activeItem.id, next);
-    setNoteInput('');
-  };
-
-  const activeNotes = activeItem ? notesByRes[activeItem.id] ?? [] : [];
 
   const leftSidebarBody = (
     <div className="flex flex-col h-full min-h-0 p-3 gap-3.5">
@@ -517,174 +453,6 @@ export function LibraryHubLayout({
     </div>
   );
 
-  const rightPreviewBody = activeItem ? (
-    <div className="flex flex-col h-full">
-      {/* Top User Strip */}
-      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
-        {headerRight ? (
-          headerRight
-        ) : (
-          <div className="flex items-center gap-2.5 min-w-0 ml-auto">
-            <div className="text-right min-w-0 leading-tight">
-              <span className="block text-xs font-bold text-[#0f172a] truncate">{currentUserName}</span>
-              <span className="block text-[10px] font-semibold text-slate-400 truncate">{currentUserRole}</span>
-            </div>
-            <span
-              className={`h-9 w-9 rounded-full inline-flex items-center justify-center text-xs font-extrabold shrink-0 ${avatarColor(
-                currentUserName
-              )}`}
-            >
-              {initialsOf(currentUserName)}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Live / Selected Preview Card */}
-      <div className="relative h-52 w-full overflow-hidden shrink-0">
-        {safeImageSrc(activeItem.coverUrl) ? (
-          <img
-            src={safeImageSrc(activeItem.coverUrl)!}
-            alt={activeItem.title}
-            className="h-full w-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <div
-            className={`h-full w-full bg-gradient-to-br ${COVER_TONES[activeItem.coverTone]} flex flex-col items-center justify-center p-5 text-white relative overflow-hidden`}
-          >
-            <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/15" />
-            <div className="absolute -left-6 -bottom-10 h-28 w-28 rounded-full bg-white/10" />
-            <BookOpen className="h-12 w-12 mb-2 drop-shadow-sm" aria-hidden="true" />
-            <span className="text-xs font-extrabold uppercase tracking-wider text-white/95">
-              {activeItem.formatLabel}
-            </span>
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent" />
-        <div className="absolute top-3 left-3 flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-extrabold uppercase tracking-wide">
-            {activeItem.isFeatured ? 'Featured' : activeItem.badgeTop}
-          </span>
-          {activeItem.viewsCount !== undefined && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-900/55 text-white text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur-xs">
-              <Eye className="h-3 w-3" aria-hidden="true" />
-              {activeItem.viewsCount}
-            </span>
-          )}
-        </div>
-        <div className="absolute bottom-3 left-3 right-3 text-white">
-          <p className="text-[11px] font-semibold text-white/85 truncate">{activeItem.subtitle}</p>
-          <p className="text-sm font-extrabold leading-snug line-clamp-2">{activeItem.title}</p>
-        </div>
-      </div>
-
-      {/* Attached Deep Cobalt Action Bar (matches "Live Chat" blue bar in upload) */}
-      <div className="bg-[#1e40af] text-white px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0 leading-tight">
-          <span className="block text-xs font-extrabold truncate">
-            {activeItem.accessLabel || 'Study Notes & Access'}
-          </span>
-          <span className="block text-[10.5px] text-blue-100 inline-flex items-center gap-1">
-            <MessageSquare className="h-3 w-3" aria-hidden="true" />
-            {activeNotes.length} note{activeNotes.length === 1 ? '' : 's'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => onOpenItem(activeItem)}
-          className="px-3 py-1.5 rounded-lg bg-white text-[#1e40af] text-[11px] font-extrabold hover:bg-blue-50 transition-colors shrink-0 inline-flex items-center gap-1"
-        >
-          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          Open
-        </button>
-      </div>
-
-      {/* Pinned Takeaway / Description */}
-      <div className="px-3.5 pt-3 shrink-0">
-        <div className="rounded-xl bg-[#f4f7fb] p-3 flex items-start gap-2.5">
-          <span className="h-6 w-6 rounded-full bg-[#1e40af]/10 text-[#1e40af] inline-flex items-center justify-center shrink-0 mt-0.5">
-            <Pin className="h-3 w-3" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Pinned Summary
-            </span>
-            <p className="text-[11.5px] font-semibold text-slate-700 leading-snug line-clamp-3">
-              {activeItem.pinnedNote || activeItem.description || 'Select Open above to read the full resource.'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {rightPanelExtra && (
-        <div className="px-3.5 pt-2.5 shrink-0">{rightPanelExtra(activeItem)}</div>
-      )}
-
-      {/* Study Notes / Q&A Stream */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 min-h-[120px]">
-        {activeNotes.length === 0 ? (
-          <p className="text-[11.5px] font-medium text-slate-400 text-center py-6 px-2">
-            Add your own study note, key formula, or question for this resource below.
-          </p>
-        ) : (
-          activeNotes.map((n) => (
-            <div key={n.id} className="flex items-start gap-2.5">
-              <span
-                className={`h-7 w-7 rounded-full inline-flex items-center justify-center text-[10px] font-extrabold shrink-0 ${avatarColor(
-                  n.author
-                )}`}
-              >
-                {initialsOf(n.author)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-bold text-[#0f172a] truncate">{n.author}</span>
-                  <span className="text-[10px] font-medium text-slate-400 tabular-nums shrink-0">{n.time}</span>
-                </div>
-                <p className="text-[11.5px] text-slate-600 leading-snug break-words">{n.text}</p>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Signature Bright Cyan Input Bar */}
-      <form
-        onSubmit={handlePostNote}
-        className="bg-[#06b6d4] px-3 py-2.5 flex items-center gap-2 shrink-0"
-      >
-        <input
-          value={noteInput}
-          onChange={(e) => setNoteInput(e.target.value)}
-          placeholder="Add your study note…"
-          aria-label="Add your study note"
-          className="flex-1 min-w-0 h-9 !border-0 !bg-transparent text-xs font-semibold text-white placeholder:text-cyan-50 focus:!ring-0"
-        />
-        <button
-          type="submit"
-          aria-label="Save note"
-          className="h-8 w-8 rounded-lg bg-white/20 hover:bg-white/30 text-white inline-flex items-center justify-center shrink-0 transition-colors"
-        >
-          <Send className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </form>
-    </div>
-  ) : (
-    <div className="flex flex-col h-full">
-      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-end gap-2">
-        {headerRight}
-      </div>
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
-        <BookOpen className="h-9 w-9 text-[#22d3ee]" aria-hidden="true" />
-        <p className="text-xs font-bold text-slate-700">Preview &amp; Study Notes</p>
-        <p className="text-[11px] font-medium text-slate-400">
-          Select any resource card to preview its details and jot down notes.
-        </p>
-      </div>
-    </div>
-  );
-
   return (
     <div className="w-full min-h-dvh min-w-0 bg-white">
       <div
@@ -763,18 +531,26 @@ export function LibraryHubLayout({
               </div>
             </nav>
 
-            {/* Mobile right preview trigger */}
+            {/* Top-right actions (previously hosted inside the removed right side rail) */}
             <div className="order-2 sm:order-3 flex items-center gap-1.5 shrink-0">
-              {activeItem && (
-                <button
-                  type="button"
-                  onClick={() => setMobilePreviewOpen(true)}
-                  aria-label="Open selected resource preview"
-                  className="xl:hidden h-10 px-3 rounded-xl bg-[#1e40af] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <Eye className="h-4 w-4" aria-hidden="true" />
-                  <span>Preview</span>
-                </button>
+              {headerRight || (
+                <div className="hidden sm:flex items-center gap-2 pl-2">
+                  <div className="text-right leading-tight">
+                    <span className="block text-xs font-bold text-[#0f172a] truncate max-w-[120px]">
+                      {currentUserName}
+                    </span>
+                    <span className="block text-[10px] font-semibold text-slate-400 truncate max-w-[120px]">
+                      {currentUserRole}
+                    </span>
+                  </div>
+                  <span
+                    className={`h-8 w-8 rounded-full inline-flex items-center justify-center text-[11px] font-extrabold shrink-0 ${avatarColor(
+                      currentUserName
+                    )}`}
+                  >
+                    {initialsOf(currentUserName)}
+                  </span>
+                </div>
               )}
             </div>
           </div>
@@ -871,7 +647,8 @@ export function LibraryHubLayout({
                 </p>
               </div>
             ) : (
-              displayedItems.map((item) => {
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+              {displayedItems.map((item) => {
                 const isSelected = activeItem?.id === item.id;
                 const isSaved = bookmarks.includes(item.id);
                 const coverSrc = safeImageSrc(item.coverUrl);
@@ -1031,39 +808,14 @@ export function LibraryHubLayout({
                     </div>
                   </article>
                 );
-              })
+              })}
+              </div>
             )}
           </div>
+          {rightPanelExtra && activeItem && (
+            <div className="px-3 sm:px-4 pb-3">{rightPanelExtra(activeItem)}</div>
+          )}
         </main>
-
-        {/* RIGHT PREVIEW & DISCUSSION RAIL — Desktop */}
-        <aside className="hidden xl:flex xl:flex-col xl:w-[320px] shrink-0 border-l border-slate-100 bg-white">
-          {rightPreviewBody}
-        </aside>
-
-        {/* RIGHT PREVIEW — Tablet/Mobile Modal */}
-        {mobilePreviewOpen && (
-          <div className="fixed inset-0 z-50 xl:hidden flex justify-end">
-            <div
-              className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
-              onClick={() => setMobilePreviewOpen(false)}
-            />
-            <div className="relative z-10 w-full max-w-sm bg-white h-full shadow-2xl flex flex-col">
-              <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#0f172a]">Resource Preview</span>
-                <button
-                  type="button"
-                  onClick={() => setMobilePreviewOpen(false)}
-                  aria-label="Close preview"
-                  className="h-8 w-8 rounded-full inline-flex items-center justify-center text-slate-500 hover:bg-slate-100"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-hidden">{rightPreviewBody}</div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { isDynamicImportError, triggerSafeChunkReload } from '../lib/lazyWithRetry';
 import { GlassCard } from './ui';
 
 interface ErrorBoundaryProps {
@@ -10,27 +11,33 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  isChunkError: boolean;
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, isChunkError: false };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      isChunkError: isDynamicImportError(error),
+    };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Render-time errors are caught cleanly and replaced with a recovery screen.
+  componentDidCatch(error: Error, _info: ErrorInfo): void {
+    if (isDynamicImportError(error)) {
+      triggerSafeChunkReload();
+    }
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false });
+      this.setState({ hasError: false, isChunkError: false });
     }
   }
 
   private handleReset = () => {
-    this.setState({ hasError: false });
+    this.setState({ hasError: false, isChunkError: false });
   };
 
   private handleReload = () => {
@@ -55,10 +62,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
           <div className="space-y-1.5">
             <h1 className="text-xl font-extrabold tracking-tight text-[var(--mh-navy)] dark:text-[var(--mh-text)]">
-              Something went wrong
+              {this.state.isChunkError ? 'App updated — refresh needed' : 'Something went wrong'}
             </h1>
             <p className="text-sm font-semibold text-[var(--mh-muted)] leading-relaxed">
-              This view ran into an unexpected problem. Your saved records remain safely stored on the server.
+              {this.state.isChunkError
+                ? 'This screen could not finish loading due to a quick connection hiccup or an updated module. Reloading will fetch the latest version.'
+                : 'This view ran into an unexpected problem. Your saved records remain safely stored on the server.'}
             </p>
           </div>
 

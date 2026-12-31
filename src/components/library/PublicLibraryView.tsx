@@ -225,6 +225,7 @@ interface PublicLibraryViewProps {
   isSignedInSchool: boolean;
   schoolLibraryTo: string;
   onSearchChange: (val: string) => void;
+  onAudienceChange?: (val: 'all' | 'teaching' | 'learning') => void;
   onGradeChange: (val: string) => void;
   onLearningAreaChange: (val: string) => void;
   onTermChange: (val: string) => void;
@@ -233,7 +234,7 @@ interface PublicLibraryViewProps {
   onContributorChange: (val: string) => void;
   onSelectCategory: (cat: PublicLibraryCategory | 'all', path?: string) => void;
   onResetFilters: () => void;
-  onOpenItem: (item: PublicLibraryItem) => void;
+  onOpenItem: (item: PublicLibraryItem, focusPay?: boolean) => void;
   onOpenEmailAuth: () => void;
   bookmarksStorageKey?: string;
   sectionHeading?: string;
@@ -270,6 +271,7 @@ export function PublicLibraryView({
   isSignedInSchool,
   schoolLibraryTo,
   onSearchChange,
+  onAudienceChange,
   onGradeChange,
   onLearningAreaChange,
   onTermChange,
@@ -289,6 +291,7 @@ export function PublicLibraryView({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [allCategoriesOpen, setAllCategoriesOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc' | 'newest'>('featured');
   const [showAllItems, setShowAllItems] = useState(false);
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks(bookmarksStorageKey));
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
@@ -328,10 +331,18 @@ export function PublicLibraryView({
     (savedOnly ? 1 : 0);
 
   const displayedItems = useMemo(() => {
-    if (!savedOnly) return items;
-    const savedSet = new Set(bookmarks);
-    return items.filter((item) => savedSet.has(item.id));
-  }, [items, savedOnly, bookmarks]);
+    const base = savedOnly
+      ? items.filter((item) => bookmarks.includes(item.id))
+      : [...items];
+    if (sortBy === 'price_asc') {
+      base.sort((a, b) => (a.priceKes || 0) - (b.priceKes || 0));
+    } else if (sortBy === 'price_desc') {
+      base.sort((a, b) => (b.priceKes || 0) - (a.priceKes || 0));
+    } else if (sortBy === 'newest') {
+      base.sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+    }
+    return base;
+  }, [items, savedOnly, bookmarks, sortBy]);
 
   const visibleItems = useMemo(() => {
     if (showAllItems || !isHubLanding || hasActiveFilters || displayedItems.length <= 8) {
@@ -445,15 +456,15 @@ export function PublicLibraryView({
             </Link>
           </nav>
 
-          {/* Zone 3: Single primary action */}
+          {/* Zone 3: Single Sign In action */}
           <button
             type="button"
             onClick={onOpenEmailAuth}
-            className="h-[38px] px-3.5 sm:px-4 rounded-xl bg-[#102A72] hover:bg-[#0B1E5B] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#102A72] focus-visible:outline-offset-2"
+            className="h-[38px] px-4 rounded-xl bg-[#102A72] hover:bg-[#0B1E5B] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#102A72] focus-visible:outline-offset-2"
           >
             <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {isSignedInReader ? `Purchases (${readerPurchasesCount})` : 'Email Sign-In'}
+              {isSignedInReader ? `Purchases (${readerPurchasesCount})` : 'Sign In'}
             </span>
           </button>
         </div>
@@ -487,7 +498,7 @@ export function PublicLibraryView({
               type="button"
               onClick={() => setFiltersOpen((prev) => !prev)}
               aria-expanded={filtersOpen}
-              aria-label="Toggle filters"
+              aria-label="Toggle more filters"
               className={`h-9 px-2.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 filtersOpen || activeFilterCount > 0
                   ? 'bg-[#102A72] text-white'
@@ -495,11 +506,105 @@ export function PublicLibraryView({
               }`}
             >
               <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Filter</span>
+              <span className="hidden sm:inline">More Filters</span>
               {activeFilterCount > 0 && (
                 <span className="tabular-nums text-[11px] font-extrabold">({activeFilterCount})</span>
               )}
             </button>
+          </div>
+
+          {/* Always-visible Quick Filter Bar (easy to find Free / Paid / Teaching / Learning / Grade) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#F1F4F9] p-1">
+                {([
+                  { id: 'all', label: 'All' },
+                  { id: 'teaching', label: 'Teaching' },
+                  { id: 'learning', label: 'Learning' },
+                ] as const).map((tab) => {
+                  const active = activeAudience === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        if (onAudienceChange) {
+                          onAudienceChange(tab.id);
+                        } else if (tab.id === 'teaching') {
+                          navigate('/library/teaching-resources');
+                        } else if (tab.id === 'learning') {
+                          navigate('/library/learning-resources');
+                        } else {
+                          navigate('/library');
+                        }
+                      }}
+                      className={`h-8 px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-white text-[#0B1E5B] shadow-xs'
+                          : 'text-slate-600 hover:text-[#0B1E5B]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#F1F4F9] p-1">
+                {([
+                  { id: 'all', label: 'All Prices' },
+                  { id: 'free', label: 'Free' },
+                  { id: 'paid', label: 'Paid' },
+                ] as const).map((tab) => {
+                  const active = activePricing === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => onPricingChange(tab.id)}
+                      className={`h-8 px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-white text-[#0B1E5B] shadow-xs'
+                          : 'text-slate-600 hover:text-[#0B1E5B]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {grades.length > 0 && (
+                <select
+                  aria-label="Filter by grade"
+                  value={activeGrade}
+                  onChange={(e) => onGradeChange(e.target.value)}
+                  className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0F172A] cursor-pointer"
+                >
+                  <option value="all">All Grades</option>
+                  {grades.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Sort resources"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(e.target.value as 'featured' | 'price_asc' | 'price_desc' | 'newest')
+                }
+                className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0F172A] cursor-pointer"
+              >
+                <option value="featured">Featured</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+                <option value="newest">Newest</option>
+              </select>
+            </div>
           </div>
 
           {/* Expandable Organized Filter Drawer */}
@@ -620,12 +725,14 @@ export function PublicLibraryView({
                     <Bookmark className={`h-3.5 w-3.5 ${savedOnly ? 'fill-current' : ''}`} aria-hidden="true" />
                     <span>Saved ({bookmarks.length})</span>
                   </button>
-                  <Link
-                    to={isSignedInSchool ? schoolLibraryTo : '/login'}
-                    className="h-9 px-3.5 rounded-xl bg-[#F1F4F9] hover:bg-slate-200/80 text-[#0B1E5B] text-xs font-bold inline-flex items-center whitespace-nowrap"
-                  >
-                    {isSignedInSchool ? 'Open School Library' : 'School Login'}
-                  </Link>
+                  {isSignedInSchool && (
+                    <Link
+                      to={schoolLibraryTo}
+                      className="h-9 px-3.5 rounded-xl bg-[#F1F4F9] hover:bg-slate-200/80 text-[#0B1E5B] text-xs font-bold inline-flex items-center whitespace-nowrap"
+                    >
+                      Open School Library
+                    </Link>
+                  )}
                 </div>
 
                 {hasActiveFilters && (
@@ -797,6 +904,11 @@ export function PublicLibraryView({
                   <span className="text-[12.5px] sm:text-[13.5px] font-bold text-[#0F172A] leading-snug">
                     {tile.label}
                   </span>
+                  {!isMore && (categoryCounts[tile.id] ?? 0) > 0 && (
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums -mt-1.5">
+                      {categoryCounts[tile.id]} {categoryCounts[tile.id] === 1 ? 'item' : 'items'}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1091,11 +1203,15 @@ export function PublicLibraryView({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onOpenItem(item);
+                            onOpenItem(item, !isFree && !isOwned);
                           }}
-                          className="h-[34px] px-4 rounded-xl bg-[#102A72] hover:bg-[#0B1E5B] text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                          className={`h-[34px] px-3.5 rounded-xl text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            isOwned || isFree
+                              ? 'bg-[#0F766E] hover:bg-[#0D9488]'
+                              : 'bg-[#102A72] hover:bg-[#0B1E5B]'
+                          }`}
                         >
-                          {isOwned ? 'Open' : 'View'}
+                          {isOwned ? 'Open' : isFree ? 'Read Free' : 'Pay & Unlock'}
                         </button>
                       </div>
                     </div>
