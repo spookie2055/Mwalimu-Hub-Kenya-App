@@ -58,7 +58,7 @@ In **Cloudflare Dashboard → Workers & Pages → `mwalimuhubtool` → Settings 
 | `MPESA_PASSKEY` | Secret | Lipa na M-Pesa passkey |
 | `MPESA_PARTY_B` | Variable | Till number (if Buy Goods) |
 | `MPESA_TRANSACTION_TYPE` | Variable | `CustomerPayBillOnline` or `CustomerBuyGoodsOnline` |
-| `MPESA_CALLBACK_URL` | Variable | `https://www.mwalimuhubtool.online/api/public-library/mpesa/callback` |
+| `MPESA_CALLBACK_URL` | Variable | `https://mwalimuhubtool.online/api/public-library/mpesa/callback` |
 | `PUBLIC_LIBRARY_PAYBILL` | Variable | Shown in manual SMS verification instructions |
 | `PUBLIC_LIBRARY_TILL` | Variable | Shown if using Till instead of Paybill |
 | `PUBLIC_LIBRARY_TAX_PERCENT` | Variable | Fallback platform tax % (default `15`) |
@@ -79,13 +79,13 @@ npx wrangler deploy
 
 ## 4. Verify Live Endpoints
 
-- `GET https://www.mwalimuhubtool.online/api/wafula/status` → `"configured": true`
-- `GET https://www.mwalimuhubtool.online/api/public-library/resources` → `200` with JSON catalogue
-- `GET https://www.mwalimuhubtool.online/api/public-library/payment-instructions` → `200` with Daraja/Paybill config status
-- `GET https://www.mwalimuhubtool.online/api/public-library/resources/test/download` → `403` (downloads permanently disabled)
-- `GET https://www.mwalimuhubtool.online/api/seo/public` → `200` JSON
-- `GET https://www.mwalimuhubtool.online/api/app/release-approval` → `200` JSON
-- `GET https://www.mwalimuhubtool.online/api/app/release-info` → `200` JSON
+- `GET https://mwalimuhubtool.online/api/wafula/status` → `"configured": true`
+- `GET https://mwalimuhubtool.online/api/public-library/resources` → `200` with JSON catalogue
+- `GET https://mwalimuhubtool.online/api/public-library/payment-instructions` → `200` with Daraja/Paybill config status
+- `GET https://mwalimuhubtool.online/api/public-library/resources/test/download` → `403` (downloads permanently disabled)
+- `GET https://mwalimuhubtool.online/api/seo/public` → `200` JSON
+- `GET https://mwalimuhubtool.online/api/app/release-approval` → `200` JSON
+- `GET https://mwalimuhubtool.online/api/app/release-info` → `200` JSON
 
 ---
 

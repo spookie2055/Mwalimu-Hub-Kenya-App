@@ -7,6 +7,7 @@
   },
   "vars": {
     "APP_ENV": "production",
+    "APP_CANONICAL_URL": "https://mwalimuhubtool.online",
     "PUBLIC_LIBRARY_MPESA_TYPE": "till",
     "PUBLIC_LIBRARY_TILL": "4374216",
     "PUBLIC_LIBRARY_TAX_PERCENT": "15",
@@ -18,6 +19,7 @@
       "name": "mwalimuhubtool",
       "vars": {
         "APP_ENV": "production",
+        "APP_CANONICAL_URL": "https://mwalimuhubtool.online",
         "PUBLIC_LIBRARY_MPESA_TYPE": "till",
         "PUBLIC_LIBRARY_TILL": "4374216",
         "PUBLIC_LIBRARY_TAX_PERCENT": "15",

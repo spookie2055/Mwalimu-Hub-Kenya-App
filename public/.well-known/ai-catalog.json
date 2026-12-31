@@ -2,16 +2,16 @@
   "specVersion": "1.0",
   "host": {
     "displayName": "Mwalimu Hub Kenya",
-    "identifier": "did:web:www.mwalimuhubtool.online",
-    "documentationUrl": "https://www.mwalimuhubtool.online/support",
-    "logoUrl": "https://www.mwalimuhubtool.online/logo.png"
+    "identifier": "did:web:mwalimuhubtool.online",
+    "documentationUrl": "https://mwalimuhubtool.online/support",
+    "logoUrl": "https://mwalimuhubtool.online/logo.png"
   },
   "entries": [
     {
       "identifier": "urn:air:mwalimuhubtool.online:ard:manifest",
       "displayName": "Mwalimu Hub Agentic Resource Discovery Manifest",
       "type": "application/ai-catalog+json",
-      "url": "https://www.mwalimuhubtool.online/.well-known/ard.json",
+      "url": "https://mwalimuhubtool.online/.well-known/ard.json",
       "description": "Primary Agentic Resource Discovery (ARD 1.0) manifest published by Mwalimu Hub Kenya.",
       "tags": [
         "ard",
@@ -28,7 +28,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:llms-guide:documentation",
       "displayName": "Mwalimu Hub Kenya Overview (llms.txt)",
       "type": "text/markdown",
-      "url": "https://www.mwalimuhubtool.online/llms.txt",
+      "url": "https://mwalimuhubtool.online/llms.txt",
       "description": "Concise Markdown overview of Mwalimu Hub Kenya covering public pages, CBC school features, and privacy boundaries.",
       "tags": [
         "education",
@@ -48,7 +48,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:about:page",
       "displayName": "About Mwalimu Hub Kenya",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/about",
+      "url": "https://mwalimuhubtool.online/about",
       "description": "Plain overview of how Mwalimu Hub Kenya supports CBC school exam results, teacher workflows, and parent report verification.",
       "tags": [
         "about",
@@ -66,7 +66,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:contact:page",
       "displayName": "Contact Mwalimu Hub Kenya",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/contact",
+      "url": "https://mwalimuhubtool.online/contact",
       "description": "Contact details and support instructions for school onboarding, parent report card assistance, and privacy requests.",
       "tags": [
         "contact",
@@ -83,7 +83,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:library:catalog",
       "displayName": "Mwalimu Hub Library — Teaching & Learning Resources",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/library",
+      "url": "https://mwalimuhubtool.online/library",
       "description": "Public catalogue for Kenyan CBC schemes of work, lesson plans, teaching notes, textbooks, past papers, termly examinations, and revision materials.",
       "tags": [
         "marketplace",
@@ -103,7 +103,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:library:schemes-of-work",
       "displayName": "Schemes of Work for CBC Kenya",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/library/schemes-of-work",
+      "url": "https://mwalimuhubtool.online/library/schemes-of-work",
       "description": "Structured Kenyan CBC schemes of work guide covering termly planning, strands, learning outcomes, learning areas, grade coverage, and published teacher resources.",
       "tags": [
         "schemes-of-work",
@@ -121,7 +121,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:library:lesson-plans",
       "displayName": "CBC Lesson Plans for Kenyan Teachers",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/library/lesson-plans",
+      "url": "https://mwalimuhubtool.online/library/lesson-plans",
       "description": "CBC lesson planning guide for Kenyan teachers covering essential components, learning outcomes, learning experiences, assessment strategies, and published lesson plans.",
       "tags": [
         "lesson-plans",
@@ -139,7 +139,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:wafula:assistant",
       "displayName": "Wafula AI — Kenyan CBC Study & Teaching Assistant",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/wafula",
+      "url": "https://mwalimuhubtool.online/wafula",
       "description": "Public web interface for Wafula AI, supporting Kenyan CBC lesson preparation, educational research, homework explanations, and revision guidance.",
       "tags": [
         "ai-assistant",
@@ -158,7 +158,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:results-portal:web",
       "displayName": "Mwalimu Hub Online Exam Results Portal",
       "type": "text/html",
-      "url": "https://www.mwalimuhubtool.online/results",
+      "url": "https://mwalimuhubtool.online/results",
       "description": "Public lookup page where parents and guardians verify learner details to view school-published CBC examination results and report cards.",
       "tags": [
         "exam-results",
@@ -177,7 +177,7 @@
       "identifier": "urn:air:mwalimuhubtool.online:sitemap:index",
       "displayName": "Mwalimu Hub XML Sitemap",
       "type": "application/xml",
-      "url": "https://www.mwalimuhubtool.online/sitemap.xml",
+      "url": "https://mwalimuhubtool.online/sitemap.xml",
       "description": "Canonical XML sitemap listing publicly accessible, indexable pages of Mwalimu Hub Kenya.",
       "tags": [
         "sitemap",

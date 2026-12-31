@@ -7751,7 +7751,7 @@ async function startServer() {
             author: { '@type': 'Person', name: article.authorName },
             publisher: {
               '@type': 'Organization',
-              '@id': 'https://www.mwalimuhubtool.online/#organization',
+              '@id': 'https://mwalimuhubtool.online/#organization',
               name: 'Hart Technologies Kenya',
             },
             mainEntityOfPage: canonicalUrl,
@@ -7944,7 +7944,7 @@ async function startServer() {
     return res.json({ ok: true, overrides: saved });
   });
 
-  // Dynamic SEO endpoints (canonical domain: https://www.mwalimuhubtool.online/)
+  // Dynamic SEO endpoints (canonical domain: https://mwalimuhubtool.online/)
   app.get('/sitemap.xml', (_req: Request, res: Response) => {
     const xml = buildSitemapXml(loadSeoOverrides(), buildDynamicMarketplaceSitemapUrls());
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');

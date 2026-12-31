@@ -1417,8 +1417,9 @@ export function buildCollectionPageJsonLd(
     },
     publisher: {
       '@type': 'Organization',
-      name: 'Mwalimu Hub',
-      legalName: 'Hart Technologies Kenya',
+      '@id': `${CANONICAL_ORIGIN}/#organization`,
+      name: 'Hart Technologies Kenya',
+      alternateName: BRAND_SITE_NAME,
       url: CANONICAL_ORIGIN,
     },
     about: {

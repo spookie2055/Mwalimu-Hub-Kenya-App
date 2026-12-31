@@ -56,6 +56,10 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
 
+      - name: Verify built sitemap, robots, and prerendered SEO HTML
+        if: steps.check_cf.outputs.ready == 'true'
+        run: npx tsx --test tests/sitemapSeo.test.ts
+
       - name: Validate Cloudflare Worker bundle (dry run)
         if: steps.check_cf.outputs.ready == 'true'
         run: npx wrangler deploy --dry-run --env production

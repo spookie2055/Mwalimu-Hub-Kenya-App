@@ -222,7 +222,7 @@ test('worker /api/wafula/chat/stream emits meta, delta, and done SSE events', as
 test('worker serves SPA assets for non-API routes and 501 JSON for unproxied API routes', async () => {
   const assets = createMockAssets();
   const spaRes = await worker.fetch(
-    new Request('https://www.mwalimuhubtool.online/library?category=schemes_of_work'),
+    new Request('https://mwalimuhubtool.online/library?category=schemes_of_work'),
     { ASSETS: assets }
   );
   assert.equal(spaRes.status, 200);
@@ -615,7 +615,7 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     },
   });
 
-  const validSitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.mwalimuhubtool.online/</loc></url></urlset>';
+  const validSitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://mwalimuhubtool.online/</loc></url></urlset>';
   const validLlms = '# Mwalimu Hub Kenya\n\n> Overview.\n';
   const validRobots = [
     'User-agent: *',
@@ -629,7 +629,8 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     'Disallow: /change-password',
     'Disallow: /results/',
     'Disallow: /seo/',
-    'Sitemap: https://www.mwalimuhubtool.online/sitemap.xml',
+    'Disallow: /ref/',
+    'Sitemap: https://mwalimuhubtool.online/sitemap.xml',
     '',
   ].join('\n');
 
@@ -645,7 +646,7 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     ['/llms.txt', 'text/plain; charset=utf-8'],
   ] as const) {
     const headRes = await worker.fetch(
-      new Request(`https://www.mwalimuhubtool.online${p}`, { method: 'HEAD' }),
+      new Request(`https://mwalimuhubtool.online${p}`, { method: 'HEAD' }),
       { ASSETS: assets }
     );
     assert.equal(headRes.status, 200, `HEAD ${p} must return 200`);
@@ -654,8 +655,8 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     assert.equal(await headRes.text(), '');
   }
 
-  // Both GET and HEAD on www and apex /robots.txt must return 200 directly with zero redirects
-  for (const origin of ['https://www.mwalimuhubtool.online', 'https://mwalimuhubtool.online']) {
+  // Both GET and HEAD on apex and www /robots.txt must return 200 directly with zero redirects
+  for (const origin of ['https://mwalimuhubtool.online', 'https://www.mwalimuhubtool.online']) {
     const getRes = await worker.fetch(new Request(`${origin}/robots.txt`, { method: 'GET' }), { ASSETS: assets });
     assert.equal(getRes.status, 200, `GET ${origin}/robots.txt must return 200`);
     assert.equal(getRes.headers.get('content-type'), 'text/plain; charset=utf-8');
@@ -663,8 +664,9 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     assert.equal(getRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
     const body = await getRes.text();
     assert.equal(Number(getRes.headers.get('content-length')), new TextEncoder().encode(body).byteLength);
-    assert.ok(body.includes('Sitemap: https://www.mwalimuhubtool.online/sitemap.xml'));
+    assert.ok(body.includes('Sitemap: https://mwalimuhubtool.online/sitemap.xml'));
     assert.ok(body.includes('Disallow: /admin/'));
+    assert.ok(body.includes('Disallow: /ref/'));
     assert.ok(!/<!doctype\s+html/i.test(body));
 
     const headRes = await worker.fetch(new Request(`${origin}/robots.txt`, { method: 'HEAD' }), { ASSETS: assets });
@@ -687,7 +689,7 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
 
   for (const [idx, env] of brokenEnvs.entries()) {
     const getFallback = await worker.fetch(
-      new Request('https://www.mwalimuhubtool.online/robots.txt', { method: 'GET' }),
+      new Request('https://mwalimuhubtool.online/robots.txt', { method: 'GET' }),
       env
     );
     assert.equal(getFallback.status, 200, `fallback scenario #${idx} GET must return 200`);
@@ -695,18 +697,18 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
     assert.equal(getFallback.headers.get('cache-control'), 'public, max-age=3600');
     const txt = await getFallback.text();
     assert.ok(txt.includes('User-agent: *'));
-    assert.ok(txt.includes('Sitemap: https://www.mwalimuhubtool.online/sitemap.xml'));
-    for (const priv of ['/api/', '/admin/', '/teach/', '/learn/', '/login', '/pay/', '/change-password', '/results/', '/seo/']) {
+    assert.ok(txt.includes('Sitemap: https://mwalimuhubtool.online/sitemap.xml'));
+    for (const priv of ['/api/', '/admin/', '/teach/', '/learn/', '/login', '/pay/', '/change-password', '/results/', '/seo/', '/ref/']) {
       assert.ok(txt.includes(`Disallow: ${priv}`), `fallback #${idx} must preserve Disallow: ${priv}`);
     }
     assert.ok(!/BACKEND_ORIGIN|SUPABASE|GEMINI/i.test(txt), 'robots.txt must never leak backend config');
     assert.ok(!/<!doctype\s+html/i.test(txt));
 
     const headFallback = await worker.fetch(
-      new Request('https://mwalimuhubtool.online/robots.txt', { method: 'HEAD' }),
+      new Request('https://www.mwalimuhubtool.online/robots.txt', { method: 'HEAD' }),
       env
     );
-    assert.equal(headFallback.status, 200, `fallback scenario #${idx} apex HEAD must return 200`);
+    assert.equal(headFallback.status, 200, `fallback scenario #${idx} www HEAD must return 200`);
     assert.equal(headFallback.headers.get('content-type'), 'text/plain; charset=utf-8');
     assert.equal(headFallback.headers.get('content-length'), getFallback.headers.get('content-length'));
     assert.equal(await headFallback.text(), '');
@@ -714,7 +716,7 @@ test('worker serves valid robots.txt and discovery HEAD requests reliably on www
 
   // Unsupported method returns 405
   const postRes = await worker.fetch(
-    new Request('https://www.mwalimuhubtool.online/robots.txt', { method: 'POST' }),
+    new Request('https://mwalimuhubtool.online/robots.txt', { method: 'POST' }),
     { ASSETS: assets }
   );
   assert.equal(postRes.status, 405);

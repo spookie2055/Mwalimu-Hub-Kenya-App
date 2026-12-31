@@ -794,15 +794,15 @@ const DISCOVERY_ROUTES = {
   '/.well-known/ai-catalog.json': { contentType: 'application/json; charset=utf-8', kind: 'json' },
 };
 
-const CANONICAL_HOST = 'www.mwalimuhubtool.online';
-const APEX_HOST = 'mwalimuhubtool.online';
+const CANONICAL_HOST = 'mwalimuhubtool.online';
+const WWW_HOST = 'www.mwalimuhubtool.online';
 const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 
 function isStagingOrPreviewEnvironment(url, env) {
   const appEnv = String(env?.APP_ENV || 'production').trim().toLowerCase();
   if (appEnv !== 'production') return true;
   const host = String(url?.hostname || '').toLowerCase();
-  if (host === CANONICAL_HOST || host === APEX_HOST) return false;
+  if (host === CANONICAL_HOST || host === WWW_HOST) return false;
   return true;
 }
 
@@ -1112,7 +1112,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Consolidate bare apex host to the live canonical https://www.mwalimuhubtool.online origin
+    // Consolidate www hostname and HTTP apex requests to the canonical https://mwalimuhubtool.online origin
     // and strip trailing slashes on canonical SEO routes in a single 301 hop.
     // Keep /api/* and crawler discovery files (/sitemap.xml, /robots.txt, /llms.txt, /.well-known/*) directly reachable with 200.
     const isDiscoveryPath = Boolean(DISCOVERY_ROUTES[url.pathname]) || url.pathname.startsWith('/.well-known/');
@@ -1126,9 +1126,11 @@ export default {
         url.pathname.length > 1 &&
         url.pathname !== normalizedNoSlash &&
         Object.prototype.hasOwnProperty.call(PRERENDERED_SEO_ROUTES, normalizedNoSlash.toLowerCase());
-      const isApexHost = url.hostname === APEX_HOST;
+      const host = url.hostname.toLowerCase();
+      const isWwwHost = host === WWW_HOST;
+      const isInsecureCanonicalHost = url.protocol === 'http:' && (host === CANONICAL_HOST || host === WWW_HOST);
 
-      if (isApexHost || isTrailingSlashOnCanonicalSeo) {
+      if (isWwwHost || isInsecureCanonicalHost || isTrailingSlashOnCanonicalSeo) {
         const targetPath = isTrailingSlashOnCanonicalSeo ? normalizedNoSlash.toLowerCase() : url.pathname;
         const target = `${CANONICAL_ORIGIN}${targetPath}${url.search}`;
         return new Response(null, {

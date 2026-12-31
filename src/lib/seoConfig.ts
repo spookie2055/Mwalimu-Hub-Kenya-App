@@ -1,7 +1,7 @@
-export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
+export const CANONICAL_ORIGIN = 'https://mwalimuhubtool.online';
 export const BRAND_OWNER = 'Hart Technologies Kenya';
 export const BRAND_SITE_NAME = 'Mwalimu Hub Kenya';
-export const BRAND_ALTERNATE_NAME = 'mwalimuhubtool.online';
+export const BRAND_ALTERNATE_NAME = 'Mwalimu Hub';
 export const DEFAULT_LOGO_URL = `${CANONICAL_ORIGIN}/logo.png`;
 export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/logo.png`;
 
@@ -32,7 +32,7 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Homepage',
     title: 'Mwalimu Hub Kenya | CBC School Management & Exam Results',
     description:
-      'Mwalimu Hub Kenya helps schools manage CBC assessments, exam results, report cards, and teacher workflows, with secure online report verification for parents.',
+      'Mwalimu Hub Kenya helps Kenyan schools manage CBC assessments, examination results, digital report cards, merit lists, teacher workflows and secure parent results verification.',
     h1: 'Mwalimu Hub Kenya',
     lastmod: '2026-12-29',
     includeInSitemap: true,
@@ -602,7 +602,14 @@ export function buildLlmsTxt(): string {
   return [
     '# Mwalimu Hub Kenya',
     '',
-    '> Mwalimu Hub Kenya helps Kenyan schools manage CBC assessments, exam results, merit lists, report cards, timetables, and daily teacher workflows. Parents and guardians can verify published learner reports securely online.',
+    '> Mwalimu Hub Kenya is a CBC school management and educational technology platform developed by Hart Technologies Kenya. It supports Kenyan schools with assessment management, examinations, digital report cards, merit lists, teacher workflows, learning resources, Wafula AI, and secure parent results verification.',
+    '',
+    '## About the Platform',
+    '',
+    '- Platform: Mwalimu Hub Kenya (also known as Mwalimu Hub)',
+    '- Developer and owner: Hart Technologies Kenya',
+    `- Official website: ${CANONICAL_ORIGIN}/`,
+    '- Focus: Kenyan Competency-Based Curriculum (CBC) schools, teachers, learners, and parents/guardians.',
     '',
     '## Main Public Pages',
     '',
@@ -630,21 +637,18 @@ export function buildLlmsTxt(): string {
     `- Privacy Policy: ${CANONICAL_ORIGIN}/privacy`,
     `- Terms & Conditions: ${CANONICAL_ORIGIN}/terms`,
     '',
-    '## Educational Resources',
+    '## Core Capabilities & Educational Resources',
     '',
-    'Mwalimu Hub Library provides teaching and learning resources for Kenyan CBC schools, including:',
-    '- CBC schemes of work.',
-    '- Lesson plans.',
-    '- Teaching notes.',
-    '- Textbooks and set books.',
-    '- Past papers and marking schemes.',
-    '- Termly examinations.',
-    '- Revision materials and study notes.',
-    '- E-books and educational e-courses.',
+    'Mwalimu Hub Kenya serves school leaders, teachers, learners, and parents with:',
+    '- School management: assessment tracking, examination processing, merit lists, digital report cards, and class workflows.',
+    '- Teacher tools: structured CBC schemes of work, lesson plans, and daily classroom preparation.',
+    '- Mwalimu Hub Library: CBC schemes of work, lesson plans, teaching notes, textbooks and set books, past papers, marking schemes, termly examinations, revision materials, study notes, e-books, and online e-courses.',
+    '- Wafula AI: educational assistant for Kenyan CBC lesson preparation, explanations, and revision guidance.',
+    '- Public results information: overview and secure lookup entry for parents and guardians to verify school-published reports.',
     '',
-    '## Access Boundaries',
+    '## Access Boundaries & Privacy',
     '',
-    'Public informational pages are discoverable. Individual learner reports, private school records, user accounts, payment records, and authenticated workspaces are protected and never indexed.',
+    'Only public informational pages and verified public resource listings are discoverable. Individual learner reports, private school records, user accounts, payment records, referral redirects, and authenticated workspaces are protected by server-side authentication and authorization and are never indexed.',
     '',
   ].join('\n');
 }
@@ -813,7 +817,7 @@ export function buildArdManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:www.mwalimuhubtool.online',
+      identifier: 'did:web:mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/llms.txt`,
       logoUrl: DEFAULT_LOGO_URL,
     },
@@ -826,7 +830,7 @@ export function buildAiCatalogManifest(): ArdCatalogManifest {
     specVersion: '1.0',
     host: {
       displayName: BRAND_SITE_NAME,
-      identifier: 'did:web:www.mwalimuhubtool.online',
+      identifier: 'did:web:mwalimuhubtool.online',
       documentationUrl: `${CANONICAL_ORIGIN}/support`,
       logoUrl: DEFAULT_LOGO_URL,
     },
@@ -899,13 +903,13 @@ export function buildBaseGraphJsonLd(): Record<string, unknown> {
       {
         '@type': 'SoftwareApplication',
         '@id': `${CANONICAL_ORIGIN}/#software`,
-        name: 'Mwalimu Hub',
-        alternateName: [BRAND_SITE_NAME, BRAND_ALTERNATE_NAME],
+        name: BRAND_SITE_NAME,
+        alternateName: [BRAND_ALTERNATE_NAME, 'mwalimuhubtool.online'],
         url: CANONICAL_ORIGIN,
         applicationCategory: 'EducationalApplication',
         operatingSystem: 'Web browser',
         description:
-          'Kenyan CBC school management platform developed by Hart Technologies Kenya for exam results, assessment tracking, merit lists, digital report cards, teacher workflows, and secure parent report verification.',
+          'Mwalimu Hub Kenya is a CBC school management and educational technology platform developed by Hart Technologies Kenya providing school administration, assessment management, examinations, digital report cards, merit lists, teacher workflows, and secure parent results verification.',
         creator: { '@id': `${CANONICAL_ORIGIN}/#organization` },
         publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
       },

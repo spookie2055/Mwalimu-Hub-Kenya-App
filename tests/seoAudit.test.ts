@@ -76,10 +76,11 @@ function assertValidAiCatalogManifest(manifest: Record<string, unknown>, label: 
   }
 }
 
-test('public/sitemap.xml matches generator and only includes canonical www URLs', () => {
+test('public/sitemap.xml matches generator and only includes canonical apex URLs', () => {
   const xml = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
   assert.equal(xml.trim(), buildSitemapXml().trim());
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.ok(!xml.includes('www.mwalimuhubtool.online'), 'sitemap must not include www URLs');
   assert.ok(!xml.includes('mwalimuhubkenya.co.ke'), 'sitemap must not reference legacy .co.ke domain');
   assert.ok(!xml.includes('<changefreq>'), 'sitemap should omit changefreq');
   assert.ok(!xml.includes('<priority>'), 'sitemap should omit priority');
@@ -103,11 +104,12 @@ test('public/sitemap.xml matches generator and only includes canonical www URLs'
   }
 });
 
-test('public/robots.txt matches generator and points to live www sitemap', () => {
+test('public/robots.txt matches generator and points to canonical apex sitemap', () => {
   const txt = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
   assert.equal(txt.trim(), buildRobotsTxt().trim());
-  assert.equal(CANONICAL_ORIGIN, 'https://www.mwalimuhubtool.online');
+  assert.equal(CANONICAL_ORIGIN, 'https://mwalimuhubtool.online');
   assert.ok(txt.includes(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`));
+  assert.ok(!txt.includes('www.mwalimuhubtool.online'), 'robots.txt must point to apex sitemap');
   assert.ok(!txt.includes('mwalimuhubkenya.co.ke'));
   assert.ok(txt.includes('Allow: /library/'));
   assert.ok(txt.includes('Disallow: /api/'));
@@ -119,6 +121,7 @@ test('public/robots.txt matches generator and points to live www sitemap', () =>
   assert.ok(txt.includes('Disallow: /change-password'));
   assert.ok(txt.includes('Disallow: /results/'));
   assert.ok(txt.includes('Disallow: /seo/'));
+  assert.ok(txt.includes('Disallow: /ref/'));
 });
 
 test('public/llms.txt matches generator and contains valid Markdown overview', () => {
@@ -136,11 +139,13 @@ test('ARD and legacy AI Catalog manifests strictly conform to official schema', 
   const ardRaw = fs.readFileSync(path.join(rootDir, 'public/.well-known/ard.json'), 'utf8');
   const ard = JSON.parse(ardRaw) as Record<string, unknown>;
   assert.deepEqual(ard, buildArdManifest());
+  assert.equal((ard.host as Record<string, unknown>).identifier, 'did:web:mwalimuhubtool.online');
   assertValidAiCatalogManifest(ard, 'ard.json');
 
   const catalogRaw = fs.readFileSync(path.join(rootDir, 'public/.well-known/ai-catalog.json'), 'utf8');
   const catalog = JSON.parse(catalogRaw) as Record<string, unknown>;
   assert.deepEqual(catalog, buildAiCatalogManifest());
+  assert.equal((catalog.host as Record<string, unknown>).identifier, 'did:web:mwalimuhubtool.online');
   assertValidAiCatalogManifest(catalog, 'ai-catalog.json');
   assert.ok(
     (catalog.entries as Array<{ url?: string }>).some((e) => e.url === `${CANONICAL_ORIGIN}/.well-known/ard.json`),
@@ -230,7 +235,7 @@ test('private routes resolve to noindex, nofollow and public trust pages remain 
   assert.equal(resolveEffectiveMeta('/portal').canonicalUrl, `${CANONICAL_ORIGIN}/results-portal`);
 });
 
-test('worker redirects apex to www, serves prerendered HTML 200 for all 12 requested URLs, returns genuine 404s, and protects private routes', async () => {
+test('worker redirects www and HTTP to apex, serves prerendered HTML 200 for all 12 requested URLs, returns genuine 404s, and protects private routes', async () => {
   const { default: worker } = await import('../worker/index.js');
 
   const env = {
@@ -272,19 +277,24 @@ test('worker redirects apex to www, serves prerendered HTML 200 for all 12 reque
     },
   };
 
-  // Apex redirects cleanly to live www in a single 301 hop
-  const apexRoot = await worker.fetch(new Request('https://mwalimuhubtool.online/'), env);
-  assert.equal(apexRoot.status, 301);
-  assert.equal(apexRoot.headers.get('location'), 'https://www.mwalimuhubtool.online/');
+  // www redirects cleanly to HTTPS apex in a single 301 hop
+  const wwwRoot = await worker.fetch(new Request('https://www.mwalimuhubtool.online/'), env);
+  assert.equal(wwwRoot.status, 301);
+  assert.equal(wwwRoot.headers.get('location'), 'https://mwalimuhubtool.online/');
 
-  const apexTrailing = await worker.fetch(new Request('https://mwalimuhubtool.online/library/schemes-of-work/'), env);
-  assert.equal(apexTrailing.status, 301);
-  assert.equal(apexTrailing.headers.get('location'), 'https://www.mwalimuhubtool.online/library/schemes-of-work');
-
-  // Trailing slash on www canonical route strips cleanly in 301 hop
-  const wwwTrailing = await worker.fetch(new Request('https://www.mwalimuhubtool.online/library/lesson-plans/'), env);
+  const wwwTrailing = await worker.fetch(new Request('https://www.mwalimuhubtool.online/library/schemes-of-work/?ref=nav'), env);
   assert.equal(wwwTrailing.status, 301);
-  assert.equal(wwwTrailing.headers.get('location'), 'https://www.mwalimuhubtool.online/library/lesson-plans');
+  assert.equal(wwwTrailing.headers.get('location'), 'https://mwalimuhubtool.online/library/schemes-of-work?ref=nav');
+
+  // HTTP apex redirects cleanly to HTTPS apex in a single 301 hop
+  const httpApex = await worker.fetch(new Request('http://mwalimuhubtool.online/library?q=grade7'), env);
+  assert.equal(httpApex.status, 301);
+  assert.equal(httpApex.headers.get('location'), 'https://mwalimuhubtool.online/library?q=grade7');
+
+  // Trailing slash on apex canonical route strips cleanly in 301 hop
+  const apexTrailing = await worker.fetch(new Request('https://mwalimuhubtool.online/library/lesson-plans/'), env);
+  assert.equal(apexTrailing.status, 301);
+  assert.equal(apexTrailing.headers.get('location'), 'https://mwalimuhubtool.online/library/lesson-plans');
 
   // All 12 requested public URLs return HTTP 200 indexable HTML with no redirects
   for (const p of REQUIRED_PUBLIC_URLS) {
@@ -321,6 +331,6 @@ test('worker redirects apex to www, serves prerendered HTML 200 for all 12 reque
   assert.equal(privateResult.headers.get('x-robots-tag'), 'noindex, nofollow');
 
   // API requests never 301 redirect
-  const apiRes = await worker.fetch(new Request('https://mwalimuhubtool.online/api/health'), env);
+  const apiRes = await worker.fetch(new Request('https://www.mwalimuhubtool.online/api/health'), env);
   assert.notEqual(apiRes.status, 301);
 });

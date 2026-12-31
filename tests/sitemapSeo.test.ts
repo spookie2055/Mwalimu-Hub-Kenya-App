@@ -80,11 +80,12 @@ test('Hart Technologies Kenya Organization and Mwalimu Hub SoftwareApplication J
 
   assert.ok(org, 'Organization node missing');
   assert.equal(org.name, 'Hart Technologies Kenya');
-  assert.equal(org.url, CANONICAL_ORIGIN);
+  assert.equal(org.url, 'https://mwalimuhubtool.online');
+  assert.equal(CANONICAL_ORIGIN, 'https://mwalimuhubtool.online');
   assert.equal(BRAND_OWNER, 'Hart Technologies Kenya');
 
   assert.ok(app, 'SoftwareApplication node missing');
-  assert.equal(app.name, 'Mwalimu Hub');
+  assert.equal(app.name, 'Mwalimu Hub Kenya');
   assert.match(String(app.description || ''), /Hart Technologies Kenya/);
   assert.deepEqual(app.creator, { '@id': `${CANONICAL_ORIGIN}/#organization` });
   assert.deepEqual(app.publisher, { '@id': `${CANONICAL_ORIGIN}/#organization` });

@@ -6,6 +6,8 @@ import {
   CANONICAL_ORIGIN,
   DEFAULT_LOGO_URL,
   PUBLIC_SEO_PAGES,
+  buildAiCatalogManifest,
+  buildArdManifest,
   buildBaseGraphJsonLd,
   buildBreadcrumbJsonLd,
   buildLlmsTxt,
@@ -163,7 +165,7 @@ function buildPublicHeaderNav() {
 
 function buildPublicFooterNav() {
   return `<footer style="margin-top:2rem;padding-top:1rem;border-top:1px solid #e5e7eb;font-size:0.875rem;color:#4b5563">
-        <p>${escapeHtml(BRAND_SITE_NAME)} · ${escapeHtml(BRAND_OWNER)}</p>
+        <p>${escapeHtml(BRAND_SITE_NAME)} is a CBC school management and educational technology platform developed by ${escapeHtml(BRAND_OWNER)}.</p>
         <p>
           <a href="${CANONICAL_ORIGIN}/about">About</a> ·
           <a href="${CANONICAL_ORIGIN}/contact">Contact</a> ·
@@ -392,7 +394,7 @@ function buildAboutBodyHtml() {
   return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
         ${buildPublicHeaderNav()}
         <h1>About Mwalimu Hub Kenya</h1>
-        <p>${escapeHtml(BRAND_SITE_NAME)} (${CANONICAL_ORIGIN}) is an educational platform created by ${escapeHtml(BRAND_OWNER)} for Kenyan Competency-Based Curriculum (CBC) schools. It brings together exam result processing, learner records, class timetables, merit lists, digital report cards, and day-to-day teacher workflows.</p>
+        <p>${escapeHtml(BRAND_SITE_NAME)} is a CBC school management and educational technology platform developed by ${escapeHtml(BRAND_OWNER)}. It brings together assessment management, examination results, digital report cards, merit lists, class timetables, and day-to-day teacher workflows for Kenyan schools.</p>
         <section style="margin-top:1.25rem">
           <h2>Who We Serve</h2>
           <ul>
@@ -510,8 +512,9 @@ function main() {
             inLanguage: 'en-KE',
             publisher: {
               '@type': 'Organization',
-              name: 'Mwalimu Hub',
-              legalName: 'Hart Technologies Kenya',
+              '@id': `${CANONICAL_ORIGIN}/#organization`,
+              name: BRAND_OWNER,
+              alternateName: BRAND_SITE_NAME,
               url: CANONICAL_ORIGIN,
             },
           },
@@ -541,8 +544,9 @@ function main() {
           inLanguage: 'en-KE',
           publisher: {
             '@type': 'Organization',
-            name: 'Mwalimu Hub',
-            legalName: 'Hart Technologies Kenya',
+            '@id': `${CANONICAL_ORIGIN}/#organization`,
+            name: BRAND_OWNER,
+            alternateName: BRAND_SITE_NAME,
             url: CANONICAL_ORIGIN,
           },
         },
@@ -582,6 +586,10 @@ function main() {
   fs.writeFileSync(path.join(distDir, 'sitemap.xml'), buildSitemapXml(), 'utf8');
   fs.writeFileSync(path.join(distDir, 'robots.txt'), buildRobotsTxt(), 'utf8');
   fs.writeFileSync(path.join(distDir, 'llms.txt'), buildLlmsTxt(), 'utf8');
+  const wellKnownDist = path.join(distDir, '.well-known');
+  fs.mkdirSync(wellKnownDist, { recursive: true });
+  fs.writeFileSync(path.join(wellKnownDist, 'ard.json'), `${JSON.stringify(buildArdManifest(), null, 2)}\n`, 'utf8');
+  fs.writeFileSync(path.join(wellKnownDist, 'ai-catalog.json'), `${JSON.stringify(buildAiCatalogManifest(), null, 2)}\n`, 'utf8');
 
   console.log(`Prerendered ${outputs.length} SEO HTML pages into dist/seo/ and refreshed discovery files`);
 }
