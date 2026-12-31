@@ -31,6 +31,11 @@ import {
   setProfileCompletionDeferred,
 } from '../lib/profileCompletion';
 import { GlassCard, Pill, SaveButton } from './ui';
+import {
+  claimReferralCode,
+  clearPendingReferralCode,
+  readPendingReferralCode,
+} from '../lib/referralsApi';
 
 export {
   isProfileCompletionDone,
@@ -114,6 +119,7 @@ export function ProfileCompletionGate({
   const [bio, setBio] = useState('');
   const [kemisCode, setKemisCode] = useState('');
   const [upiOrTsc, setUpiOrTsc] = useState('');
+  const [referralCodeInput, setReferralCodeInput] = useState(() => readPendingReferralCode(30)?.code ?? '');
   const [resizingPhoto, setResizingPhoto] = useState(false);
   const [draggingPhoto, setDraggingPhoto] = useState(false);
   const [photoMessage, setPhotoMessage] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
@@ -479,6 +485,19 @@ export function ProfileCompletionGate({
 
       await refreshProfile().catch(() => {});
 
+      const refCandidate = referralCodeInput.trim().toUpperCase();
+      if (refCandidate) {
+        const pending = readPendingReferralCode(30);
+        await claimReferralCode({
+          code: refCandidate,
+          source: pending?.code === refCandidate ? pending.source : 'manual_code',
+          capturedAtMs: pending?.code === refCandidate ? pending.capturedAtMs : undefined,
+          phone: phone.trim() || undefined,
+        })
+          .then(() => clearPendingReferralCode())
+          .catch(() => {});
+      }
+
       setCachedProfilePct(profile.id, pct);
       if (done) {
         setProfileCompletionCache(profile.id, true);
@@ -778,6 +797,23 @@ export function ProfileCompletionGate({
                     }}
                     placeholder="e.g. Kiambu"
                     className="w-full"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="pc-referral-code" className="mh-label block">
+                    Referral code (optional)
+                  </label>
+                  <input
+                    id="pc-referral-code"
+                    type="text"
+                    value={referralCodeInput}
+                    onChange={(e) => {
+                      markDirty();
+                      setReferralCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14));
+                    }}
+                    placeholder="Enter colleague's code if invited"
+                    className="w-full font-mono uppercase"
+                    maxLength={14}
                   />
                 </div>
               </div>

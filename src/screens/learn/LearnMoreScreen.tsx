@@ -2,6 +2,7 @@ import {
   CalendarDays,
   ChevronRight,
   Compass,
+  Gift,
   HelpCircle,
   LifeBuoy,
   LogOut,
@@ -226,6 +227,28 @@ export function LearnMoreScreen() {
                 </p>
                 <p className="text-[10.5px] font-semibold text-[var(--mh-muted)] line-clamp-1 mt-0.5">
                   Help, Customer Service &amp; Complaints
+                </p>
+              </div>
+            </GlassCard>
+          </NavLink>
+
+          <NavLink to="/learn/referrals" className="block min-w-0">
+            <GlassCard
+              padding="sm"
+              className="h-full flex flex-col items-start justify-between gap-1.5 active:scale-[0.98] transition-transform"
+            >
+              <div className="w-full flex items-start justify-between gap-2">
+                <span className="h-8 w-8 rounded-[10px] bg-[#d9a21b]/18 text-[#9a6e04] dark:bg-[#d9a21b]/25 dark:text-[#f6c445] inline-flex items-center justify-center shrink-0">
+                  <Gift className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 text-[var(--mh-muted)] mt-1 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 w-full">
+                <p className="text-[13px] font-extrabold text-[var(--mh-navy)] dark:text-[var(--mh-text)] line-clamp-1 leading-tight font-[var(--font-head)]">
+                  Refer &amp; Earn
+                </p>
+                <p className="text-[10.5px] font-semibold text-[var(--mh-muted)] line-clamp-1 mt-0.5">
+                  Invite friends &amp; earn rewards
                 </p>
               </div>
             </GlassCard>

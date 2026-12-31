@@ -683,6 +683,14 @@ export function TeachWalletScreen() {
             <Store className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Seller Wallet &amp; Library Sales</span>
           </button>
+          <button
+            type="button"
+            onClick={() => navigate('/teach/referrals')}
+            className="min-h-[40px] rounded-[12px] px-3.5 text-xs font-extrabold inline-flex items-center gap-1.5 text-[var(--mh-muted)] hover:bg-[var(--mh-me-bg)] hover:text-[var(--mh-navy)] transition-colors"
+          >
+            <Gift className="h-3.5 w-3.5 text-[#d9a21b]" aria-hidden="true" />
+            <span>Refer &amp; Earn</span>
+          </button>
         </div>
 
         {walletSection === 'seller' ? (

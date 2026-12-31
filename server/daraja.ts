@@ -297,3 +297,67 @@ export async function parseDarajaJson(res: globalThis.Response): Promise<{
 
   return { data, errorText };
 }
+
+export interface DarajaB2cConfig {
+  environment: DarajaEnvironment;
+  consumerKey: string;
+  consumerSecret: string;
+  shortcode: string;
+  initiatorName: string;
+  securityCredential: string;
+  commandId: 'BusinessPayment' | 'PromotionPayment' | 'SalaryPayment';
+  resultUrl: string;
+  queueTimeoutUrl: string;
+  endpointUrl: string;
+  missing: string[];
+  isConfigured: boolean;
+}
+
+export function getDarajaB2cConfig(
+  env: Record<string, string | undefined> = process.env
+): DarajaB2cConfig {
+  const base = getDarajaConfig(env);
+  const shortcode =
+    readFirstEnv(env, ['MPESA_B2C_SHORTCODE', 'DARAJA_B2C_SHORTCODE']) || base.shortcode;
+  const initiatorName = readFirstEnv(env, ['MPESA_INITIATOR_NAME', 'DARAJA_INITIATOR_NAME']);
+  const securityCredential = readFirstEnv(env, [
+    'MPESA_SECURITY_CREDENTIAL',
+    'DARAJA_SECURITY_CREDENTIAL',
+  ]);
+  const rawCommand = readFirstEnv(env, ['MPESA_B2C_COMMAND_ID', 'DARAJA_B2C_COMMAND_ID']);
+  const commandId: DarajaB2cConfig['commandId'] =
+    rawCommand === 'PromotionPayment' || rawCommand === 'SalaryPayment'
+      ? rawCommand
+      : 'BusinessPayment';
+  const resultUrl = normalizeUrlOverride(
+    readFirstEnv(env, ['MPESA_B2C_RESULT_URL', 'DARAJA_B2C_RESULT_URL'])
+  );
+  const queueTimeoutUrl = normalizeUrlOverride(
+    readFirstEnv(env, ['MPESA_B2C_QUEUE_TIMEOUT_URL', 'DARAJA_B2C_QUEUE_TIMEOUT_URL'])
+  );
+
+  const missing: string[] = [];
+  if (!base.consumerKey) missing.push('MPESA_CONSUMER_KEY');
+  if (!base.consumerSecret) missing.push('MPESA_CONSUMER_SECRET');
+  if (!shortcode) missing.push('MPESA_B2C_SHORTCODE');
+  if (!initiatorName) missing.push('MPESA_INITIATOR_NAME');
+  if (!securityCredential) missing.push('MPESA_SECURITY_CREDENTIAL');
+  if (!resultUrl) missing.push('MPESA_B2C_RESULT_URL');
+  if (!queueTimeoutUrl) missing.push('MPESA_B2C_QUEUE_TIMEOUT_URL');
+
+  return {
+    environment: base.environment,
+    consumerKey: base.consumerKey,
+    consumerSecret: base.consumerSecret,
+    shortcode,
+    initiatorName,
+    securityCredential,
+    commandId,
+    resultUrl,
+    queueTimeoutUrl,
+    endpointUrl: base.endpoints.b2cPaymentUrl,
+    missing,
+    isConfigured: missing.length === 0,
+  };
+}
+

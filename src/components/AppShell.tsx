@@ -45,6 +45,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/teach/summary': 'Summary',
   '/teach/insights': 'Finance Insights',
   '/teach/wallet': 'School Wallet',
+  '/teach/referrals': 'Refer & Earn',
   '/teach/fees': 'Fees & Invoicing',
   '/teach/exams': 'Exams',
   '/teach/assignments': 'Assignments',
@@ -86,6 +87,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/learn/career': 'Career guidance',
   '/learn/support': 'Support Centre',
   '/learn/account': 'My account',
+  '/learn/referrals': 'Refer & Earn',
 };
 
 function formatRoleMeta(profile: NonNullable<ReturnType<typeof useAuth>['profile']>): string {

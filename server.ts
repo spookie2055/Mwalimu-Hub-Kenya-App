@@ -7,6 +7,8 @@ import {
   resolveGeminiKey,
 } from './server/geminiClient.ts';
 import { registerEmailImapRoutes } from './server/emailImap.ts';
+import { registerReferralRoutes } from './server/referralsRoutes.ts';
+import { processQualifyingPurchaseEvent } from './server/referrals.ts';
 import { registerWafulaAssistantRoutes } from './server/wafulaAssistant.ts';
 import { registerWafulaPlatformRoutes } from './server/wafulaApi.ts';
 import { describeOpenAiEndpointHosts, getConfiguredProviderSummary } from './server/wafulaProviders.ts';
@@ -4168,6 +4170,21 @@ async function startServer() {
         };
       });
 
+      // Trigger Refer & Earn first-purchase reward/commission evaluation asynchronously
+      // strictly on eligible net platform revenue (excluding provider costs & taxes).
+      void processQualifyingPurchaseEvent({
+        txId: result.txId,
+        buyerUserId: s.userId,
+        schoolId: s.schoolId,
+        schoolName: cleanInput(raw.schoolName, 100) || undefined,
+        isSchoolPurchase: accountType === 'school',
+        schoolVerified: accountType === 'school',
+        grossPurchaseKes: result.breakdown.totalDeductedKes,
+        smsProviderCostKes: result.breakdown.externalProviderCostKes,
+        taxCollectedKes: result.breakdown.taxKes,
+        description: config.label,
+      }).catch(() => {});
+
       res.json(result);
     } catch (err) {
       const status = (err as { httpStatus?: number })?.httpStatus ?? 500;
@@ -4607,6 +4624,11 @@ async function startServer() {
   registerWafulaPlatformRoutes(app);
   // Platform Admin incoming email IMAP inbox & priority filtering
   registerEmailImapRoutes(app, (req) => verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req)));
+
+  registerReferralRoutes(app, {
+    verifyUser: (req) => verifyAnyUserToken(getBearerToken(req), resolveAnonKey(req)),
+    fetchDarajaAccessToken,
+  });
 
   // Safe Gemini & AI provider configuration status (never exposes key values)
   app.get('/api/gemini/health', (_req: Request, res: Response) => {

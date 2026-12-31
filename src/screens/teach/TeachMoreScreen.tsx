@@ -14,6 +14,7 @@ import {
   Database,
   FileText,
   FlaskConical,
+  Gift,
   HelpCircle,
   LifeBuoy,
   LogOut,
@@ -191,6 +192,13 @@ export function TeachMoreScreen() {
       subtitle: 'Wallet, Seller Wallet & payouts',
       icon: Wallet,
       tone: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300',
+    },
+    {
+      to: '/teach/referrals',
+      label: 'Refer & Earn',
+      subtitle: 'Invite educators, credits & M-Pesa',
+      icon: Gift,
+      tone: 'bg-[#d9a21b]/18 text-[#9a6e04] dark:bg-[#d9a21b]/25 dark:text-[#f6c445]',
     },
     ...(isAdmin
       ? [

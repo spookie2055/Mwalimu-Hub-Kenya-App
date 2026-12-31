@@ -56,6 +56,7 @@ import {
 } from '../../lib/monetisationApi';
 
 import { SmsBillingReportsPanel } from './SmsBillingReportsPanel';
+import { ReferralAdminPanel } from './ReferralAdminPanel';
 
 type ControlTab =
   | 'revenue'
@@ -64,7 +65,8 @@ type ControlTab =
   | 'providers'
   | 'sms_reports'
   | 'invoices'
-  | 'expenses';
+  | 'expenses'
+  | 'referrals';
 
 const PAGE_SIZE = 10;
 
@@ -555,6 +557,9 @@ export function FinancialControlCentre() {
         <Chip selected={tab === 'expenses'} onClick={() => setTab('expenses')}>
           Operating Expenses
         </Chip>
+        <Chip selected={tab === 'referrals'} onClick={() => setTab('referrals')}>
+          Refer &amp; Earn
+        </Chip>
       </div>
 
       {/* Revenue & Profit */}
@@ -1018,6 +1023,9 @@ export function FinancialControlCentre() {
           }
         />
       )}
+
+      {/* Refer & Earn Programme Administration */}
+      {tab === 'referrals' && <ReferralAdminPanel />}
 
       {/* Invoices */}
       {tab === 'invoices' && (

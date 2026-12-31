@@ -33,6 +33,12 @@ const ChangePasswordScreen = lazy(() =>
 const SessionExpiredScreen = lazy(() =>
   import('../screens/SessionExpiredScreen').then((m) => ({ default: m.SessionExpiredScreen }))
 );
+const ReferAndEarnScreen = lazy(() =>
+  import('../screens/ReferAndEarnScreen').then((m) => ({ default: m.ReferAndEarnScreen }))
+);
+const ReferralRedirectScreen = lazy(() =>
+  import('../screens/ReferralRedirectScreen').then((m) => ({ default: m.ReferralRedirectScreen }))
+);
 const LearnAccountScreen = lazy(() =>
   import('../screens/learn/LearnAccountScreen').then((m) => ({ default: m.LearnAccountScreen }))
 );
@@ -542,6 +548,7 @@ export function RoleRouter() {
               <Route path="/guides" element={<GuidesScreen />} />
               <Route path="/guides/:slug" element={<GuidesScreen />} />
               <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
+              <Route path="/ref/:code" element={<ReferralRedirectScreen />} />
               <Route path="/change-password" element={<Navigate to="/login" replace />} />
               <Route path="/teach/*" element={<Navigate to="/login" replace />} />
               <Route path="/learn/*" element={<Navigate to="/login" replace />} />
@@ -633,6 +640,7 @@ export function RoleRouter() {
           <Route path="/guides" element={<GuidesScreen />} />
           <Route path="/guides/:slug" element={<GuidesScreen />} />
           <Route path="/pay/:requestId" element={<ParentProjectPayScreen />} />
+          <Route path="/ref/:code" element={<ReferralRedirectScreen />} />
 
           {/* Teacher & Admin Workspace */}
           {profile.role !== 'student' && (
@@ -663,6 +671,7 @@ export function RoleRouter() {
               <Route path="workspace" element={<TeachWorkspaceScreen />} />
               <Route path="account" element={<TeachAccountScreen />} />
               <Route path="wallet" element={<TeachWalletScreen />} />
+              <Route path="referrals" element={<ReferAndEarnScreen />} />
               <Route path="fees" element={<TeachFeesScreen />} />
               <Route path="projects" element={<TeachProjectRequestsScreen />} />
               {(profile.role === 'admin' || (profile.role as string) === 'head') && (
@@ -706,6 +715,7 @@ export function RoleRouter() {
               <Route path="wafula" element={<WafulaWorkspaceScreen />} />
               <Route path="career" element={<CareerGuidanceScreen />} />
               <Route path="account" element={<LearnAccountScreen />} />
+              <Route path="referrals" element={<ReferAndEarnScreen />} />
               <Route
                 path="*"
                 element={<NotFoundScreen homePath="/learn" ctaLabel="Back to home" embedded />}
