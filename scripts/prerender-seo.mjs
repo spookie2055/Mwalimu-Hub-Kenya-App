@@ -8,6 +8,9 @@ import {
   PUBLIC_SEO_PAGES,
   buildBaseGraphJsonLd,
   buildBreadcrumbJsonLd,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
 } from '../src/lib/seoConfig.ts';
 import {
   MARKETPLACE_AUDIENCES,
@@ -160,7 +163,7 @@ function buildPublicHeaderNav() {
 
 function buildPublicFooterNav() {
   return `<footer style="margin-top:2rem;padding-top:1rem;border-top:1px solid #e5e7eb;font-size:0.875rem;color:#4b5563">
-        <p>${escapeHtml(BRAND_SITE_NAME)} · ${escapeHtml(BRAND_OWNER)} Kenya</p>
+        <p>${escapeHtml(BRAND_SITE_NAME)} · ${escapeHtml(BRAND_OWNER)}</p>
         <p>
           <a href="${CANONICAL_ORIGIN}/about">About</a> ·
           <a href="${CANONICAL_ORIGIN}/contact">Contact</a> ·
@@ -389,7 +392,7 @@ function buildAboutBodyHtml() {
   return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
         ${buildPublicHeaderNav()}
         <h1>About Mwalimu Hub Kenya</h1>
-        <p>${escapeHtml(BRAND_SITE_NAME)} (${CANONICAL_ORIGIN}) is an educational platform created by ${escapeHtml(BRAND_OWNER)} Kenya for Kenyan Competency-Based Curriculum (CBC) schools. It brings together exam result processing, learner records, class timetables, merit lists, digital report cards, and day-to-day teacher workflows.</p>
+        <p>${escapeHtml(BRAND_SITE_NAME)} (${CANONICAL_ORIGIN}) is an educational platform created by ${escapeHtml(BRAND_OWNER)} for Kenyan Competency-Based Curriculum (CBC) schools. It brings together exam result processing, learner records, class timetables, merit lists, digital report cards, and day-to-day teacher workflows.</p>
         <section style="margin-top:1.25rem">
           <h2>Who We Serve</h2>
           <ul>
@@ -436,7 +439,7 @@ function buildPrivacyBodyHtml() {
   return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
         ${buildPublicHeaderNav()}
         <h1>Privacy Policy</h1>
-        <p>${escapeHtml(BRAND_SITE_NAME)}, operated by ${escapeHtml(BRAND_OWNER)} Kenya, safeguards school records, teacher accounts, and learner personal data in alignment with the Kenya Data Protection Act, 2019.</p>
+        <p>${escapeHtml(BRAND_SITE_NAME)}, operated by ${escapeHtml(BRAND_OWNER)}, safeguards school records, teacher accounts, and learner personal data in alignment with the Kenya Data Protection Act, 2019.</p>
         <p>Authenticated school workspaces, individual learner marks, report cards, staff accounts, wallet transactions, and private messages are never indexed by search engines. Private routes enforce authentication and <code>noindex, nofollow</code> directives.</p>
         <p>For privacy requests, contact <a href="mailto:info@mwalimuhubkenya.co.ke">info@mwalimuhubkenya.co.ke</a>.</p>
         ${buildPublicFooterNav()}
@@ -447,7 +450,7 @@ function buildTermsBodyHtml() {
   return `<main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#111827">
         ${buildPublicHeaderNav()}
         <h1>Terms &amp; Conditions</h1>
-        <p>These terms govern access to ${escapeHtml(BRAND_SITE_NAME)}, including partner school workspaces, the Parent Results Portal, Wafula AI, and the Mwalimu Hub Library operated by ${escapeHtml(BRAND_OWNER)} Kenya.</p>
+        <p>These terms govern access to ${escapeHtml(BRAND_SITE_NAME)}, including partner school workspaces, the Parent Results Portal, Wafula AI, and the Mwalimu Hub Library operated by ${escapeHtml(BRAND_OWNER)}.</p>
         <p>For account or licensing inquiries, reach us via the <a href="${CANONICAL_ORIGIN}/contact">Contact page</a>.</p>
         ${buildPublicFooterNav()}
       </main>`;
@@ -575,7 +578,12 @@ function main() {
     outputs.push(outPath);
   }
 
-  console.log(`Prerendered ${outputs.length} SEO HTML pages into dist/seo/`);
+  // Refresh canonical discovery files in dist/ so builds always match src/lib/seoConfig.ts
+  fs.writeFileSync(path.join(distDir, 'sitemap.xml'), buildSitemapXml(), 'utf8');
+  fs.writeFileSync(path.join(distDir, 'robots.txt'), buildRobotsTxt(), 'utf8');
+  fs.writeFileSync(path.join(distDir, 'llms.txt'), buildLlmsTxt(), 'utf8');
+
+  console.log(`Prerendered ${outputs.length} SEO HTML pages into dist/seo/ and refreshed discovery files`);
 }
 
 main();

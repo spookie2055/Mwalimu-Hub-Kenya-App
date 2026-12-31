@@ -7749,7 +7749,11 @@ async function startServer() {
             datePublished: article.publishedAt || article.createdAt,
             dateModified: article.updatedAt,
             author: { '@type': 'Person', name: article.authorName },
-            publisher: { '@type': 'Organization', name: 'Hart Technologies' },
+            publisher: {
+              '@type': 'Organization',
+              '@id': 'https://www.mwalimuhubtool.online/#organization',
+              name: 'Hart Technologies Kenya',
+            },
             mainEntityOfPage: canonicalUrl,
           },
         ];
@@ -7917,7 +7921,7 @@ async function startServer() {
       completenessPct,
       searchConsoleConfigured: Boolean(String(process.env.GOOGLE_SITE_VERIFICATION || '').trim()),
       structuredDataStatus: {
-        organization: 'Hart Technologies',
+        organization: 'Hart Technologies Kenya',
         website: true,
         softwareApplication: true,
         productAndCourseSchemas: true,
@@ -7949,6 +7953,13 @@ async function startServer() {
   });
 
   app.get('/robots.txt', (_req: Request, res: Response) => {
+    const appEnv = String(process.env.APP_ENV || '').trim().toLowerCase();
+    if (appEnv === 'staging' || appEnv === 'preview') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      return res.status(200).send('User-agent: *\nDisallow: /\n');
+    }
     const txt = buildRobotsTxt();
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');

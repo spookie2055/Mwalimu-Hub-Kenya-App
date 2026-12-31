@@ -25,5 +25,6 @@ Disallow: /pay/
 Disallow: /change-password
 Disallow: /results/
 Disallow: /seo/
+Disallow: /ref/
 
 Sitemap: https://www.mwalimuhubtool.online/sitemap.xml

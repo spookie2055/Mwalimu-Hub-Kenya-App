@@ -187,7 +187,7 @@ test('Product and Course JSON-LD use truthful KES offers and guard KICD approval
   );
   const courseLd = buildProductJsonLd(courseItem) as Record<string, unknown>;
   assert.equal(courseLd['@type'], 'Course');
-  assert.equal((courseLd.provider as Record<string, unknown>).name, 'Hart Technologies');
+  assert.equal((courseLd.provider as Record<string, unknown>).name, 'Hart Technologies Kenya');
 
   assert.ok(RESERVED_MARKETPLACE_SLUGS.has('resource'));
   assert.ok(RESERVED_MARKETPLACE_SLUGS.has('course'));

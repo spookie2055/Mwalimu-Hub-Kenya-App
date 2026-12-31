@@ -1,5 +1,5 @@
 export const CANONICAL_ORIGIN = 'https://www.mwalimuhubtool.online';
-export const BRAND_OWNER = 'Hart Technologies';
+export const BRAND_OWNER = 'Hart Technologies Kenya';
 export const BRAND_SITE_NAME = 'Mwalimu Hub Kenya';
 export const BRAND_ALTERNATE_NAME = 'mwalimuhubtool.online';
 export const DEFAULT_LOGO_URL = `${CANONICAL_ORIGIN}/logo.png`;
@@ -207,7 +207,7 @@ export const PUBLIC_SEO_PAGES: readonly PublicSeoPageConfig[] = [
     label: 'Online Courses',
     title: 'Online Courses & Digital Learning Kenya | Mwalimu Hub Library',
     description:
-      'Explore online teacher training, digital literacy, and learner e-courses built for Kenya on Mwalimu Hub Library by Hart Technologies.',
+      'Explore online teacher training, digital literacy, and learner e-courses built for Kenya on Mwalimu Hub Library by Hart Technologies Kenya.',
     h1: 'E-Courses & Online Learning on Mwalimu Hub',
     lastmod: '2026-12-29',
     includeInSitemap: true,
@@ -289,6 +289,7 @@ export const PRIVATE_NOINDEX_PREFIXES = [
   '/api',
   '/pay',
   '/change-password',
+  '/ref',
 ] as const;
 
 export function normalizeSeoPath(pathname: string): string {
@@ -512,6 +513,15 @@ export interface ExtraSitemapUrl {
   lastmod?: string;
 }
 
+function escapeXmlValue(raw: string): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export function buildSitemapXml(
   overrides?: SeoOverrides | null,
   extraUrls?: ReadonlyArray<ExtraSitemapUrl>
@@ -529,7 +539,7 @@ export function buildSitemapXml(
     );
     const lastmod =
       pageHasOverride && lastmodFallback ? lastmodFallback : page.lastmod;
-    entries.push(`  <url>\n    <loc>${loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`);
+    entries.push(`  <url>\n    <loc>${escapeXmlValue(loc)}</loc>\n    <lastmod>${escapeXmlValue(lastmod)}</lastmod>\n  </url>`);
   }
 
   if (Array.isArray(extraUrls)) {
@@ -543,8 +553,8 @@ export function buildSitemapXml(
       const lm = extra.lastmod && /^\d{4}-\d{2}-\d{2}/.test(extra.lastmod) ? extra.lastmod.slice(0, 10) : '';
       entries.push(
         lm
-          ? `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${lm}</lastmod>\n  </url>`
-          : `  <url>\n    <loc>${loc}</loc>\n  </url>`
+          ? `  <url>\n    <loc>${escapeXmlValue(loc)}</loc>\n    <lastmod>${escapeXmlValue(lm)}</lastmod>\n  </url>`
+          : `  <url>\n    <loc>${escapeXmlValue(loc)}</loc>\n  </url>`
       );
     }
   }
@@ -581,6 +591,7 @@ export function buildRobotsTxt(): string {
     'Disallow: /change-password',
     'Disallow: /results/',
     'Disallow: /seo/',
+    'Disallow: /ref/',
     '',
     `Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`,
     '',
@@ -860,7 +871,8 @@ export function buildBaseGraphJsonLd(): Record<string, unknown> {
       {
         '@type': 'Organization',
         '@id': `${CANONICAL_ORIGIN}/#organization`,
-        name: BRAND_SITE_NAME,
+        name: BRAND_OWNER,
+        alternateName: BRAND_SITE_NAME,
         url: CANONICAL_ORIGIN,
         logo: DEFAULT_LOGO_URL,
         contactPoint: [
@@ -887,13 +899,14 @@ export function buildBaseGraphJsonLd(): Record<string, unknown> {
       {
         '@type': 'SoftwareApplication',
         '@id': `${CANONICAL_ORIGIN}/#software`,
-        name: BRAND_SITE_NAME,
-        alternateName: BRAND_ALTERNATE_NAME,
+        name: 'Mwalimu Hub',
+        alternateName: [BRAND_SITE_NAME, BRAND_ALTERNATE_NAME],
         url: CANONICAL_ORIGIN,
         applicationCategory: 'EducationalApplication',
         operatingSystem: 'Web browser',
         description:
-          'Kenyan CBC school platform for exam results, assessment tracking, merit lists, digital report cards, teacher workflows, and secure parent report verification.',
+          'Kenyan CBC school management platform developed by Hart Technologies Kenya for exam results, assessment tracking, merit lists, digital report cards, teacher workflows, and secure parent report verification.',
+        creator: { '@id': `${CANONICAL_ORIGIN}/#organization` },
         publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
       },
     ],

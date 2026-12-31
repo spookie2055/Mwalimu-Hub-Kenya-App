@@ -798,6 +798,14 @@ const CANONICAL_HOST = 'www.mwalimuhubtool.online';
 const APEX_HOST = 'mwalimuhubtool.online';
 const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 
+function isStagingOrPreviewEnvironment(url, env) {
+  const appEnv = String(env?.APP_ENV || 'production').trim().toLowerCase();
+  if (appEnv !== 'production') return true;
+  const host = String(url?.hostname || '').toLowerCase();
+  if (host === CANONICAL_HOST || host === APEX_HOST) return false;
+  return true;
+}
+
 const PRERENDERED_SEO_ROUTES = {
   '/library/schemes-of-work': '/seo/schemes-of-work.html',
   '/library/lesson-plans': '/seo/lesson-plans.html',
@@ -905,6 +913,7 @@ const REQUIRED_ROBOTS_DISALLOWS = [
   '/change-password',
   '/results/',
   '/seo/',
+  '/ref/',
 ];
 
 function isValidRobotsTxt(bodyText, contentTypeHeader) {
@@ -1011,6 +1020,22 @@ async function handleDiscoveryFile(request, env, url) {
     });
   }
 
+  // Never allow staging, preview, or non-production environments to be crawled
+  if (url.pathname === '/robots.txt' && isStagingOrPreviewEnvironment(url, env)) {
+    const body = 'User-agent: *\nDisallow: /\n';
+    return new Response(request.method === 'HEAD' ? null : body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': String(UTF8_ENCODER.encode(body).byteLength),
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+      },
+    });
+  }
+
   // Always fetch underlying assets/upstream with GET so HEAD requests can validate
   // the real payload and return identical HTTP 200 headers + Content-Length.
   const getAssetUrl = new URL(url.pathname, url.origin).toString();
@@ -1026,7 +1051,11 @@ async function handleDiscoveryFile(request, env, url) {
       if (upstream && upstream.ok) {
         const text = await upstream.text();
         if (isValidDiscoveryPayload('xml', text, upstream.headers.get('content-type'))) {
-          return buildDiscoveryResponse(text, spec.contentType, 200, request.method);
+          const resp = buildDiscoveryResponse(text, spec.contentType, 200, request.method);
+          if (isStagingOrPreviewEnvironment(url, env)) {
+            resp.headers.set('X-Robots-Tag', 'noindex, nofollow');
+          }
+          return resp;
         }
       }
     } catch {
@@ -1043,7 +1072,11 @@ async function handleDiscoveryFile(request, env, url) {
           if (url.pathname === '/sitemap.xml') {
             text = await appendPublishedResourcesToSitemap(text, env);
           }
-          return buildDiscoveryResponse(text, spec.contentType, 200, request.method);
+          const resp = buildDiscoveryResponse(text, spec.contentType, 200, request.method);
+          if (isStagingOrPreviewEnvironment(url, env)) {
+            resp.headers.set('X-Robots-Tag', 'noindex, nofollow');
+          }
+          return resp;
         }
       }
     } catch {
@@ -1368,7 +1401,8 @@ export default {
       headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
       headers.delete('X-Powered-By');
       headers.delete('Server');
-      if (isPrivate) {
+      const staging = isStagingOrPreviewEnvironment(url, env);
+      if (isPrivate || staging) {
         headers.set('X-Robots-Tag', 'noindex, nofollow');
       }
       return new Response(request.method === 'HEAD' ? null : spaRes.body, {
@@ -1390,7 +1424,10 @@ export default {
           headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
           headers.set('X-Content-Type-Options', 'nosniff');
           headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-          headers.set('X-Robots-Tag', 'index, follow');
+          headers.set(
+            'X-Robots-Tag',
+            isStagingOrPreviewEnvironment(url, env) ? 'noindex, nofollow' : 'index, follow'
+          );
           return new Response(request.method === 'HEAD' ? null : htmlText, {
             status: 200,
             headers,
@@ -1473,7 +1510,7 @@ export default {
 
     // Serve Vite SPA shell explicitly for known private and interactive app routes
     const isPrivateRoute =
-      ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password'].some(
+      ['/login', '/admin', '/teach', '/learn', '/pay', '/change-password', '/ref'].some(
         (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
       ) || cleanPath.startsWith('/results/');
     const isKnownSpaRoute =

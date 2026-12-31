@@ -32,7 +32,7 @@ returns text
 language sql
 immutable
 as $$
-  select trim(regexp_replace(lower(coalesce(raw_grade, '')), '\s+', ' ', 'g'));
+  select regexp_replace(trim(regexp_replace(lower(coalesce(raw_grade, '')), '\s+', ' ', 'g')), '^grade ?(?=[0-9])', '');
 $$;
 
 -- Validates and converts a text value to uuid without raising 22P02 on bad input.
@@ -349,7 +349,7 @@ as $$
           and p.role = 'teacher'
           and public.tw_try_uuid(p.school_id::text) = target_school
           and p.trole = 'class'
-          and public.tw_normalize_grade(p.cgrade) = public.tw_normalize_grade(target_grade)
+          and public.tw_normalize_grade(p.cgrade::text) = public.tw_normalize_grade(target_grade)
       )
       or exists (
         select 1
@@ -462,8 +462,8 @@ begin
     return new;
   end if;
 
-  if new.role = 'teacher' and new.trole = 'class' and nullif(trim(coalesce(new.cgrade, '')), '') is not null then
-    v_grade := trim(new.cgrade);
+  if new.role = 'teacher' and new.trole = 'class' and nullif(trim(new.cgrade::text), '') is not null then
+    v_grade := trim(new.cgrade::text);
     v_norm := public.tw_normalize_grade(v_grade);
 
     -- Revoke any previous class assignments for this teacher that no longer match
@@ -524,15 +524,15 @@ begin
     select
       public.tw_try_uuid(p.school_id::text),
       p.id,
-      trim(p.cgrade),
-      public.tw_normalize_grade(p.cgrade),
+      trim(p.cgrade::text),
+      public.tw_normalize_grade(p.cgrade::text),
       true,
       'Initial backfill from existing profile'
     from public.profiles p
     where p.role = 'teacher'
       and p.trole = 'class'
       and public.tw_try_uuid(p.school_id::text) is not null
-      and nullif(trim(coalesce(p.cgrade, '')), '') is not null
+      and nullif(trim(p.cgrade::text), '') is not null
     on conflict (school_id, teacher_id, grade_norm) where is_active = true
     do nothing;
   end if;
@@ -1148,5 +1148,28 @@ begin
         );
       end if;
     end if;
+  end loop;
+end $$;
+
+-- Signed-out (anon) callers may not run the Workspace helper functions or touch its tables.
+do $$
+declare r record;
+begin
+  for r in select p.oid::regprocedure as fn, p.proname from pg_proc p
+           where p.pronamespace = 'public'::regnamespace and p.proname like 'tw\_%'
+  loop
+    execute format('revoke execute on function %s from public, anon', r.fn);
+    if r.proname = 'tw_sync_class_teacher_assignment' then
+      execute format('revoke execute on function %s from authenticated', r.fn);
+    else
+      execute format('grant execute on function %s to authenticated, service_role', r.fn);
+    end if;
+  end loop;
+  for r in select unnest(array['class_teacher_assignments','class_teacher_tasks','learner_interventions',
+    'learner_intervention_reviews','tuesday_accountability_referrals','academic_targets','class_teacher_notes',
+    'planner_events','calendar_conflicts','school_friday_rotation','cocurricular_events','cocurricular_participation',
+    'career_portfolios','gnc_sessions','gnc_participation','gnc_confidential_records']) as tbl
+  loop
+    execute format('revoke all on public.%I from anon', r.tbl);
   end loop;
 end $$;

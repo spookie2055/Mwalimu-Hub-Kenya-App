@@ -53,7 +53,12 @@ export function GuidesScreen() {
                   datePublished: art.publishedAt || art.createdAt,
                   dateModified: art.updatedAt,
                   author: { '@type': 'Person', name: art.authorName || BRAND_OWNER },
-                  publisher: { '@type': 'Organization', name: BRAND_OWNER, logo: DEFAULT_OG_IMAGE },
+                  publisher: {
+                    '@type': 'Organization',
+                    '@id': `${CANONICAL_ORIGIN}/#organization`,
+                    name: BRAND_OWNER,
+                    logo: DEFAULT_OG_IMAGE,
+                  },
                   mainEntityOfPage: url,
                 },
                 {

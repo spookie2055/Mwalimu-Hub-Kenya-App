@@ -5,9 +5,6 @@
   ! Server
   ! X-Powered-By
   ! X-AspNet-Version
-/
-  ! Cache-Control
-  Cache-Control: no-cache, no-store, must-revalidate
 /index.html
   ! Cache-Control
   Cache-Control: no-cache, no-store, must-revalidate
@@ -48,6 +45,8 @@
 /pay/*
   X-Robots-Tag: noindex, nofollow
 /change-password
+  X-Robots-Tag: noindex, nofollow
+/ref/*
   X-Robots-Tag: noindex, nofollow
 /sw.js
   ! Cache-Control
