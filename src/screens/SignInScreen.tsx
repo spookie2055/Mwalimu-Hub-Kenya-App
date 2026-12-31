@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type FormEvent,
 } from 'react';
@@ -47,7 +46,7 @@ import {
 } from '../lib/otpAuth';
 import { isSupabaseConfigured } from '../lib/supabase';
 
-const CAROUSEL_SIZES = '(max-width: 1023px) calc(100vw - 64px), 300px';
+const CAROUSEL_SIZES = '(max-width: 767px) calc(100vw - 40px), 215px';
 
 interface CarouselSlide {
   avifSrcSet: string;
@@ -167,9 +166,9 @@ function ConstellationBackdrop() {
 }
 
 const INPUT_CLASS =
-  'w-full !h-[38px] !min-h-[38px] !rounded-full !border !border-[#e7e1d2] !bg-transparent dark:!bg-transparent hover:!border-[#d6cebc] focus:!border-[#c9c2ae] focus:!bg-white/70 dark:focus:!bg-white/70 !text-[#181510] dark:!text-[#181510] placeholder:!text-[#a69f8f] dark:placeholder:!text-[#a69f8f] !text-[13px] !font-medium !px-[15px] !shadow-none focus-visible:!outline-none focus-visible:!ring-4 focus-visible:!ring-[#141414]/5 transition-[border-color,box-shadow,background-color] duration-200';
+  'w-full !h-[36px] !min-h-[36px] !rounded-full !border !border-[#e7e1d2] !bg-transparent dark:!bg-transparent hover:!border-[#d6cebc] focus:!border-[#c9c2ae] focus:!bg-white/70 dark:focus:!bg-white/70 !text-[#181510] dark:!text-[#181510] placeholder:!text-[#a69f8f] dark:placeholder:!text-[#a69f8f] sm:!text-[12.5px] !font-medium !px-[14px] !shadow-none focus-visible:!outline-none focus-visible:!ring-4 focus-visible:!ring-[#141414]/5 transition-[border-color,box-shadow,background-color] duration-200';
 
-const LABEL_CLASS = 'block text-[11.5px] font-bold text-[#2a2620] mb-1';
+const LABEL_CLASS = 'block text-[11px] font-bold text-[#2a2620] mb-1';
 
 export function SignInScreen() {
   const { signIn, requestPasswordReset, returnToPath } = useAuth();
@@ -204,51 +203,14 @@ export function SignInScreen() {
   const [showOtpPassword, setShowOtpPassword] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Carousel state — defer slides 1 & 2 until shortly before transition or user click
+  // Static highlight visual by default (no autoplay) — load other slides only on user selection
   const [slideIndex, setSlideIndex] = useState(0);
   const [mountedSlides, setMountedSlides] = useState<number[]>([0]);
-  const [carouselPaused, setCarouselPaused] = useState(false);
-  const [tabHidden, setTabHidden] = useState(
-    typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
-  );
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({});
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  const cardRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReducedMotion(mq.matches);
-    sync();
-    mq.addEventListener?.('change', sync);
-    return () => mq.removeEventListener?.('change', sync);
-  }, []);
-
-  useEffect(() => {
-    const onVisibility = () => setTabHidden(document.visibilityState === 'hidden');
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
 
   const ensureSlideMounted = useCallback((idx: number) => {
     setMountedSlides((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
   }, []);
-
-  useEffect(() => {
-    if (carouselPaused || tabHidden) return;
-    const nextIdx = (slideIndex + 1) % CAROUSEL_SLIDES.length;
-    const prefetchTimer = window.setTimeout(() => {
-      ensureSlideMounted(nextIdx);
-    }, 2400);
-    const advanceTimer = window.setTimeout(() => {
-      ensureSlideMounted(nextIdx);
-      setSlideIndex(nextIdx);
-    }, 4000);
-    return () => {
-      window.clearTimeout(prefetchTimer);
-      window.clearTimeout(advanceTimer);
-    };
-  }, [slideIndex, carouselPaused, tabHidden, ensureSlideMounted]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -429,24 +391,19 @@ export function SignInScreen() {
 
   const activeSlide = CAROUSEL_SLIDES[slideIndex] ?? CAROUSEL_SLIDES[0];
 
+  const shortSlideLabels = ['Hub', 'Library', 'Wafula AI'] as const;
+
   return (
-    <div className="min-h-dvh w-full flex items-center justify-center p-2.5 sm:p-4 lg:p-5 bg-[#f6f1e6] text-[#181510] relative overflow-x-hidden font-[var(--font-display)]">
+    <div className="min-h-dvh w-full flex items-center justify-center p-2 sm:p-3 md:p-4 bg-[#f6f1e6] text-[#181510] relative overflow-x-hidden font-[var(--font-display)]">
       <ConstellationBackdrop />
 
       <main
-        ref={cardRef}
-        className="relative z-10 w-full max-w-[520px] lg:max-w-[820px] bg-[#fcfaf5] rounded-[22px] grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-4 lg:gap-7 p-3.5 sm:p-5 lg:p-6 shadow-[0_24px_56px_-22px_rgba(90,80,50,0.32)] rise"
+        className="relative z-10 w-full max-w-[390px] sm:max-w-[410px] md:max-w-[610px] lg:max-w-[650px] bg-[#fcfaf5] rounded-[20px] grid grid-cols-1 md:grid-cols-[195px_1fr] lg:grid-cols-[215px_1fr] gap-2.5 sm:gap-3 md:gap-4 lg:gap-5 p-3 sm:p-4 lg:p-5 shadow-[0_18px_44px_-20px_rgba(90,80,50,0.3)] rise"
       >
-        {/* Left column: proportional media carousel */}
+        {/* Left / top column: compact static highlight visual (manual switching only, no autoplay) */}
         <section
           aria-label="Mwalimu Hub highlights"
-          onPointerEnter={(e) => {
-            if (e.pointerType === 'mouse') setCarouselPaused(true);
-          }}
-          onPointerLeave={(e) => {
-            if (e.pointerType === 'mouse') setCarouselPaused(false);
-          }}
-          className="relative rounded-[18px] overflow-hidden min-h-[160px] sm:min-h-[210px] lg:min-h-[340px] h-full"
+          className="relative rounded-[15px] overflow-hidden h-[104px] sm:h-[116px] md:h-auto md:min-h-0"
           style={{ background: activeSlide.fallbackGradient }}
         >
           {CAROUSEL_SLIDES.map((slide, idx) => {
@@ -454,23 +411,16 @@ export function SignInScreen() {
             const isLcpSlide = idx === 0;
             const shouldMount = isLcpSlide || isActive || mountedSlides.includes(idx);
             const hasFailed = Boolean(failedSlides[idx]);
+            if (!shouldMount) return null;
             return (
               <div
                 key={slide.brand}
                 aria-hidden={!isActive}
-                className={`absolute inset-0 will-change-[opacity,transform] ${
-                  reducedMotion
-                    ? isActive
-                      ? 'opacity-100 z-[1]'
-                      : 'opacity-0 z-0 pointer-events-none'
-                    : `transition-[opacity,transform] duration-700 ease-out ${
-                        isActive
-                          ? 'opacity-100 scale-100 z-[1]'
-                          : 'opacity-0 scale-[1.05] z-0 pointer-events-none'
-                      }`
+                className={`absolute inset-0 transition-opacity duration-300 ease-out ${
+                  isActive ? 'opacity-100 z-[1]' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                {shouldMount && !hasFailed ? (
+                {!hasFailed ? (
                   <picture className="block w-full h-full">
                     <source type="image/avif" srcSet={slide.avifSrcSet} sizes={CAROUSEL_SIZES} />
                     <source type="image/webp" srcSet={slide.webpSrcSet} sizes={CAROUSEL_SIZES} />
@@ -489,7 +439,7 @@ export function SignInScreen() {
                           [idx]: true,
                         }))
                       }
-                      className="w-full h-full object-cover object-center block"
+                      className="w-full h-full object-cover object-[center_30%] md:object-center block"
                     />
                   </picture>
                 ) : (
@@ -499,53 +449,51 @@ export function SignInScreen() {
             );
           })}
 
-          {/* Measured bottom contrast scrim */}
-          <div className="absolute inset-0 z-[2] flex flex-col justify-end p-4 pb-9 bg-gradient-to-t from-[#161006]/82 via-[#161006]/28 to-transparent text-white">
-            <p className="text-[13.5px] font-medium leading-[1.3] text-white/95 whitespace-pre-line">
-              {activeSlide.lead}
+          {/* Contrast scrim with static tagline & inline manual highlight selector */}
+          <div className="absolute inset-0 z-[2] flex flex-col justify-end p-3 md:p-3.5 bg-gradient-to-t from-[#161006]/86 via-[#161006]/36 to-transparent text-white">
+            <p className="text-[11px] sm:text-[11.5px] md:text-[12px] font-medium leading-[1.25] text-white/95 md:whitespace-pre-line">
+              {activeSlide.lead.replace('\n', ' ')}
             </p>
-            <p className="text-[22px] font-extrabold tracking-[0.2px] leading-tight text-[#f2a93b] mt-1.5">
+            <p className="text-[17px] md:text-[19px] font-extrabold tracking-[0.2px] leading-tight text-[#f2a93b] mt-0.5">
               {activeSlide.brand}
             </p>
-          </div>
 
-          {/* Slide dot indicators — compositor-only transform/opacity animation */}
-          <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-[3] flex items-center gap-1.5">
-            {CAROUSEL_SLIDES.map((slide, idx) => {
-              const isActive = idx === slideIndex;
-              return (
-                <button
-                  key={slide.brand}
-                  type="button"
-                  onMouseEnter={() => ensureSlideMounted(idx)}
-                  onFocus={() => ensureSlideMounted(idx)}
-                  onClick={() => {
-                    ensureSlideMounted(idx);
-                    setSlideIndex(idx);
-                  }}
-                  aria-label={`Slide ${idx + 1}: ${slide.brand}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className="!min-h-[24px] w-[20px] flex items-center justify-center bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-1 rounded-full"
-                >
-                  <span className="relative block w-[18px] h-[6px] rounded-full overflow-hidden">
-                    <span
-                      className={`block w-full h-full rounded-full bg-white origin-center transition-[transform,opacity] duration-300 ease-out will-change-transform ${
-                        isActive ? 'scale-x-100 opacity-100' : 'scale-x-[0.333] opacity-55 hover:opacity-80'
-                      }`}
-                    />
-                  </span>
-                </button>
-              );
-            })}
+            {/* Manual highlight tabs — keeps all 3 highlights visible without autoplay */}
+            <div className="mt-1.5 flex items-center gap-2.5">
+              {CAROUSEL_SLIDES.map((slide, idx) => {
+                const isActive = idx === slideIndex;
+                return (
+                  <button
+                    key={slide.brand}
+                    type="button"
+                    onMouseEnter={() => ensureSlideMounted(idx)}
+                    onFocus={() => ensureSlideMounted(idx)}
+                    onClick={() => {
+                      ensureSlideMounted(idx);
+                      setSlideIndex(idx);
+                    }}
+                    aria-label={`Show ${slide.brand} highlight`}
+                    aria-current={isActive ? 'true' : undefined}
+                    className={`!min-h-[22px] px-0 py-0 bg-transparent border-0 border-b-2 text-[10px] font-bold tracking-[0.2px] whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 ${
+                      isActive
+                        ? 'text-white border-[#f2a93b]'
+                        : 'text-white/70 border-transparent hover:text-white'
+                    }`}
+                  >
+                    {shortSlideLabels[idx] ?? slide.brand}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 
         {/* Right column: compact authentication & public-access panel */}
-        <section className="flex flex-col justify-center py-0.5 lg:py-1 lg:pr-1 max-w-[460px] w-full mx-auto">
+        <section className="flex flex-col justify-center w-full min-w-0 mx-auto">
           {/* Brand wordmark */}
-          <div className="flex items-center justify-center gap-2">
-            <MwalimuCreamLogo className="h-6 w-auto shrink-0 select-none" />
-            <span className="text-[15px] font-extrabold tracking-tight text-[#181510]">
+          <div className="flex items-center justify-center gap-1.5">
+            <MwalimuCreamLogo className="h-5 w-auto shrink-0 select-none" />
+            <span className="text-[14px] font-extrabold tracking-tight text-[#181510]">
               Mwalimu Hub
             </span>
           </div>
@@ -554,14 +502,14 @@ export function SignInScreen() {
           <div
             role="tablist"
             aria-label="Account access mode"
-            className="mt-3 mx-auto w-max flex items-center gap-1 p-0.5 border border-[#e7e1d2] rounded-full bg-[#fcfaf5]"
+            className="mt-2 mx-auto w-max flex items-center gap-1 p-0.5 border border-[#e7e1d2] rounded-full bg-[#fcfaf5]"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'signin'}
               onClick={() => switchMode('signin')}
-              className={`!min-h-[32px] h-[32px] px-4 sm:px-5 rounded-full border-0 text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+              className={`!min-h-[28px] h-[28px] px-3.5 sm:px-4 rounded-full border-0 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
                 mode === 'signin'
                   ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
                   : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
@@ -574,7 +522,7 @@ export function SignInScreen() {
               role="tab"
               aria-selected={mode === 'forgot'}
               onClick={() => switchMode('forgot')}
-              className={`!min-h-[32px] h-[32px] px-4 sm:px-5 rounded-full border-0 text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
+              className={`!min-h-[28px] h-[28px] px-3.5 sm:px-4 rounded-full border-0 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2 ${
                 mode === 'forgot'
                   ? 'bg-[#141414] text-white shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)]'
                   : 'bg-transparent text-[#181510] hover:bg-[#f0eadd]'
@@ -584,64 +532,64 @@ export function SignInScreen() {
             </button>
           </div>
 
-          <h1 className="text-center text-[14px] font-bold text-[#181510] mt-3 mb-2.5 [text-wrap:balance]">
+          <h1 className="text-center text-[13px] font-bold text-[#181510] mt-2 mb-2 leading-snug [text-wrap:balance]">
             {mode === 'signin'
               ? 'CBC school workspace, resources & Wafula AI'
               : 'Reset your school account password'}
           </h1>
 
-          {/* Public access quick row (mirrors reference rounded icon-badge buttons) */}
-          <p className="text-[11.5px] font-bold text-[#181510] mb-1.5">
+          {/* Public access quick row */}
+          <p className="text-[11px] font-bold text-[#181510] mb-1">
             Explore without school login
           </p>
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             <Link
               to="/library"
-              className="flex-1 min-w-0 !min-h-[38px] h-[38px] flex items-center justify-center gap-2 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11.5px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+              className="min-w-0 !min-h-[34px] h-[34px] flex items-center justify-center gap-1.5 px-2.5 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
             >
               <span
                 aria-hidden="true"
-                className="w-[22px] h-[22px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+                className="w-[20px] h-[20px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
               >
-                <BookOpen className="w-3 h-3" />
+                <BookOpen className="w-2.5 h-2.5" />
               </span>
-              <span>Public Library</span>
+              <span className="truncate">Public Library</span>
             </Link>
             <Link
               to="/wafula"
-              className="flex-1 min-w-0 !min-h-[38px] h-[38px] flex items-center justify-center gap-2 px-3 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11.5px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+              className="min-w-0 !min-h-[34px] h-[34px] flex items-center justify-center gap-1.5 px-2.5 border border-[#e7e1d2] rounded-full bg-transparent text-[#181510] text-[11px] font-bold whitespace-nowrap hover:border-[#cfc8b4] hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_rgba(90,80,50,0.32)] transition-[border-color,transform,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
             >
               <span
                 aria-hidden="true"
-                className="w-[22px] h-[22px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
+                className="w-[20px] h-[20px] rounded-full bg-[#141414] text-white grid place-items-center shrink-0"
               >
-                <MessageCircle className="w-3 h-3" />
+                <MessageCircle className="w-2.5 h-2.5" />
               </span>
-              <span>Wafula AI</span>
+              <span className="truncate">Wafula AI</span>
             </Link>
           </div>
 
           {/* Unboxed teacher store quick links (separate from school login) */}
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[#6e675a]">
-            <Link to="/library/schemes-of-work" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-semibold text-[#6e675a]">
+            <Link to="/library/schemes-of-work" className="!min-h-[22px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               CBC Schemes of Work
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/library/lesson-plans" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+            <Link to="/library/lesson-plans" className="!min-h-[22px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               CBC Lesson Plans
             </Link>
             <span aria-hidden="true">·</span>
-            <Link to="/library/past-papers" className="!min-h-[24px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
+            <Link to="/library/past-papers" className="!min-h-[22px] inline-flex items-center hover:text-[#181510] underline-offset-4 hover:underline whitespace-nowrap">
               Past Papers
             </Link>
           </div>
-          <p className="text-center text-[10px] font-medium text-[#7b7466] mt-0.5">
+          <p className="text-center text-[10px] font-medium text-[#7b7466] leading-tight mt-0.5">
             Public Library uses email sign-in with M-Pesa / SMS — separate from school login.
           </p>
 
           {/* Hairline OR divider */}
-          <div className="relative border-t border-[#e7e1d2] my-3" role="separator">
-            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-[#fcfaf5] px-2.5 text-[10px] font-bold tracking-[0.6px] text-[#5e584c] uppercase">
+          <div className="relative border-t border-[#e7e1d2] my-2.5" role="separator">
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-[#fcfaf5] px-2 text-[9.5px] font-bold tracking-[0.6px] text-[#5e584c] uppercase whitespace-nowrap">
               Or school account
             </span>
           </div>
@@ -672,7 +620,7 @@ export function SignInScreen() {
           )}
 
           {mode === 'signin' ? (
-            <form onSubmit={handleSignIn} className="space-y-2.5" noValidate>
+            <form onSubmit={handleSignIn} className="space-y-2" noValidate>
               <div>
                 <label htmlFor="signin-username" className={LABEL_CLASS}>
                   Username
@@ -725,7 +673,7 @@ export function SignInScreen() {
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
-                    className="absolute right-1 !min-h-[38px] !w-[38px] !h-[38px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#141414]"
+                    className="absolute right-1 !min-h-[34px] !w-[34px] !h-[34px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#141414]"
                   >
                     {showPassword ? (
                       <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -735,7 +683,7 @@ export function SignInScreen() {
                   </button>
                 </div>
                 {passwordError && (
-                  <p role="status" className="text-[11.5px] font-semibold text-[#8f413f] mt-1 ml-2">
+                  <p role="status" className="text-[11px] font-semibold text-[#8f413f] mt-1 ml-2">
                     {passwordError}
                   </p>
                 )}
@@ -744,22 +692,22 @@ export function SignInScreen() {
               {formError && (
                 <div
                   role="status"
-                  className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                  className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3 py-1.5 text-[11.5px] font-semibold text-[#7d3b39] text-center"
                 >
                   {formError}
                 </div>
               )}
 
-              <div className="pt-0.5 flex flex-col items-center gap-1.5">
+              <div className="pt-0.5 flex flex-col items-center gap-1">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-[160px] !min-h-[38px] h-[38px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)] disabled:opacity-70 disabled:hover:translate-y-0 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color,opacity] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
+                  className="w-[152px] !min-h-[36px] h-[36px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.5)] disabled:opacity-70 disabled:hover:translate-y-0 text-white text-[12px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color,opacity] duration-200 focus-visible:outline-2 focus-visible:outline-[#141414] focus-visible:outline-offset-2"
                 >
                   {submitting && (
                     <span
                       aria-hidden="true"
-                      className="w-4 h-4 border-2 border-white/35 border-t-white rounded-full animate-spin"
+                      className="w-3.5 h-3.5 border-2 border-white/35 border-t-white rounded-full animate-spin"
                     />
                   )}
                   <span>{submitting ? 'Signing in...' : 'Login'}</span>
@@ -767,7 +715,7 @@ export function SignInScreen() {
               </div>
             </form>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -811,7 +759,7 @@ export function SignInScreen() {
                       type="button"
                       disabled={sendingHeadRequest}
                       onClick={() => void handleRequestHeadTeacherReset()}
-                      className="w-full !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-xs font-bold cursor-pointer"
+                      className="w-full !min-h-[36px] h-[36px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-[11.5px] font-bold cursor-pointer"
                     >
                       {sendingHeadRequest ? 'Sending request...' : 'Request reset from Head Teacher'}
                     </button>
@@ -820,7 +768,7 @@ export function SignInScreen() {
                   {formError && (
                     <div
                       role="status"
-                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3 py-1.5 text-[11.5px] font-semibold text-[#7d3b39] text-center"
                     >
                       {formError}
                     </div>
@@ -835,21 +783,21 @@ export function SignInScreen() {
                         setHeadRequestSent(false);
                         setFormError(null);
                       }}
-                      className="flex-1 !min-h-[40px] h-[40px] rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-xs font-bold cursor-pointer"
+                      className="flex-1 !min-h-[36px] h-[36px] rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-[11.5px] font-bold cursor-pointer"
                     >
                       Try another account
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('signin')}
-                      className="flex-1 !min-h-[40px] h-[40px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] text-white text-xs font-bold cursor-pointer"
+                      className="flex-1 !min-h-[36px] h-[36px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] text-white text-[11.5px] font-bold cursor-pointer"
                     >
                       Back to Login
                     </button>
                   </div>
                 </div>
               ) : !otpSent && !otpChallengeId ? (
-                <form onSubmit={handleUnifiedForgotDetect} className="space-y-3" noValidate>
+                <form onSubmit={handleUnifiedForgotDetect} className="space-y-2" noValidate>
                   <div className="grid grid-cols-2 gap-1 rounded-full bg-[#f1ebde] p-1">
                     <button
                       type="button"
@@ -934,7 +882,7 @@ export function SignInScreen() {
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="min-w-[180px] px-6 !min-h-[44px] h-[44px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color] duration-200"
+                      className="min-w-[164px] px-5 !min-h-[36px] h-[36px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-[12px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-[transform,box-shadow,background-color] duration-200"
                     >
                       {submitting
                         ? 'Checking account...'
@@ -944,12 +892,12 @@ export function SignInScreen() {
                     </button>
                   </div>
 
-                  <p className="text-[10.5px] font-medium text-[#7b7466] text-center leading-snug">
+                  <p className="text-[10px] font-medium text-[#7b7466] text-center leading-snug">
                     Learners, teachers, and staff: enter your username above to request a reset through your Head Teacher.
                   </p>
                 </form>
               ) : (
-                <form onSubmit={handleVerifyOtpReset} className="space-y-3" noValidate>
+                <form onSubmit={handleVerifyOtpReset} className="space-y-2" noValidate>
                   <div className="rounded-2xl bg-[#f1ebde] px-3.5 py-2 text-[11px] font-semibold text-[#2a2620] flex items-center justify-between gap-2">
                     <span className="truncate">Code sent to {otpMaskedEmail}</span>
                     <button
@@ -995,7 +943,7 @@ export function SignInScreen() {
                       type="button"
                       onClick={() => setShowOtpPassword((p) => !p)}
                       aria-label={showOtpPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1 !min-h-[38px] !w-[38px] !h-[38px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer"
+                      className="absolute right-1 !min-h-[34px] !w-[34px] !h-[34px] rounded-full bg-transparent border-0 inline-flex items-center justify-center text-[#7c7568] hover:text-[#181510] cursor-pointer"
                     >
                       {showOtpPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -1017,13 +965,13 @@ export function SignInScreen() {
                   {formError && (
                     <div
                       role="status"
-                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3.5 py-2 text-xs font-semibold text-[#7d3b39] text-center"
+                      className="rounded-2xl bg-[#f9efee] border border-[#e6ccca] px-3 py-1.5 text-[11.5px] font-semibold text-[#7d3b39] text-center"
                     >
                       {formError}
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex items-center gap-2 pt-0.5">
                     <button
                       type="button"
                       disabled={submitting}
@@ -1034,16 +982,16 @@ export function SignInScreen() {
                         setFormError(null);
                         setResendCooldown(0);
                       }}
-                      className="!min-h-[42px] h-[42px] px-4 rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-xs font-bold cursor-pointer"
+                      className="!min-h-[36px] h-[36px] px-4 rounded-full border border-[#e7e1d2] bg-transparent hover:bg-[#f0eadd] text-[#181510] text-[11.5px] font-bold cursor-pointer"
                     >
                       Change
                     </button>
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex-1 !min-h-[42px] h-[42px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 !min-h-[36px] h-[36px] rounded-full border-0 bg-[#141414] hover:bg-[#23201c] disabled:opacity-70 text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{submitting ? 'Resetting...' : 'Verify & reset'}</span>
                     </button>
                   </div>
@@ -1055,7 +1003,7 @@ export function SignInScreen() {
           {/* Quiet legal & utility footer */}
           <footer
             aria-label="Mwalimu Hub information"
-            className="mt-3 text-center text-[10px] font-medium text-[#7b7466] leading-snug"
+            className="mt-2.5 text-center text-[10px] font-medium text-[#7b7466] leading-snug"
           >
             <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
               <Link to="/about" className="!min-h-[26px] inline-flex items-center text-[#5e584c] font-bold hover:text-[#181510] underline-offset-2 hover:underline">
