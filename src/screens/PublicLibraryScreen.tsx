@@ -2,45 +2,24 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
-  Bookmark,
   BookOpen,
-  ClipboardList,
   Eye,
-  FileCheck2,
-  FileText,
-  GraduationCap,
-  Home,
-  Layers,
   Lock,
   LogOut,
-  Mail,
   MessageSquareText,
-  PlayCircle,
   Search,
   ShieldCheck,
   Smartphone,
-  Sparkles,
-  Users,
   X,
 } from 'lucide-react';
-import {
-  LibraryHubLayout,
-  type LibraryCardModel,
-  type LibraryContributorItem,
-  type LibraryGroupItem,
-  type LibraryHighlightItem,
-  type LibraryNavTab,
-} from '../components/library/LibraryHubLayout';
+import { PublicLibraryView } from '../components/library/PublicLibraryView';
 import {
   AudienceLandingPanel,
   CategoryLandingPanel,
   MarketplaceFooter,
-  MarketplaceHeroBanner,
   ProductDetailMetaPanel,
-  ResourceTrustBadges,
 } from '../components/library/MarketplaceSeoPanels';
 import {
-  MARKETPLACE_CATEGORIES,
   MARKETPLACE_DESCRIPTION,
   MARKETPLACE_NAME,
   MARKETPLACE_TAGLINE,
@@ -53,7 +32,6 @@ import {
   buildProductPath,
   buildProductSeoDescription,
   buildProductSeoTitle,
-  getCategoriesForAudience,
   getMarketplaceAudienceBySlug,
   getMarketplaceCategoryById,
   getMarketplaceCategoryBySlug,
@@ -95,17 +73,6 @@ const CATEGORIES: Array<{ id: PublicLibraryCategory | 'all'; label: string; shor
 const CATEGORY_IDS = new Set<PublicLibraryCategory | 'all'>(CATEGORIES.map((c) => c.id));
 
 const CATEGORY_LABEL = new Map(CATEGORIES.map((c) => (c.id === 'all' ? [c.id, 'All'] : [c.id, c.label])));
-
-const COVER_TONES: LibraryCardModel['coverTone'][] = ['cyan', 'sky', 'cobalt', 'teal', 'indigo', 'coral'];
-
-const HIGHLIGHT_RINGS = [
-  { ring: 'bg-gradient-to-tr from-[#22d3ee] to-[#3b82f6]', bg: 'bg-[#e0f2fe]', text: 'text-[#0369a1]' },
-  { ring: 'bg-gradient-to-tr from-[#38bdf8] to-[#0ea5e9]', bg: 'bg-[#ecfeff]', text: 'text-[#0e7490]' },
-  { ring: 'bg-gradient-to-tr from-[#fbbf24] to-[#f97316]', bg: 'bg-[#fef3c7]', text: 'text-[#b45309]' },
-  { ring: 'bg-gradient-to-tr from-[#34d399] to-[#06b6d4]', bg: 'bg-[#d1fae5]', text: 'text-[#047857]' },
-  { ring: 'bg-gradient-to-tr from-[#818cf8] to-[#3b82f6]', bg: 'bg-[#e0e7ff]', text: 'text-[#4338ca]' },
-  { ring: 'bg-gradient-to-tr from-[#fb7185] to-[#f59e0b]', bg: 'bg-[#ffe4e6]', text: 'text-[#be123c]' },
-];
 
 interface ViewerData {
   title: string;
@@ -151,27 +118,6 @@ function isFreeItem(item: PublicLibraryItem): boolean {
   return item.accessModel === 'free' || item.priceKes <= 0;
 }
 
-function gradeBadgeParts(gradeLevel: string, free: boolean): { top: string; bottom: string } {
-  const num = String(gradeLevel || '').match(/\d+/)?.[0];
-  if (num) return { top: 'GR', bottom: num.padStart(2, '0') };
-  if (/pp/i.test(gradeLevel)) return { top: 'PRE', bottom: gradeLevel.replace(/\D/g, '') || '1' };
-  return { top: free ? 'FREE' : 'KES', bottom: free ? 'VIEW' : 'PRO' };
-}
-
-function toneForCategory(cat: PublicLibraryCategory, idx: number): LibraryCardModel['coverTone'] {
-  if (cat === 'schemes_of_work') return 'indigo';
-  if (cat === 'lesson_plans') return 'teal';
-  if (cat === 'teaching_notes') return 'sky';
-  if (cat === 'past_papers') return 'coral';
-  if (cat === 'examinations') return 'cobalt';
-  if (cat === 'online_courses') return 'cyan';
-  if (cat === 'learner_revision') return 'cyan';
-  if (cat === 'digital_textbooks') return 'sky';
-  if (cat === 'teacher_resources') return 'cobalt';
-  if (cat === 'interactive_learning') return 'teal';
-  return COVER_TONES[idx % COVER_TONES.length];
-}
-
 function safeViewerUrl(raw: string): string {
   if (!raw) return '';
   if (raw.startsWith('/api/public-library/')) return raw;
@@ -193,11 +139,6 @@ export function PublicLibraryScreen() {
   const { user, profile, activeSchool } = useAuth();
   const isSignedInSchool = Boolean(user && profile);
   const schoolLibraryTo = profile?.role === 'student' ? '/learn/library' : '/teach/library';
-  const schoolLibraryLabel =
-    profile?.role === 'student' ? 'My School Library' : 'Teachers Lab';
-
-  const exitHomeTo = isSignedInSchool ? schoolLibraryTo : '/login';
-  const exitLabel = isSignedInSchool ? schoolLibraryLabel : 'Sign In';
 
   const activeAudienceConfig = getMarketplaceAudienceBySlug(idOrSlug);
   const activeCategoryConfig = getMarketplaceCategoryBySlug(idOrSlug);
@@ -228,7 +169,6 @@ export function PublicLibraryScreen() {
     activeAudienceConfig ? activeAudienceConfig.id : 'all'
   );
   const [category, setCategory] = useState<PublicLibraryCategory | 'all'>(initialCategory);
-  const [navTab, setNavTab] = useState<string>(initialCategory === 'all' ? 'all' : initialCategory);
   const [grade, setGrade] = useState(searchParams.get('grade') || 'all');
   const [learningArea, setLearningArea] = useState(searchParams.get('learningArea') || 'all');
   const [term, setTerm] = useState(searchParams.get('term') || 'all');
@@ -236,7 +176,6 @@ export function PublicLibraryScreen() {
   const [pricing, setPricing] = useState<'all' | 'free' | 'paid'>('all');
   const [contributor, setContributor] = useState('all');
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalItem, setModalItem] = useState<PublicLibraryItem | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -293,7 +232,6 @@ export function PublicLibraryScreen() {
     if (matchedAud) {
       setAudienceFilter(matchedAud.id);
       setCategory('all');
-      setNavTab('all');
       setModalItem(null);
       void fetch('/api/public-library/events', {
         method: 'POST',
@@ -306,7 +244,6 @@ export function PublicLibraryScreen() {
     if (matched) {
       setAudienceFilter('all');
       setCategory(matched.id);
-      setNavTab(matched.id);
       setModalItem(null);
       void fetch('/api/public-library/events', {
         method: 'POST',
@@ -321,7 +258,6 @@ export function PublicLibraryScreen() {
     const catParam = (searchParams.get('category') || 'all') as PublicLibraryCategory | 'all';
     if (CATEGORY_IDS.has(catParam)) {
       setCategory(catParam);
-      setNavTab(catParam === 'all' ? 'all' : catParam);
     }
   }, [idOrSlug, searchParams]);
 
@@ -649,7 +585,6 @@ export function PublicLibraryScreen() {
   };
 
   const openModal = (item: PublicLibraryItem) => {
-    setSelectedId(item.id);
     if (item.isSponsored || (item.adType && item.adType !== 'none')) {
       void fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/event`, {
         method: 'POST',
@@ -883,46 +818,7 @@ export function PublicLibraryScreen() {
 
   const sourcePool = allItems.length > 0 ? allItems : items;
 
-  const navTabs: LibraryNavTab[] = [
-    { id: 'all', label: 'All', icon: Home },
-    { id: 'schemes_of_work', label: 'Schemes', icon: ClipboardList },
-    { id: 'lesson_plans', label: 'Lessons', icon: FileText },
-    { id: 'past_papers', label: 'Past Papers', icon: FileCheck2 },
-    { id: 'learner_revision', label: 'Revision', icon: GraduationCap },
-    { id: 'saved', label: 'Saved', icon: Bookmark },
-  ];
-
-  const handleNavChange = (tabId: string) => {
-    setNavTab(tabId);
-    if (tabId === 'saved' || tabId === 'all') {
-      setCategory('all');
-    } else {
-      setCategory(tabId as PublicLibraryCategory);
-    }
-  };
-
-  const groups: LibraryGroupItem[] = useMemo(() => {
-    const teachingIds = new Set(getCategoriesForAudience('teaching').map((c) => c.id));
-    const learningIds = new Set(getCategoriesForAudience('learning').map((c) => c.id));
-    const counts = new Map<string, number>();
-    for (const r of sourcePool) counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
-    const orderedIds = Array.from(new Set([...teachingIds, ...learningIds]));
-    return [
-      { id: 'all', label: 'All Resources', count: sourcePool.length, icon: Layers, accentBg: 'bg-blue-50', accentText: 'text-[#1e40af]' },
-      { id: 'teaching_hub', label: 'Teaching Resources', count: audienceCounts.teaching, icon: BookOpen, accentBg: 'bg-blue-50', accentText: 'text-[#1e40af]' },
-      { id: 'learning_hub', label: 'Learning Resources', count: audienceCounts.learning, icon: GraduationCap, accentBg: 'bg-teal-50', accentText: 'text-[#0f766e]' },
-      ...orderedIds.map((id) => ({
-        id,
-        label: CATEGORY_LABEL.get(id) || id,
-        count: categoryCounts[id] ?? counts.get(id) ?? 0,
-        icon: teachingIds.has(id) ? FileText : FileCheck2,
-        accentBg: teachingIds.has(id) ? 'bg-indigo-50' : 'bg-cyan-50',
-        accentText: teachingIds.has(id) ? 'text-[#4338ca]' : 'text-[#0891b2]',
-      })),
-    ];
-  }, [sourcePool, categoryCounts, audienceCounts]);
-
-  const contributors: LibraryContributorItem[] = useMemo(() => {
+  const contributors = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of sourcePool) {
       const name = String(r.sellerName || r.authorOrPublisher || 'Mwalimu Hub Educator').trim();
@@ -930,32 +826,8 @@ export function PublicLibraryScreen() {
     }
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([name, count]) => ({
-        id: name,
-        name,
-        subtitle: `${count} doc${count === 1 ? '' : 's'}`,
-        active: count >= 2,
-      }));
+      .map(([name, count]) => ({ id: name, name, count }));
   }, [sourcePool]);
-
-  const highlights: LibraryHighlightItem[] = useMemo(() => {
-    const out: LibraryHighlightItem[] = [
-      {
-        id: 'all',
-        label: 'All Grades',
-        initials: 'ALL',
-        ringClass: 'bg-gradient-to-tr from-[#22d3ee] to-[#1e40af]',
-        bgClass: 'bg-blue-50',
-        textClass: 'text-[#1e40af]',
-      },
-    ];
-    grades.slice(0, 7).forEach((g, idx) => {
-      const st = HIGHLIGHT_RINGS[idx % HIGHLIGHT_RINGS.length];
-      const short = g.match(/\d+/)?.[0] ? `G${g.match(/\d+/)![0]}` : g.slice(0, 3).toUpperCase();
-      out.push({ id: g, label: g, initials: short, ringClass: st.ring, bgClass: st.bg, textClass: st.text });
-    });
-    return out;
-  }, [grades]);
 
   const visibleItems = useMemo(() => {
     if (contributor === 'all') return items;
@@ -964,58 +836,41 @@ export function PublicLibraryScreen() {
     );
   }, [items, contributor]);
 
-  const itemById = useMemo(() => new Map(visibleItems.map((i) => [i.id, i])), [visibleItems]);
+  const isHubLanding = !activeAudienceConfig && !activeCategoryConfig;
 
-  const cards: LibraryCardModel[] = useMemo(
-    () =>
-      visibleItems.map((item, idx) => {
-        const free = isFreeItem(item);
-        const owned = verifiedResourceIds.has(item.id);
-        const isCourse =
-          item.category === 'online_courses' ||
-          item.category === 'teacher_courses' ||
-          item.category === 'learner_courses' ||
-          item.productType === 'online_course';
-        const isVerified = item.verificationStatus === 'verified';
-        const badge = gradeBadgeParts(item.gradeLevel, free);
-        return {
-          id: item.id,
-          title: item.title,
-          subtitle: `${item.gradeLevel} · ${item.learningArea} · ${item.format}`,
-          description: item.shortDescription || item.fullDescription,
-          badgeTop: badge.top,
-          badgeBottom: badge.bottom,
-          badgeSlot: <ResourceTrustBadges item={item} compact />,
-          coverUrl: item.thumbnailUrl,
-          coverTone: toneForCategory(item.category, idx),
-          formatLabel: `${CATEGORY_LABEL.get(item.category) || 'Resource'} · View Only`,
-          authorName: item.sellerName || item.authorOrPublisher || 'Mwalimu Hub Educator',
-          authorRole: free
-            ? `${isVerified ? 'Verified' : 'Community'} · Free`
-            : owned
-              ? 'Purchased · Unlocked'
-              : `${isVerified ? 'Verified Seller' : 'Seller'} · Paid`,
-          primaryCtaLabel: free
-            ? 'Get Free Resource'
-            : owned
-              ? 'Open Purchased Resource'
-              : isCourse
-                ? `Join a Course · KSh ${item.priceKes.toLocaleString('en-KE')}`
-                : `Purchase Resource · KSh ${item.priceKes.toLocaleString('en-KE')}`,
-          viewsCount: item.viewCount,
-          metaRight: free ? 'Free View' : owned ? 'Unlocked' : `KSh ${item.priceKes.toLocaleString('en-KE')}`,
-          metaRightIcon: free || owned ? 'view' : 'lock',
-          pinnedNote: item.previewText || `${item.licenseType} · View-only inside Mwalimu Hub Library`,
-          accessLabel: free
-            ? 'Free View-Only · Public'
-            : owned
-              ? 'Unlocked with your email'
-              : `M-Pesa STK / SMS · KSh ${item.priceKes.toLocaleString('en-KE')}`,
-          isFeatured: item.isFeatured,
-        };
-      }),
-    [visibleItems, verifiedResourceIds]
-  );
+  const activeNavSection: 'explore' | 'teaching' | 'learning' | 'schemes' =
+    activeAudienceConfig?.id === 'teaching'
+      ? 'teaching'
+      : activeAudienceConfig?.id === 'learning'
+        ? 'learning'
+        : category === 'schemes_of_work'
+          ? 'schemes'
+          : 'explore';
+
+  const handleResetFilters = () => {
+    setQ('');
+    setGrade('all');
+    setLearningArea('all');
+    setTerm('all');
+    setAcademicYear('all');
+    setPricing('all');
+    setContributor('all');
+    if (activeCategoryConfig || activeAudienceConfig) {
+      setCategory('all');
+      setAudienceFilter('all');
+      navigate('/library');
+    }
+  };
+
+  const handleSelectCategory = (cat: PublicLibraryCategory | 'all', path?: string) => {
+    setAudienceFilter('all');
+    setCategory(cat);
+    if (path) {
+      navigate(path);
+    } else if (cat === 'all') {
+      navigate('/library');
+    }
+  };
 
   const safePdfUrl = viewerData?.fileUrl ? safeViewerUrl(viewerData.fileUrl) : '';
   const safeVideoUrl = viewerData?.videoEmbedUrl ? safeViewerUrl(viewerData.videoEmbedUrl) : '';
@@ -1024,184 +879,58 @@ export function PublicLibraryScreen() {
 
   return (
     <>
-      <LibraryHubLayout
-        standalone
-        exitTo={exitHomeTo}
-        exitLabel={exitLabel}
-        brandTitle={MARKETPLACE_NAME}
-        brandSubtitle="Verified Education Marketplace"
-        brandHomeTo="/library"
-        searchQuery={q}
-        onSearchChange={setQ}
-        searchPlaceholder="Search schemes, textbooks, set books, past papers…"
-        navTabs={navTabs}
-        activeNavTab={navTab}
-        onNavTabChange={handleNavChange}
-        groupsTitle="Marketplace"
-        groups={groups}
-        activeGroupId={
-          activeAudienceConfig
-            ? activeAudienceConfig.id === 'teaching'
-              ? 'teaching_hub'
-              : 'learning_hub'
-            : category
+      <PublicLibraryView
+        isHubLanding={isHubLanding}
+        landingPanel={
+          activeAudienceConfig ? (
+            <AudienceLandingPanel
+              audience={activeAudienceConfig}
+              categoryCounts={categoryCounts}
+              itemCount={items.length}
+            />
+          ) : activeCategoryConfig ? (
+            <CategoryLandingPanel category={activeCategoryConfig} itemCount={items.length} />
+          ) : undefined
         }
-        onGroupChange={(id) => {
-          if (id === 'teaching_hub') {
-            navigate('/library/teaching-resources');
-            return;
-          }
-          if (id === 'learning_hub') {
-            navigate('/library/learning-resources');
-            return;
-          }
-          setAudienceFilter('all');
-          setCategory(id as PublicLibraryCategory | 'all');
-          setNavTab(id === 'all' ? 'all' : id);
-          const matched = MARKETPLACE_CATEGORIES.find((c) => c.id === id);
-          if (matched) navigate(matched.path);
-          else if (id === 'all') navigate('/library');
-        }}
-        contributorsTitle="Educators"
+        activeNavSection={activeNavSection}
+        activeCategory={category}
+        activeAudience={audienceFilter}
+        activeGrade={grade}
+        activeLearningArea={learningArea}
+        activeTerm={term}
+        activeAcademicYear={academicYear}
+        activePricing={pricing}
+        activeContributor={contributor}
+        searchQuery={q}
+        grades={grades}
+        areas={areas}
+        terms={terms}
+        academicYears={academicYears}
+        categoryCounts={categoryCounts}
+        audienceCounts={audienceCounts}
         contributors={contributors}
-        activeContributorId={contributor}
-        onContributorChange={setContributor}
-        highlights={highlights}
-        activeHighlightId={grade}
-        onHighlightChange={setGrade}
-        items={cards}
-        selectedId={selectedId}
-        onSelectItem={(c) => setSelectedId(c.id)}
-        onOpenItem={(c) => {
-          const hit = itemById.get(c.id);
-          if (hit) openModal(hit);
-        }}
+        items={visibleItems}
+        verifiedResourceIds={verifiedResourceIds}
+        categoryLabelMap={CATEGORY_LABEL}
         loading={loading}
         error={error}
-        emptyTitle="No published resources match yet"
-        emptyDescription="Only verified Mwalimu Hub educators publish here. Try clearing your filters or pick another category."
-        filterBookmarkedOnly={navTab === 'saved'}
-        currentUserName={pubAccount?.name || profile?.name || user?.email?.split('@')[0] || 'Public Reader'}
-        currentUserRole={
-          pubAccount
-            ? `${pubAccount.email} · Public Account`
-            : isSignedInSchool
-              ? `${activeSchool?.name || 'School Account'} · Signed in`
-              : 'Guest · Email Sign-In'
-        }
-        headerRight={
-          <div className="flex items-center justify-between gap-2 w-full min-w-0">
-            <Link
-              to="/wafula"
-              className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1e40af] hover:underline whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Ask Wafula
-            </Link>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPubAuthOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0f766e] text-white text-[11px] font-extrabold hover:bg-[#0d9488] transition-colors whitespace-nowrap shrink-0"
-              >
-                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {pubAccount ? `Purchases (${pubPurchases.length})` : 'Email Sign-In'}
-              </button>
-              {isSignedInSchool ? (
-                <Link
-                  to={schoolLibraryTo}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-                >
-                  School Library
-                </Link>
-              ) : (
-                <Link
-                  to="/login"
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-                >
-                  School Login
-                </Link>
-              )}
-            </div>
-          </div>
-        }
-        topBanner={
-          <div className="space-y-3">
-            {activeAudienceConfig ? (
-              <AudienceLandingPanel
-                audience={activeAudienceConfig}
-                categoryCounts={categoryCounts}
-                itemCount={items.length}
-              />
-            ) : activeCategoryConfig ? (
-              <CategoryLandingPanel category={activeCategoryConfig} itemCount={items.length} />
-            ) : (
-              <MarketplaceHeroBanner
-                teachingCount={audienceCounts.teaching}
-                learningCount={audienceCounts.learning}
-                isSignedInReader={Boolean(pubAccount)}
-                readerEmail={pubAccount?.email}
-                onOpenEmailAuth={() => setPubAuthOpen(true)}
-              />
-            )}
-          </div>
-        }
-        subHeaderSlot={
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={learningArea}
-              onChange={(e) => setLearningArea(e.target.value)}
-              aria-label="Filter by learning area"
-              className="h-9 !rounded-xl !border-0 !bg-white shadow-xs !text-xs font-semibold text-slate-700"
-            >
-              <option value="all">All Learning Areas</option>
-              {areas.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-            {terms.length > 0 && (
-              <select
-                value={term}
-                onChange={(e) => setTerm(e.target.value)}
-                aria-label="Filter by term"
-                className="h-9 !rounded-xl !border-0 !bg-white shadow-xs !text-xs font-semibold text-slate-700"
-              >
-                <option value="all">All Terms</option>
-                {terms.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-            )}
-            {academicYears.length > 0 && (
-              <select
-                value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
-                aria-label="Filter by academic year"
-                className="h-9 !rounded-xl !border-0 !bg-white shadow-xs !text-xs font-semibold text-slate-700"
-              >
-                <option value="all">All Years</option>
-                {academicYears.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            )}
-            <select
-              value={pricing}
-              onChange={(e) => setPricing(e.target.value as 'all' | 'free' | 'paid')}
-              aria-label="Filter by price"
-              className="h-9 !rounded-xl !border-0 !bg-white shadow-xs !text-xs font-semibold text-slate-700"
-            >
-              <option value="all">Free &amp; Premium</option>
-              <option value="free">Free Only</option>
-              <option value="paid">Premium (Paid)</option>
-            </select>
-          </div>
-        }
+        isSignedInReader={Boolean(pubAccount)}
+        readerPurchasesCount={pubPurchases.length}
+        isSignedInSchool={isSignedInSchool}
+        schoolLibraryTo={schoolLibraryTo}
+        onSearchChange={setQ}
+        onGradeChange={setGrade}
+        onLearningAreaChange={setLearningArea}
+        onTermChange={setTerm}
+        onAcademicYearChange={setAcademicYear}
+        onPricingChange={setPricing}
+        onContributorChange={setContributor}
+        onSelectCategory={handleSelectCategory}
+        onResetFilters={handleResetFilters}
+        onOpenItem={openModal}
+        onOpenEmailAuth={() => setPubAuthOpen(true)}
+        footerSlot={<MarketplaceFooter />}
       />
-
-      <div className="mx-auto max-w-[1380px] px-3 sm:px-5 pb-8">
-        <MarketplaceFooter />
-      </div>
 
       {/* Protected View-Only Reader & In-App Payment Modal */}
       {modalItem && (

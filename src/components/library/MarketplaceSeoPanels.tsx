@@ -589,27 +589,27 @@ export function MarketplaceFooter() {
   const learning = getCategoriesForAudience('learning');
 
   return (
-    <footer className="mt-6 rounded-2xl bg-white border border-slate-200/80 px-4 py-4 space-y-4 text-xs">
-      <div className="space-y-0.5">
-        <p className="font-extrabold text-[#0f172a]">
+    <footer className="mt-4 rounded-2xl bg-white border border-slate-200/80 px-5 py-5 space-y-4 text-xs">
+      <div className="space-y-1">
+        <p className="text-[13.5px] font-extrabold text-[#0B1E5B]">
           {MARKETPLACE_NAME} — {MARKETPLACE_TAGLINE}
         </p>
-        <p className="text-[11px] text-slate-500 font-medium">
+        <p className="text-[11.5px] text-slate-500 font-medium leading-relaxed">
           Part of Mwalimu Hub, powered by Hart Technologies. Verified listings are reviewed by the platform; sponsored placements and advertisements are clearly labeled.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
         <div className="space-y-1.5">
           <Link
             to="/library/teaching-resources"
-            className="text-[11.5px] font-extrabold text-[#1e40af] hover:underline inline-block"
+            className="text-[12px] font-extrabold text-[#102A72] hover:underline inline-block"
           >
             Teaching Resources for Kenyan Teachers
           </Link>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-600">
             {teaching.map((cat) => (
-              <Link key={cat.slug} to={cat.path} className="hover:text-[#1e40af] hover:underline">
+              <Link key={cat.slug} to={cat.path} className="hover:text-[#102A72] hover:underline">
                 {cat.slug === 'schemes-of-work'
                   ? 'CBC Schemes of Work'
                   : cat.slug === 'lesson-plans'
@@ -623,13 +623,13 @@ export function MarketplaceFooter() {
         <div className="space-y-1.5">
           <Link
             to="/library/learning-resources"
-            className="text-[11.5px] font-extrabold text-[#0f766e] hover:underline inline-block"
+            className="text-[12px] font-extrabold text-[#0F766E] hover:underline inline-block"
           >
             Learning Resources
           </Link>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-600">
             {learning.map((cat) => (
-              <Link key={cat.slug} to={cat.path} className="hover:text-[#0f766e] hover:underline">
+              <Link key={cat.slug} to={cat.path} className="hover:text-[#0F766E] hover:underline">
                 {cat.label}
               </Link>
             ))}
@@ -637,13 +637,14 @@ export function MarketplaceFooter() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-slate-600 pt-2 border-t border-slate-100">
-        <Link to="/guides" className="hover:underline text-teal-700">Teacher Guides</Link>
-        <Link to="/wafula" className="hover:underline text-teal-700">Wafula AI</Link>
-        <Link to="/results" className="hover:underline">Results Portal</Link>
-        <Link to="/support" className="hover:underline">Support</Link>
-        <Link to="/privacy" className="hover:underline">Privacy</Link>
-        <Link to="/terms" className="hover:underline">Terms</Link>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-slate-600 pt-3 border-t border-slate-100">
+        <Link to="/guides" className="hover:underline text-[#102A72]">Teacher Guides</Link>
+        <Link to="/wafula" className="hover:underline text-[#102A72]">Wafula AI</Link>
+        <Link to="/results" className="hover:underline hover:text-[#0B1E5B]">Results Portal</Link>
+        <Link to="/login" className="hover:underline hover:text-[#0B1E5B]">School Login</Link>
+        <Link to="/support" className="hover:underline hover:text-[#0B1E5B]">Support</Link>
+        <Link to="/privacy" className="hover:underline hover:text-[#0B1E5B]">Privacy</Link>
+        <Link to="/terms" className="hover:underline hover:text-[#0B1E5B]">Terms</Link>
       </div>
     </footer>
   );
