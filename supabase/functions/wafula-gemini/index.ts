@@ -1,9 +1,10 @@
 // Supabase Edge Function: wafula-gemini
+import { createClient } from 'npm:@supabase/supabase-js@2';
 // Reads AI provider keys directly from Supabase Edge Function Secrets (Deno.env)
 // so Wafula AI works even on static deployments (e.g., Cloudflare Pages).
 //
 // Deploy:
-//   supabase functions deploy wafula-gemini --no-verify-jwt
+//   supabase functions deploy wafula-gemini
 // Required secrets (set in Supabase Dashboard -> Edge Functions -> Secrets):
 //   At least one of: GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY
 
@@ -45,7 +46,7 @@ async function callOpenAiCompatible(opts: {
     },
     body: JSON.stringify({
       model: opts.model,
-      max_tokens: 700,
+      max_tokens: 2000,
       messages: [{ role: 'system', content: opts.systemInstruction }, ...opts.messages],
     }),
   });
@@ -124,6 +125,25 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
+  // Only signed-in teachers and admins may spend the AI keys.
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userData } = await sb.auth.getUser(token);
+  const uid = userData?.user?.id;
+  if (!uid) return jsonResponse({ error: 'Please sign in.' }, 401);
+  const { data: profile } = await sb.from('profiles').select('role').eq('id', uid).maybeSingle();
+  if (profile?.role !== 'teacher' && profile?.role !== 'admin') {
+    return jsonResponse({ error: 'Only teachers and administrators can generate notes.' }, 403);
+  }
+
+  // 30 requests per 10 minutes per user, shared with the Wafula chat function.
+  const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { count } = await sb.from('audit').select('id', { count: 'exact', head: true })
+    .eq('actor', uid).eq('action', 'wafula_ask').gte('at', since);
+  if ((count ?? 0) >= 30) return jsonResponse({ error: 'Too many requests. Please wait a few minutes.' }, 429);
+
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const question = typeof body.question === 'string' ? body.question.trim().slice(0, 1200) : '';
   if (!question) {
@@ -140,6 +160,7 @@ Deno.serve(async (req: Request) => {
     if (content) messages.push({ role, content });
   }
   messages.push({ role: 'user', content: question });
+  await sb.from('audit').insert({ actor: uid, action: 'wafula_ask', level: 'info', src: 'wafula', detail: 'notes' });
 
   const systemInstruction =
     typeof body.systemInstruction === 'string' && body.systemInstruction.trim()
@@ -150,16 +171,14 @@ Deno.serve(async (req: Request) => {
 
   const geminiKey = readSecret('GEMINI_API_KEY') || readSecret('GOOGLE_API_KEY');
   if (geminiKey) {
-    try {
-      const reply = await callGeminiRest({
-        apiKey: geminiKey,
-        model: 'gemini-2.0-flash',
-        systemInstruction,
-        messages,
-      });
-      return jsonResponse({ ok: true, reply, provider: 'gemini', model: 'gemini-2.0-flash' });
-    } catch (err) {
-      errors.push(`gemini: ${err instanceof Error ? err.message : String(err)}`);
+    const models = [Deno.env.get('WAFULA_MODEL') || '', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean);
+    for (const model of models) {
+      try {
+        const reply = await callGeminiRest({ apiKey: geminiKey, model, systemInstruction, messages });
+        return jsonResponse({ ok: true, reply, provider: 'gemini', model });
+      } catch (err) {
+        errors.push(`gemini ${model}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
@@ -231,5 +250,6 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  console.log('ai_failed', errors.join(' | '));
   return jsonResponse({ error: 'All configured AI providers failed.', code: 'upstream_error' }, 502);
 });

@@ -190,7 +190,7 @@ begin
       and coalesce(verification_status, 'unverified') not in ('pending', 'rejected')
   $view$, v_file_expr);
 
-  revoke all on public.public_library_catalog from public;
+  revoke all on public.public_library_catalog from public, anon, authenticated;
   grant select on public.public_library_catalog to anon, authenticated, service_role;
 end;
 $$;

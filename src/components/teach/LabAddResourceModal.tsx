@@ -521,7 +521,7 @@ export function LabAddResourceModal({
         error?: string;
       };
 
-      if (res.status === 405 || (!contentType.includes('application/json') && res.status >= 400)) {
+      if (res.status === 405 || res.status === 501 || (!contentType.includes('application/json') && res.status >= 400)) {
         const gradeText = formatGradeLabel(grade) || grade;
         const subjectText = getSubjectDisplayName(subj);
         const prompt =
