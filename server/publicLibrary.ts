@@ -155,6 +155,13 @@ export interface PublicLibraryPurchase {
   smsExcerpt?: string;
   checkoutRequestId: string;
   accessTokenHash: string;
+  readerAccountId?: string;
+  idempotencyKey?: string;
+  merchantRequestId?: string;
+  expectedAmountKes?: number;
+  paidAmountKes?: number;
+  darajaResultCode?: number;
+  darajaResultDesc?: string;
   status: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
   reviewNote?: string;
   createdAt: string;
@@ -1641,7 +1648,15 @@ export function registerPublicLibraryRoutes(
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawPhone = cleanStr(body.phone, 24);
     const store = loadStore();
-    const activeReader = getPublicSessionFromReq(store, req);
+    const rawReaderHeader = cleanStr(req.header('x-public-lib-token') || '', 160);
+    const activeReader = rawReaderHeader ? getPublicSessionFromReq(store, req) : null;
+    if (rawReaderHeader && !activeReader) {
+      return void res.status(401).json({
+        ok: false,
+        code: 'reader_session_expired',
+        error: 'Your Library session has expired. Please sign in again to keep this purchase on your account.',
+      });
+    }
     const buyerEmail = activeReader?.account.email || normalizePublicReaderEmail(body.buyerEmail) || '';
     const item = store.resources.find(
       (r) => isPubliclyVisibleResource(r) && (r.id === id || r.slug === id)
@@ -1655,13 +1670,56 @@ export function registerPublicLibraryRoutes(
     if (!phone) {
       return void res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678).' });
     }
+    const phoneMasked = maskPhone(phone);
+    const idempotencyKey = cleanStr(req.header('Idempotency-Key') || body.idempotencyKey || '', 128).replace(/[^A-Za-z0-9._:-]/g, '');
+
+    if (activeReader) {
+      const owned = store.purchases.some(
+        (p) =>
+          p.resourceId === item.id &&
+          p.status === 'verified' &&
+          (p.readerAccountId === activeReader.account.id ||
+            (p.buyerEmail && p.buyerEmail.toLowerCase() === activeReader.account.email.toLowerCase()))
+      );
+      if (owned) {
+        return void res.json({
+          ok: true,
+          alreadyOwned: true,
+          status: 'verified',
+          message: 'You already own this resource.',
+        });
+      }
+    }
 
     const daraja = getDarajaConfig();
     if (!daraja.isConfigured) {
       return void res.status(503).json({
-        error: 'M-Pesa STK Push is not configured yet. You can still pay via Paybill/Till and submit your SMS confirmation code.',
+        ok: false,
+        code: 'daraja_not_configured',
+        retryable: true,
+        error: 'M-Pesa STK Push is temporarily unavailable because payment credentials are not configured on the server. No money was charged. Please try again later or use Paybill/Till SMS code verification.',
         missing: daraja.missing,
       });
+    }
+
+    if (idempotencyKey.length >= 8) {
+      const existing = store.purchases.find((p) => p.idempotencyKey === idempotencyKey);
+      if (existing) {
+        if (existing.resourceId !== item.id) {
+          return void res.status(409).json({ error: 'Idempotency key was already used for a different resource.' });
+        }
+        return void res.json({
+          ok: true,
+          reused: true,
+          purchaseId: existing.id,
+          checkoutRequestId: existing.checkoutRequestId,
+          status: existing.status,
+          amountKes: existing.amountKes,
+          message: existing.status === 'verified'
+            ? 'This payment is already confirmed.'
+            : 'An M-Pesa prompt for this order is already in progress. Check your phone.',
+        });
+      }
     }
 
     try {
@@ -1669,9 +1727,21 @@ export function registerPublicLibraryRoutes(
       const timestamp = formatDarajaTimestamp();
       const password = buildStkPassword(daraja.shortcode, daraja.passkey, timestamp);
       const amount = Math.max(1, Math.ceil(item.priceKes));
-      const callbackUrl =
+      const baseCallback =
         daraja.callbackUrl ||
         `${(process.env.APP_URL || '').replace(/\/+$/, '')}/api/public-library/mpesa/callback`;
+      const cbSecret = String(process.env.MPESA_CALLBACK_SECRET || process.env.DARAJA_CALLBACK_SECRET || '').trim();
+      const callbackUrl = cbSecret
+        ? (() => {
+            try {
+              const u = new URL(baseCallback);
+              if (!u.searchParams.has('token')) u.searchParams.set('token', cbSecret);
+              return u.toString();
+            } catch {
+              return baseCallback;
+            }
+          })()
+        : baseCallback;
 
       const stkRes = await fetch(daraja.endpoints.stkPushUrl, {
         method: 'POST',
@@ -1697,11 +1767,14 @@ export function registerPublicLibraryRoutes(
       const stkJson = (await stkRes.json().catch(() => ({}))) as {
         ResponseCode?: string;
         CheckoutRequestID?: string;
+        MerchantRequestID?: string;
         CustomerMessage?: string;
         errorMessage?: string;
       };
-      if (!stkRes.ok || stkJson.ResponseCode !== '0' || !stkJson.CheckoutRequestID) {
+      if (!stkRes.ok || String(stkJson.ResponseCode) !== '0' || !stkJson.CheckoutRequestID) {
         return void res.status(502).json({
+          ok: false,
+          retryable: true,
           error: stkJson.errorMessage || stkJson.CustomerMessage || 'M-Pesa STK Push could not be initiated.',
         });
       }
@@ -1714,8 +1787,12 @@ export function registerPublicLibraryRoutes(
         resourceTitle: item.title,
         sellerUserId: item.sellerUserId,
         userId: null,
+        readerAccountId: activeReader?.account.id,
+        idempotencyKey: idempotencyKey.length >= 8 ? idempotencyKey : undefined,
+        merchantRequestId: cleanStr(stkJson.MerchantRequestID || '', 120) || undefined,
+        expectedAmountKes: split.grossAmountKes,
         buyerEmail: buyerEmail || undefined,
-        buyerPhoneMasked: maskPhone(phone),
+        buyerPhoneMasked: phoneMasked,
         amountKes: split.grossAmountKes,
         taxPercent: split.taxPercent,
         taxAmountKes: split.taxAmountKes,
@@ -1736,12 +1813,17 @@ export function registerPublicLibraryRoutes(
         ok: true,
         purchaseId: purchase.id,
         checkoutRequestId: purchase.checkoutRequestId,
+        merchantRequestId: purchase.merchantRequestId || '',
         accessToken: rawAccessToken,
+        status: 'pending',
+        amountKes: split.grossAmountKes,
         taxPercent: split.taxPercent,
         message: stkJson.CustomerMessage || 'Check your phone to enter your M-Pesa PIN.',
       });
     } catch (err) {
       res.status(502).json({
+        ok: false,
+        retryable: true,
         error: err instanceof Error ? err.message.slice(0, 180) : 'Payment gateway could not be reached.',
       });
     }
@@ -2042,10 +2124,26 @@ export function registerPublicLibraryRoutes(
 
   // Safaricom Daraja STK Push callback for paid Public Library unlocks
   app.post('/api/public-library/mpesa/callback', (req: Request, res: Response) => {
+    const expectedSecret = String(
+      process.env.MPESA_CALLBACK_SECRET || process.env.DARAJA_CALLBACK_SECRET || ''
+    ).trim();
+    if (expectedSecret) {
+      const provided = cleanStr(
+        req.query.token || req.header('x-mpesa-callback-token') || '',
+        256
+      );
+      const a = Buffer.from(provided);
+      const b = Buffer.from(expectedSecret);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return void res.status(403).json({ ResultCode: 1, ResultDesc: 'Rejected' });
+      }
+    }
+
     const stkCallback = (req.body as {
       Body?: {
         stkCallback?: {
           CheckoutRequestID?: unknown;
+          MerchantRequestID?: unknown;
           ResultCode?: unknown;
           ResultDesc?: unknown;
           CallbackMetadata?: { Item?: Array<{ Name?: unknown; Value?: unknown }> };
@@ -2053,11 +2151,11 @@ export function registerPublicLibraryRoutes(
       };
     })?.Body?.stkCallback;
 
-    // Acknowledge Safaricom immediately so callbacks never retry indefinitely
-    res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
-
     const checkoutRequestId = cleanStr(stkCallback?.CheckoutRequestID, 120);
-    if (!checkoutRequestId) return;
+    const merchantRequestId = cleanStr(stkCallback?.MerchantRequestID, 120);
+    if (!checkoutRequestId) {
+      return void res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    }
 
     const resultCode =
       stkCallback?.ResultCode !== undefined && stkCallback?.ResultCode !== null
@@ -2066,23 +2164,48 @@ export function registerPublicLibraryRoutes(
 
     const store = loadStore();
     const purchase = store.purchases.find((p) => p.checkoutRequestId === checkoutRequestId);
-    if (!purchase || purchase.status === 'verified') return;
+    if (!purchase || purchase.status === 'verified') {
+      return void res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+    }
+    if (purchase.merchantRequestId && merchantRequestId && purchase.merchantRequestId !== merchantRequestId) {
+      return void res.status(403).json({ ResultCode: 1, ResultDesc: 'Merchant mismatch' });
+    }
 
     if (resultCode === '0') {
       const items = Array.isArray(stkCallback?.CallbackMetadata?.Item)
         ? stkCallback!.CallbackMetadata!.Item!
         : [];
       const receiptItem = items.find((item) => item?.Name === 'MpesaReceiptNumber');
-      const mpesaReceipt = cleanStr(receiptItem?.Value, 40);
+      const amountItem = items.find((item) => item?.Name === 'Amount');
+      const mpesaReceipt = cleanStr(receiptItem?.Value, 40).toUpperCase();
+      const paidAmount = amountItem?.Value !== undefined ? Number(amountItem.Value) : NaN;
+      const expectedAmount = roundMoney(purchase.expectedAmountKes ?? purchase.amountKes);
+
+      if (!Number.isFinite(paidAmount) || Math.abs(roundMoney(paidAmount) - expectedAmount) > 0.01) {
+        purchase.status = 'pending_verification';
+        purchase.reviewNote = `Amount mismatch or missing amount (expected KES ${expectedAmount}). Held for review.`;
+        if (Number.isFinite(paidAmount)) purchase.paidAmountKes = roundMoney(paidAmount);
+        saveStore(store);
+        return void res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+      }
+
       purchase.status = 'verified';
       purchase.verifiedAt = new Date().toISOString();
+      purchase.paidAmountKes = roundMoney(paidAmount);
+      purchase.darajaResultCode = 0;
+      purchase.darajaResultDesc = cleanStr(stkCallback?.ResultDesc, 240);
       if (mpesaReceipt) purchase.mpesaReceipt = mpesaReceipt;
       creditSellerEarningsForVerifiedPurchase(store, purchase);
       saveStore(store);
     } else if (resultCode && resultCode !== '0') {
       purchase.status = 'failed';
+      purchase.darajaResultCode = /^-?\d+$/.test(resultCode) ? Number(resultCode) : undefined;
+      purchase.darajaResultDesc = cleanStr(stkCallback?.ResultDesc, 240) || 'M-Pesa payment was not completed.';
+      purchase.reviewNote = purchase.darajaResultDesc;
       saveStore(store);
     }
+
+    res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   });
 
   // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   ArrowLeft,
@@ -38,8 +38,6 @@ import {
 } from '../lib/marketplaceSeo';
 import { applyCustomRouteSeo } from '../lib/seo';
 import { CANONICAL_ORIGIN } from '../lib/seoConfig';
-import { useAuth } from '../context/AuthContext';
-import { invokeWalletTopup } from '../lib/walletBackend';
 import type { PublicLibraryItem } from '../lib/wafulaApi';
 
 interface ViewerData {
@@ -93,7 +91,6 @@ export function PublicResourceDetailScreen({
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, profile } = useAuth();
 
   const backTarget =
     (location.state as { from?: string } | null)?.from?.startsWith('/library')
@@ -142,6 +139,9 @@ export function PublicResourceDetailScreen({
   const [paymentStatus, setPaymentStatus] = useState<
     'idle' | 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected'
   >('idle');
+  const [pollAttempts, setPollAttempts] = useState(0);
+  const [sessionNotice, setSessionNotice] = useState('');
+  const idempotencyKeyRef = useRef<{ sig: string; key: string }>({ sig: '', key: '' });
 
   const verifiedResourceIds = useMemo(() => {
     const s = new Set<string>();
@@ -367,6 +367,10 @@ export function PublicResourceDetailScreen({
     setPubSessionToken('');
     setPubAccount(null);
     setPubPurchases([]);
+    if (!accessToken) {
+      setPaymentStatus('idle');
+      setViewerData(null);
+    }
     setPubAuthOpen(false);
   };
 
@@ -411,10 +415,11 @@ export function PublicResourceDetailScreen({
   };
 
   const handleCheckout = async () => {
-    if (!item) return;
+    if (!item || checkoutBusy) return;
     setCheckoutBusy(true);
     setCheckoutErr('');
     setCheckoutMsg('');
+    setSessionNotice('');
     void fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/event`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -423,7 +428,19 @@ export function PublicResourceDetailScreen({
       }),
     }).catch(() => {});
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const attemptSig = `${item.id}:${checkoutPhone.trim()}:${pubAccount?.id || checkoutEmail.trim()}`;
+      if (idempotencyKeyRef.current.sig !== attemptSig || !idempotencyKeyRef.current.key) {
+        const freshKey =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `pl-${crypto.randomUUID()}`
+            : `pl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        idempotencyKeyRef.current = { sig: attemptSig, key: freshKey };
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKeyRef.current.key,
+      };
       if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
       const res = await fetch(`/api/public-library/resources/${encodeURIComponent(item.id)}/checkout`, {
         method: 'POST',
@@ -435,41 +452,50 @@ export function PublicResourceDetailScreen({
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        alreadyOwned?: boolean;
         checkoutRequestId?: string;
         accessToken?: string;
+        code?: string;
         message?: string;
         error?: string;
       };
-      if (!res.ok || !data.ok) {
-        // Fallback to the in-app Teacher Wallet STK Push Edge Function when direct Worker Daraja secrets aren't configured
-        if (res.status === 503 && user) {
-          const walletRes = await invokeWalletTopup({
-            amount: Math.max(1, Math.ceil(item.priceKes)),
-            phone: checkoutPhone,
-            school: profile?.school_id ?? null,
-            account: 'teacher',
-            targetUserId: user.id,
-          });
-          if (walletRes.ok) {
-            setPendingCheckoutId(walletRes.checkoutRequestId || '');
-            setPaymentStatus('pending');
-            setCheckoutMsg(
-              `${walletRes.message || 'Check your phone to enter your M-Pesa PIN.'} After payment completes, paste your M-Pesa transaction code below to confirm and unlock this resource.`
-            );
-            return;
-          }
-          throw new Error(walletRes.message || data.error || 'Could not initiate in-app STK Push.');
-        }
-        throw new Error(data.error || 'Could not initiate M-Pesa checkout.');
+
+      if (res.status === 401 && data.code === 'reader_session_expired') {
+        localStorage.removeItem(PUBLIC_LIB_SESSION_KEY);
+        setPubSessionToken('');
+        setPubAccount(null);
+        setPubPurchases([]);
+        setSessionNotice('Your Library session expired. Please sign in again to keep this purchase on your account.');
+        setPubAuthOpen(true);
+        throw new Error(data.error || 'Please sign in again to continue.');
       }
+
+      if (!res.ok || !data.ok) {
+        if (res.status >= 400 && res.status < 500) {
+          idempotencyKeyRef.current = { sig: '', key: '' };
+        }
+        throw new Error(
+          data.error ||
+            'M-Pesa STK Push could not be initiated right now. No money was charged. Please retry.'
+        );
+      }
+
+      if (data.alreadyOwned) {
+        setPaymentStatus('verified');
+        setCheckoutMsg(data.message || 'You already own this resource.');
+        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
+        await loadProtectedViewer(item);
+        return;
+      }
+
       setPendingCheckoutId(data.checkoutRequestId || '');
-      setAccessToken(data.accessToken || '');
+      if (data.accessToken) setAccessToken(data.accessToken);
+      setPollAttempts(0);
       setPaymentStatus('pending');
-      setCheckoutMsg(
-        data.message || 'STK Push sent. Enter your M-Pesa PIN, then click Check Payment Status.'
-      );
+      setCheckoutMsg(data.message || 'Check your phone to enter your M-Pesa PIN.');
+      if (pubSessionToken) void refreshPublicSession(pubSessionToken);
     } catch (err) {
-      setCheckoutErr(err instanceof Error ? err.message : 'Checkout failed.');
+      setCheckoutErr(err instanceof Error ? err.message : 'Checkout failed. No money was charged.');
     } finally {
       setCheckoutBusy(false);
     }
@@ -583,40 +609,74 @@ export function PublicResourceDetailScreen({
     }
   };
 
-  const handleVerifyPayment = async () => {
-    if (!pendingCheckoutId || !item) return;
-    setCheckoutBusy(true);
-    setCheckoutErr('');
-    try {
-      const res = await fetch(
-        `/api/public-library/purchases/${encodeURIComponent(pendingCheckoutId)}/status`
-      );
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        status?: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
-        resultDesc?: string;
-      };
-      if (data.status === 'verified') {
-        setPaymentStatus('verified');
-        setCheckoutMsg('Payment verified! Full view-only access unlocked inside Mwalimu Hub.');
-        if (pubSessionToken) void refreshPublicSession(pubSessionToken);
-        await loadProtectedViewer(item, accessToken);
-      } else if (data.status === 'failed' || data.status === 'rejected') {
-        setPaymentStatus(data.status);
-        setCheckoutErr(data.resultDesc || 'Payment could not be verified. Please try again.');
-      } else if (data.status === 'pending_verification') {
-        setPaymentStatus('pending_verification');
-        setCheckoutMsg(data.resultDesc || 'Your confirmation code is awaiting verification.');
-      } else {
-        setPaymentStatus('pending');
-        setCheckoutMsg('Payment is still pending confirmation on your phone.');
+  const checkPaymentStatus = useCallback(
+    async (silent = false) => {
+      if (!pendingCheckoutId || !item) return;
+      if (!silent) {
+        setCheckoutBusy(true);
+        setCheckoutErr('');
       }
-    } catch {
-      setCheckoutErr('Could not verify payment status right now.');
-    } finally {
-      setCheckoutBusy(false);
-    }
+      try {
+        const qs = new URLSearchParams();
+        if (accessToken) qs.set('token', accessToken);
+        const headers: Record<string, string> = {};
+        if (pubSessionToken) headers['x-public-lib-token'] = pubSessionToken;
+        const res = await fetch(
+          `/api/public-library/purchases/${encodeURIComponent(pendingCheckoutId)}/status${qs.toString() ? `?${qs.toString()}` : ''}`,
+          { headers }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          status?: 'pending' | 'pending_verification' | 'verified' | 'failed' | 'rejected';
+          resultDesc?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          if (!silent) setCheckoutErr(data.error || 'Could not verify payment status right now.');
+          return;
+        }
+        if (data.status === 'verified') {
+          idempotencyKeyRef.current = { sig: '', key: '' };
+          setPaymentStatus('verified');
+          setCheckoutErr('');
+          setCheckoutMsg('Payment confirmed! Full view-only access is now unlocked.');
+          if (pubSessionToken) void refreshPublicSession(pubSessionToken);
+          await loadProtectedViewer(item, accessToken);
+        } else if (data.status === 'failed' || data.status === 'rejected') {
+          idempotencyKeyRef.current = { sig: '', key: '' };
+          setPaymentStatus(data.status);
+          setCheckoutMsg('');
+          setCheckoutErr(data.resultDesc || 'Payment was not completed. Please try again.');
+        } else if (data.status === 'pending_verification') {
+          setPaymentStatus('pending_verification');
+          setCheckoutMsg(data.resultDesc || 'Your confirmation code is awaiting verification.');
+        } else if (!silent) {
+          setPaymentStatus('pending');
+          setCheckoutMsg(data.resultDesc || 'Still waiting for M-Pesa confirmation on your phone.');
+        }
+      } catch {
+        if (!silent) setCheckoutErr('Could not verify payment status right now.');
+      } finally {
+        if (!silent) setCheckoutBusy(false);
+      }
+    },
+    [pendingCheckoutId, item, accessToken, pubSessionToken, refreshPublicSession, loadProtectedViewer]
+  );
+
+  const handleVerifyPayment = async () => {
+    await checkPaymentStatus(false);
   };
+
+  useEffect(() => {
+    if (paymentStatus !== 'pending' || !pendingCheckoutId || !item || pollAttempts >= 22) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPollAttempts((n) => n + 1);
+      void checkPaymentStatus(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [paymentStatus, pendingCheckoutId, item, pollAttempts, checkPaymentStatus]);
 
   const catConfig = item ? getMarketplaceCategoryById(item.category) : null;
   const fallbackBack = backTarget || catConfig?.path || '/library';
@@ -1025,19 +1085,53 @@ export function PublicResourceDetailScreen({
                   </div>
                 </div>
 
+                {sessionNotice && (
+                  <p className="text-xs font-semibold text-amber-800">{sessionNotice}</p>
+                )}
                 {(paymentStatus === 'pending' || paymentStatus === 'pending_verification') &&
                   pendingCheckoutId && (
-                    <button
-                      type="button"
-                      disabled={checkoutBusy}
-                      onClick={() => void handleVerifyPayment()}
-                      className="px-4 py-2 rounded-xl bg-white border border-blue-200 text-[#1e40af] text-xs font-extrabold"
-                    >
-                      Check Payment Status &amp; Unlock
-                    </button>
+                    <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 space-y-2">
+                      <p className="text-xs font-extrabold text-[#1e40af]">
+                        {paymentStatus === 'pending'
+                          ? 'Waiting for M-Pesa confirmation on your phone…'
+                          : 'Awaiting payment verification…'}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Ref: <span className="font-mono font-bold text-slate-800">{pendingCheckoutId}</span>
+                        {paymentStatus === 'pending' && pollAttempts < 22
+                          ? ' · Checking automatically every few seconds.'
+                          : ''}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={checkoutBusy}
+                        onClick={() => void handleVerifyPayment()}
+                        className="px-4 py-2 rounded-xl bg-white border border-blue-200 text-[#1e40af] text-xs font-extrabold disabled:opacity-60"
+                      >
+                        {checkoutBusy ? 'Checking…' : 'Check Payment Status Now'}
+                      </button>
+                    </div>
                   )}
                 {checkoutMsg && <p className="text-xs font-semibold text-emerald-700">{checkoutMsg}</p>}
-                {checkoutErr && <p className="text-xs font-semibold text-rose-600">{checkoutErr}</p>}
+                {checkoutErr && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-rose-600">{checkoutErr}</p>
+                    {(paymentStatus === 'failed' || paymentStatus === 'rejected') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          idempotencyKeyRef.current = { sig: '', key: '' };
+                          setPaymentStatus('idle');
+                          setPendingCheckoutId('');
+                          setCheckoutErr('');
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 text-xs font-extrabold"
+                      >
+                        Try Payment Again
+                      </button>
+                    )}
+                  </div>
+                )}
               </section>
             )}
 

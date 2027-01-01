@@ -161,6 +161,7 @@ export function PublicLibraryAuthModal({
       setPassword('');
       setError('');
       setNotice('');
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
@@ -257,7 +258,8 @@ export function PublicLibraryAuthModal({
       setNewPassword('');
       setConfirmPassword('');
       setMode('login');
-      setNotice(data.message || 'Password updated and signed in.');
+      setNotice('');
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OTP verification failed.');
     } finally {
@@ -352,7 +354,7 @@ export function PublicLibraryAuthModal({
                       const target = allItems.find((r) => r.id === p.resourceId);
                       const statusLabel =
                         p.status === 'verified'
-                          ? 'Unlocked'
+                          ? 'Paid'
                           : p.status === 'pending_verification' || p.status === 'pending'
                             ? 'Pending'
                             : 'Failed';

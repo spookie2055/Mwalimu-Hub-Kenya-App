@@ -250,6 +250,7 @@ function getDarajaConfig(env) {
   const baseUrl =
     environment === 'sandbox' ? 'https://sandbox.safaricom.co.ke' : 'https://api.safaricom.co.ke';
   const callbackUrl = pick(['MPESA_CALLBACK_URL', 'DARAJA_CALLBACK_URL']);
+  const callbackSecret = pick(['MPESA_CALLBACK_SECRET', 'DARAJA_CALLBACK_SECRET']);
 
   const missing = [];
   if (!consumerKey) missing.push('MPESA_CONSUMER_KEY');
@@ -266,6 +267,7 @@ function getDarajaConfig(env) {
     partyB,
     transactionType,
     callbackUrl: /^https:\/\//i.test(callbackUrl) ? callbackUrl : '',
+    callbackSecret,
     missing,
     isConfigured: missing.length === 0,
     endpoints: {
@@ -278,6 +280,145 @@ function getDarajaConfig(env) {
         stripQuotes(env?.MPESA_STKQUERY_URL || '') || `${baseUrl}/mpesa/stkpushquery/v1/query`,
     },
   };
+}
+
+function buildDarajaCallbackUrl(baseUrl, secret) {
+  if (!secret) return baseUrl;
+  try {
+    const u = new URL(baseUrl);
+    if (!u.searchParams.has('token')) {
+      u.searchParams.set('token', secret);
+    }
+    return u.toString();
+  } catch {
+    return baseUrl;
+  }
+}
+
+function verifyDarajaCallbackToken(request, url, expectedSecret) {
+  if (!expectedSecret) return { ok: true, enforced: false };
+  const provided =
+    cleanStr(url.searchParams.get('token') || '', 256) ||
+    cleanStr(request.headers.get('x-mpesa-callback-token') || '', 256);
+  if (!provided) return { ok: false, enforced: true };
+  const a = textEncoder.encode(provided);
+  const b = textEncoder.encode(expectedSecret);
+  return { ok: a.length === b.length && timingSafeEqualBytes(a, b), enforced: true };
+}
+
+function isMissingColumnError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('could not find the') || msg.includes('does not exist');
+}
+
+function sanitizeIdempotencyKey(raw) {
+  const cleaned = cleanStr(raw, 128).replace(/[^A-Za-z0-9._:-]/g, '');
+  return cleaned.length >= 8 ? cleaned : '';
+}
+
+function parseDarajaCallbackMetadata(stkCallback) {
+  const items = Array.isArray(stkCallback?.CallbackMetadata?.Item)
+    ? stkCallback.CallbackMetadata.Item
+    : [];
+  const getVal = (name) => items.find((i) => i?.Name === name)?.Value;
+  const mpesaReceipt = cleanStr(String(getVal('MpesaReceiptNumber') ?? ''), 40).toUpperCase();
+  const rawAmount = getVal('Amount');
+  const paidAmount = rawAmount !== undefined && rawAmount !== null && rawAmount !== '' ? Number(rawAmount) : null;
+  const rawPhone = getVal('PhoneNumber');
+  const phone = rawPhone !== undefined && rawPhone !== null ? normalizeKenyaPhone(String(rawPhone)) : null;
+  const transactionDate = cleanStr(String(getVal('TransactionDate') ?? ''), 32);
+  return {
+    mpesaReceipt,
+    paidAmount: paidAmount !== null && Number.isFinite(paidAmount) ? paidAmount : null,
+    phone,
+    transactionDate,
+  };
+}
+
+function mapDarajaFailureMessage(resultCode, resultDesc) {
+  const code = String(resultCode || '').trim();
+  if (code === '1032') return 'Payment was cancelled on your phone. You can try again whenever ready.';
+  if (code === '1037') return 'The M-Pesa prompt timed out before you entered your PIN. Please try again.';
+  if (code === '1') return 'Insufficient M-Pesa balance to complete this payment.';
+  if (code === '2001') return 'Wrong M-Pesa PIN entered. Please try again carefully.';
+  if (code === '1025') return 'M-Pesa could not process the request right now. Please retry shortly.';
+  return cleanStr(String(resultDesc || ''), 240) || 'M-Pesa payment was not completed.';
+}
+
+async function fetchWithTimeout(url, init = {}, timeoutMs = 15_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isPurchaseOwnedByReader(purchase, activeReader) {
+  if (!purchase || !activeReader?.account) return false;
+  if (purchase.reader_account_id && String(purchase.reader_account_id) === String(activeReader.account.id)) {
+    return true;
+  }
+  if (
+    purchase.buyer_email &&
+    String(purchase.buyer_email).toLowerCase() === String(activeReader.account.email).toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function listPurchasesForReader(sb, account) {
+  const email = String(account.email || '').toLowerCase();
+  const accountId = String(account.id || '');
+  try {
+    const rows = await sbRestJson(
+      sb,
+      `public_library_purchases?or=(reader_account_id.eq.${encodeURIComponent(accountId)},buyer_email.ilike.${encodeURIComponent(email)})&order=created_at.desc&limit=100`
+    );
+    return Array.isArray(rows) ? rows : [];
+  } catch (err) {
+    if (!isMissingColumnError(err)) throw err;
+    const rows = await sbRestJson(
+      sb,
+      `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+}
+
+async function insertPurchaseSafe(sb, payload, extraColumns) {
+  try {
+    await sbRestJson(sb, 'public_library_purchases', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ ...payload, ...extraColumns }),
+    });
+  } catch (err) {
+    if (!isMissingColumnError(err)) throw err;
+    await sbRestJson(sb, 'public_library_purchases', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(payload),
+    });
+  }
+}
+
+async function patchPurchaseConditional(sb, query, payload, extraColumns = {}) {
+  const run = (body) =>
+    sbRestJson(sb, `public_library_purchases?${query}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(body),
+    });
+  try {
+    return await run({ ...payload, ...extraColumns });
+  } catch (err) {
+    if (!isMissingColumnError(err)) throw err;
+    return await run(payload);
+  }
 }
 
 const DEFAULT_PUBLIC_LIBRARY_TILL = '4374216';
@@ -953,10 +1094,20 @@ async function hasVerifiedPurchaseAccess(sb, resourceId, accessToken, request, u
   const active = await getPublicReaderSession(sb, request, url);
   if (active) {
     const email = active.account.email.toLowerCase();
-    const rows = await sbRestJson(
-      sb,
-      `public_library_purchases?resource_id=eq.${encodeURIComponent(resourceId)}&status=eq.verified&buyer_email=ilike.${encodeURIComponent(email)}&select=id&limit=1`
-    );
+    const accountId = String(active.account.id || '');
+    let rows = [];
+    try {
+      rows = await sbRestJson(
+        sb,
+        `public_library_purchases?resource_id=eq.${encodeURIComponent(resourceId)}&status=eq.verified&or=(reader_account_id.eq.${encodeURIComponent(accountId)},buyer_email.ilike.${encodeURIComponent(email)})&select=id&limit=1`
+      );
+    } catch (err) {
+      if (!isMissingColumnError(err)) throw err;
+      rows = await sbRestJson(
+        sb,
+        `public_library_purchases?resource_id=eq.${encodeURIComponent(resourceId)}&status=eq.verified&buyer_email=ilike.${encodeURIComponent(email)}&select=id&limit=1`
+      );
+    }
     if (Array.isArray(rows) && rows.length > 0) {
       return { allowed: true, pubSession: active.rawToken };
     }
@@ -1342,10 +1493,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         }),
       });
 
-      const purchases = await sbRestJson(
-        sb,
-        `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
-      );
+      const purchases = await listPurchasesForReader(sb, { id: accountId, email });
       return jsonResp(
         {
           ok: true,
@@ -1404,10 +1552,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         }),
       ]);
 
-      const purchases = await sbRestJson(
-        sb,
-        `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
-      );
+      const purchases = await listPurchasesForReader(sb, account);
       return jsonResp(
         {
           ok: true,
@@ -1423,11 +1568,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
     if (pathname === '/api/public-library/auth/me' && method === 'GET') {
       const active = await getPublicReaderSession(sb, request, url);
       if (!active) return jsonResp({ error: 'Not signed in to Public Library.' }, 401, corsHeaders);
-      const email = active.account.email.toLowerCase();
-      const purchases = await sbRestJson(
-        sb,
-        `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
-      );
+      const purchases = await listPurchasesForReader(sb, active.account);
       return jsonResp(
         {
           ok: true,
@@ -1685,10 +1826,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         }),
       });
 
-      const purchases = await sbRestJson(
-        sb,
-        `public_library_purchases?buyer_email=ilike.${encodeURIComponent(email)}&order=created_at.desc&limit=100`
-      );
+      const purchases = await listPurchasesForReader(sb, account);
       return jsonResp(
         {
           ok: true,
@@ -1704,53 +1842,148 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
 
     // 4. POST /api/public-library/mpesa/callback
     if (pathname === '/api/public-library/mpesa/callback' && method === 'POST') {
-      const parsed = await readJsonBody(request);
-      if (parsed.ok) {
-        const stkCallback = parsed.data?.Body?.stkCallback;
-        const checkoutRequestId = cleanStr(stkCallback?.CheckoutRequestID, 120);
-        const resultCode =
-          stkCallback?.ResultCode !== undefined && stkCallback?.ResultCode !== null
-            ? String(stkCallback.ResultCode).trim()
-            : '';
-
-        if (checkoutRequestId) {
-          const rows = await sbRestJson(
-            sb,
-            `public_library_purchases?checkout_request_id=eq.${encodeURIComponent(checkoutRequestId)}&limit=1`
-          );
-          const purchase = Array.isArray(rows) ? rows[0] : null;
-          if (purchase && purchase.status !== 'verified') {
-            if (resultCode === '0') {
-              const items = Array.isArray(stkCallback?.CallbackMetadata?.Item)
-                ? stkCallback.CallbackMetadata.Item
-                : [];
-              const receiptItem = items.find((i) => i?.Name === 'MpesaReceiptNumber');
-              const mpesaReceipt = cleanStr(receiptItem?.Value, 40).toUpperCase();
-              const verifiedAt = new Date().toISOString();
-              await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
-                method: 'PATCH',
-                headers: { Prefer: 'return=minimal' },
-                body: JSON.stringify({
-                  status: 'verified',
-                  verified_at: verifiedAt,
-                  ...(mpesaReceipt ? { mpesa_receipt: mpesaReceipt } : {}),
-                }),
-              });
-              const resRows = await sbRestJson(
-                sb,
-                `public_library_resources?id=eq.${encodeURIComponent(purchase.resource_id)}&limit=1`
-              ).catch(() => []);
-              await creditSaleAtomically(sb, { ...purchase, status: 'verified', verified_at: verifiedAt }, Array.isArray(resRows) ? resRows[0] : null);
-            } else if (resultCode && resultCode !== '0') {
-              await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
-                method: 'PATCH',
-                headers: { Prefer: 'return=minimal' },
-                body: JSON.stringify({ status: 'failed' }),
-              });
-            }
-          }
-        }
+      const daraja = getDarajaConfig(env);
+      const authCheck = verifyDarajaCallbackToken(request, url, daraja.callbackSecret);
+      if (!authCheck.ok) {
+        return jsonResp({ ResultCode: 1, ResultDesc: 'Rejected' }, 403, corsHeaders);
       }
+
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) {
+        return jsonResp({ ResultCode: 1, ResultDesc: 'Invalid payload' }, 400, corsHeaders);
+      }
+      const stkCallback = parsed.data?.Body?.stkCallback;
+      const checkoutRequestId = cleanStr(stkCallback?.CheckoutRequestID, 120);
+      const merchantRequestId = cleanStr(stkCallback?.MerchantRequestID, 120);
+      const rawResultCode = stkCallback?.ResultCode;
+      const resultCode =
+        rawResultCode !== undefined && rawResultCode !== null ? String(rawResultCode).trim() : '';
+      const resultCodeNum = /^-?\d+$/.test(resultCode) ? Number(resultCode) : null;
+      const resultDesc = cleanStr(String(stkCallback?.ResultDesc || ''), 240);
+      const receivedAt = new Date().toISOString();
+
+      if (!checkoutRequestId || !resultCode) {
+        return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
+      }
+
+      const rows = await sbRestJson(
+        sb,
+        `public_library_purchases?checkout_request_id=eq.${encodeURIComponent(checkoutRequestId)}&limit=1`
+      );
+      const purchase = Array.isArray(rows) ? rows[0] : null;
+      if (!purchase) {
+        return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
+      }
+
+      // Verify MerchantRequestID matches when both sides carry it
+      if (
+        purchase.merchant_request_id &&
+        merchantRequestId &&
+        String(purchase.merchant_request_id) !== merchantRequestId
+      ) {
+        return jsonResp({ ResultCode: 1, ResultDesc: 'Merchant mismatch' }, 403, corsHeaders);
+      }
+
+      // Idempotent acknowledgement for already-verified transactions
+      if (purchase.status === 'verified') {
+        return jsonResp({ ResultCode: 0, ResultDesc: 'Already processed' }, 200, corsHeaders);
+      }
+
+      if (resultCode === '0') {
+        const meta = parseDarajaCallbackMetadata(stkCallback);
+        const expectedAmount = roundMoney(purchase.expected_amount_kes ?? purchase.amount_kes);
+
+        // Require authoritative amount match when CallbackMetadata reports Amount
+        if (meta.paidAmount === null) {
+          await patchPurchaseConditional(
+            sb,
+            `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+            { review_note: 'Callback missing paid amount; held for verification.' },
+            {
+              daraja_result_code: resultCodeNum,
+              daraja_result_desc: resultDesc || 'Missing CallbackMetadata Amount',
+              callback_received_at: receivedAt,
+              callback_verified: false,
+            }
+          ).catch(() => {});
+          return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
+        }
+
+        if (Math.abs(roundMoney(meta.paidAmount) - expectedAmount) > 0.01) {
+          await patchPurchaseConditional(
+            sb,
+            `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+            {
+              status: 'pending_verification',
+              review_note: `Amount mismatch: expected KES ${expectedAmount}, received KES ${roundMoney(meta.paidAmount)}. Held for review.`,
+            },
+            {
+              daraja_result_code: resultCodeNum,
+              daraja_result_desc: `Amount mismatch (${meta.paidAmount} vs ${expectedAmount})`,
+              paid_amount_kes: roundMoney(meta.paidAmount),
+              callback_received_at: receivedAt,
+              callback_verified: false,
+            }
+          ).catch(() => {});
+          return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
+        }
+
+        const verifiedAt = receivedAt;
+        // Atomic conditional update ensures concurrent callbacks/polls cannot double-credit
+        const updatedRows = await patchPurchaseConditional(
+          sb,
+          `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+          {
+            status: 'verified',
+            verified_at: verifiedAt,
+            ...(meta.mpesaReceipt ? { mpesa_receipt: meta.mpesaReceipt } : {}),
+            ...(meta.phone && !purchase.buyer_phone_masked ? { buyer_phone_masked: maskPhone(meta.phone) } : {}),
+          },
+          {
+            daraja_result_code: 0,
+            daraja_result_desc: resultDesc || 'The service request is processed successfully.',
+            paid_amount_kes: roundMoney(meta.paidAmount),
+            callback_received_at: receivedAt,
+            callback_verified: authCheck.enforced,
+          }
+        );
+
+        const wonSettlement = Array.isArray(updatedRows) ? updatedRows[0] : null;
+        if (wonSettlement) {
+          const resRows = await sbRestJson(
+            sb,
+            `public_library_resources?id=eq.${encodeURIComponent(purchase.resource_id)}&limit=1`
+          ).catch(() => []);
+          await creditSaleAtomically(
+            sb,
+            {
+              ...purchase,
+              ...wonSettlement,
+              status: 'verified',
+              verified_at: verifiedAt,
+              ...(meta.mpesaReceipt ? { mpesa_receipt: meta.mpesaReceipt } : {}),
+            },
+            Array.isArray(resRows) ? resRows[0] : null
+          );
+        }
+      } else {
+        const failureMsg = mapDarajaFailureMessage(resultCode, resultDesc);
+        await patchPurchaseConditional(
+          sb,
+          `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+          {
+            status: 'failed',
+            review_note: failureMsg,
+          },
+          {
+            daraja_result_code: resultCodeNum,
+            daraja_result_desc: failureMsg,
+            callback_received_at: receivedAt,
+            callback_verified: true,
+          }
+        ).catch(() => {});
+      }
+
       return jsonResp({ ResultCode: 0, ResultDesc: 'Accepted' }, 200, corsHeaders);
     }
 
@@ -1811,19 +2044,14 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       if (purchase.status === 'verified') {
         const activeReader = await getPublicReaderSession(sb, request, url);
         const normalizedPhone = rawPhone ? normalizeKenyaPhone(rawPhone) : null;
-        const emailMatches = Boolean(
-          activeReader &&
-            purchase.buyer_email &&
-            activeReader.account.email.toLowerCase() === String(purchase.buyer_email).toLowerCase()
-        );
+        const emailMatches = isPurchaseOwnedByReader(purchase, activeReader);
         const phoneMatches = Boolean(
           normalizedPhone &&
             purchase.buyer_phone_masked &&
             maskPhone(normalizedPhone) === String(purchase.buyer_phone_masked)
         );
-        const noPhoneStored = !purchase.buyer_phone_masked;
 
-        if (emailMatches || phoneMatches || (noPhoneStored && !purchase.buyer_email)) {
+        if (emailMatches || phoneMatches) {
           const rawAccessToken = randomHex(24);
           await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
             method: 'PATCH',
@@ -1900,6 +2128,9 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
     // 5. GET /api/public-library/purchases/:checkoutRequestId/status
     const statusMatch = pathname.match(/^\/api\/public-library\/purchases\/([^/]+)\/status$/);
     if (statusMatch && method === 'GET') {
+      if (!checkRateLimit(request, 'pl_status', 60, 60_000)) {
+        return jsonResp({ error: 'Too many status checks. Please wait a moment.' }, 429, corsHeaders);
+      }
       const checkoutRequestId = cleanStr(decodeURIComponent(statusMatch[1]), 120);
       const rows = await sbRestJson(
         sb,
@@ -1908,27 +2139,52 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
       const purchase = Array.isArray(rows) ? rows[0] : null;
       if (!purchase) return jsonResp({ error: 'Purchase record not found.' }, 404, corsHeaders);
 
-      if (purchase.status === 'verified' || purchase.status === 'failed' || purchase.status === 'rejected') {
+      const activeReader = await getPublicReaderSession(sb, request, url);
+      const providedAccessToken = cleanStr(
+        url.searchParams.get('token') || request.headers.get('x-purchase-token') || '',
+        128
+      );
+      const tokenHashMatch = Boolean(
+        providedAccessToken &&
+          purchase.access_token_hash &&
+          timingSafeEqualBytes(
+            hexToBytes(await sha256Hex(providedAccessToken)),
+            hexToBytes(String(purchase.access_token_hash))
+          )
+      );
+      const ownerMatch = isPurchaseOwnedByReader(purchase, activeReader);
+      const isAuthorizedViewer = ownerMatch || tokenHashMatch;
+
+      // Require ownership or checkout capability token when the purchase belongs to an account
+      if ((purchase.reader_account_id || purchase.buyer_email) && !isAuthorizedViewer) {
         return jsonResp(
-          {
-            ok: true,
-            status: purchase.status,
-            mpesaReceipt: purchase.mpesa_receipt || '',
-            resultDesc: purchase.review_note || '',
-          },
-          200,
+          { error: 'Sign in with the Library account used for this purchase to view its status.' },
+          403,
           corsHeaders
         );
       }
 
+      const buildStatusPayload = (status, extra = {}) => ({
+        ok: true,
+        status,
+        unlocked: status === 'verified',
+        resourceId: purchase.resource_id,
+        checkoutRequestId: purchase.checkout_request_id || checkoutRequestId,
+        mpesaReceipt: isAuthorizedViewer ? purchase.mpesa_receipt || extra.mpesaReceipt || '' : '',
+        resultDesc: extra.resultDesc ?? purchase.daraja_result_desc ?? purchase.review_note ?? '',
+        retryable: status === 'failed' || status === 'rejected',
+      });
+
+      if (purchase.status === 'verified' || purchase.status === 'failed' || purchase.status === 'rejected') {
+        return jsonResp(buildStatusPayload(purchase.status), 200, corsHeaders);
+      }
+
       if (purchase.status === 'pending_verification' || purchase.payment_method === 'sms_code') {
         return jsonResp(
-          {
-            ok: true,
-            status: purchase.status,
-            mpesaReceipt: purchase.mpesa_receipt || '',
-            resultDesc: 'Awaiting quick verification of your M-Pesa SMS confirmation code.',
-          },
+          buildStatusPayload(purchase.status, {
+            resultDesc:
+              purchase.review_note || 'Awaiting quick verification of your M-Pesa confirmation.',
+          }),
           200,
           corsHeaders
         );
@@ -1936,49 +2192,102 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
 
       const daraja = getDarajaConfig(env);
       if (!daraja.isConfigured) {
-        return jsonResp({ ok: true, status: 'pending' }, 200, corsHeaders);
+        return jsonResp(buildStatusPayload('pending'), 200, corsHeaders);
       }
 
       try {
         const token = await getDarajaAccessToken(daraja);
         const timestamp = formatDarajaTimestamp();
         const password = toBase64Ascii(`${daraja.shortcode}${daraja.passkey}${timestamp}`);
-        const qRes = await fetch(daraja.endpoints.stkPushQueryUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            BusinessShortCode: daraja.shortcode,
-            Password: password,
-            Timestamp: timestamp,
-            CheckoutRequestID: checkoutRequestId,
-          }),
-        });
+        const qRes = await fetchWithTimeout(
+          daraja.endpoints.stkPushQueryUrl,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              BusinessShortCode: daraja.shortcode,
+              Password: password,
+              Timestamp: timestamp,
+              CheckoutRequestID: checkoutRequestId,
+            }),
+          },
+          12_000
+        );
         const qJson = await qRes.json().catch(() => ({}));
-        if (String(qJson.ResultCode) === '0') {
+        const qCode =
+          qJson.ResultCode !== undefined && qJson.ResultCode !== null
+            ? String(qJson.ResultCode).trim()
+            : '';
+
+        if (qCode === '0') {
           const verifiedAt = new Date().toISOString();
-          await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
-            method: 'PATCH',
-            headers: { Prefer: 'return=minimal' },
-            body: JSON.stringify({ status: 'verified', verified_at: verifiedAt }),
-          });
-          const resRows = await sbRestJson(
+          const updatedRows = await patchPurchaseConditional(
             sb,
-            `public_library_resources?id=eq.${encodeURIComponent(purchase.resource_id)}&limit=1`
-          ).catch(() => []);
-          await creditSaleAtomically(sb, purchase, Array.isArray(resRows) ? resRows[0] : null);
-          return jsonResp({ ok: true, status: 'verified', resultDesc: qJson.ResultDesc || '' }, 200, corsHeaders);
+            `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+            {
+              status: 'verified',
+              verified_at: verifiedAt,
+            },
+            {
+              daraja_result_code: 0,
+              daraja_result_desc: cleanStr(String(qJson.ResultDesc || 'Confirmed via status check.'), 240),
+              paid_amount_kes: roundMoney(purchase.expected_amount_kes ?? purchase.amount_kes),
+              callback_verified: true,
+            }
+          );
+          const won = Array.isArray(updatedRows) ? updatedRows[0] : null;
+          if (won) {
+            const resRows = await sbRestJson(
+              sb,
+              `public_library_resources?id=eq.${encodeURIComponent(purchase.resource_id)}&limit=1`
+            ).catch(() => []);
+            await creditSaleAtomically(
+              sb,
+              { ...purchase, ...won, status: 'verified', verified_at: verifiedAt },
+              Array.isArray(resRows) ? resRows[0] : null
+            );
+          }
+          return jsonResp(
+            buildStatusPayload('verified', { resultDesc: qJson.ResultDesc || 'Payment confirmed.' }),
+            200,
+            corsHeaders
+          );
         }
-        if (qJson.ResultCode !== undefined && String(qJson.ResultCode) !== '') {
-          await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(purchase.id)}`, {
-            method: 'PATCH',
-            headers: { Prefer: 'return=minimal' },
-            body: JSON.stringify({ status: 'failed' }),
-          });
-          return jsonResp({ ok: true, status: 'failed', resultDesc: qJson.ResultDesc || '' }, 200, corsHeaders);
+
+        // Only treat definitive Daraja failure codes as failed; transient errorCode responses stay pending
+        if (qCode && qCode !== '0' && !qJson.errorCode) {
+          const failureMsg = mapDarajaFailureMessage(qCode, qJson.ResultDesc);
+          await patchPurchaseConditional(
+            sb,
+            `id=eq.${encodeURIComponent(purchase.id)}&status=neq.verified`,
+            {
+              status: 'failed',
+              review_note: failureMsg,
+            },
+            {
+              daraja_result_code: /^-?\d+$/.test(qCode) ? Number(qCode) : null,
+              daraja_result_desc: failureMsg,
+            }
+          ).catch(() => {});
+          return jsonResp(buildStatusPayload('failed', { resultDesc: failureMsg }), 200, corsHeaders);
         }
-        return jsonResp({ ok: true, status: purchase.status, resultDesc: qJson.ResultDesc || '' }, 200, corsHeaders);
+
+        return jsonResp(
+          buildStatusPayload(purchase.status, {
+            resultDesc:
+              qJson.ResultDesc || 'Still waiting for your M-Pesa PIN confirmation on your phone.',
+          }),
+          200,
+          corsHeaders
+        );
       } catch {
-        return jsonResp({ ok: true, status: purchase.status }, 200, corsHeaders);
+        return jsonResp(
+          buildStatusPayload(purchase.status, {
+            resultDesc: 'Still waiting for M-Pesa confirmation. We will keep checking safely.',
+          }),
+          200,
+          corsHeaders
+        );
       }
     }
 
@@ -2092,7 +2401,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
 
       if (action === 'checkout' && method === 'POST') {
         if (!checkRateLimit(request, 'pl_checkout', 15, 60_000)) {
-          return jsonResp({ error: 'Too many payment attempts. Please wait a minute.' }, 429, corsHeaders);
+          return jsonResp({ error: 'Too many payment attempts. Please wait a minute.', retryable: true }, 429, corsHeaders);
         }
         if (isFreeAccess(item.access_model, item.price_kes)) {
           return jsonResp({ error: 'This resource is free and does not require payment.' }, 400, corsHeaders);
@@ -2103,86 +2412,241 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         if (!phone) {
           return jsonResp({ error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678).' }, 400, corsHeaders);
         }
-        const daraja = getDarajaConfig(env);
-        if (!daraja.isConfigured) {
-          const instr = buildPaymentInstructions(env);
-          const tillHint = instr.type === 'till' && instr.tillNumber ? `Buy Goods Till ${instr.tillNumber}` : 'Paybill/Till';
+
+        // If the client sent a Public Library session token, reject expired/invalid tokens instead of creating orphaned guest orders
+        const rawReaderHeader = cleanStr(request.headers.get('x-public-lib-token') || '', 160);
+        const activeReader = rawReaderHeader ? await getPublicReaderSession(sb, request, url) : null;
+        if (rawReaderHeader && !activeReader) {
           return jsonResp(
             {
-              error: `Direct STK Push is not configured on this server yet. Use your in-app wallet STK Push or pay via ${tillHint} and submit your M-Pesa transaction code.`,
+              ok: false,
+              code: 'reader_session_expired',
+              error: 'Your Library session has expired. Please sign in again to keep this purchase on your account.',
+            },
+            401,
+            corsHeaders
+          );
+        }
+
+        const buyerEmail = activeReader?.account.email || normalizeEmail(parsed.data.buyerEmail) || null;
+        const phoneMasked = maskPhone(phone);
+        const idempotencyKey = sanitizeIdempotencyKey(
+          request.headers.get('Idempotency-Key') || parsed.data.idempotencyKey || ''
+        );
+
+        // Prevent duplicate purchases for already-owned resources by signed-in readers
+        if (activeReader) {
+          const ownedAccess = await hasVerifiedPurchaseAccess(sb, item.id, '', request, url);
+          if (ownedAccess.allowed) {
+            return jsonResp(
+              {
+                ok: true,
+                alreadyOwned: true,
+                status: 'verified',
+                message: 'You already own this resource. Opening your view-only copy.',
+              },
+              200,
+              corsHeaders
+            );
+          }
+        }
+
+        const daraja = getDarajaConfig(env);
+        if (!daraja.isConfigured) {
+          return jsonResp(
+            {
+              ok: false,
+              code: 'daraja_not_configured',
+              retryable: true,
+              error:
+                'M-Pesa STK Push is temporarily unavailable because payment credentials are not configured on the server. No money was charged. Please try again later or use Paybill/Till SMS code verification.',
               missing: daraja.missing,
-              tillNumber: instr.tillNumber,
             },
             503,
             corsHeaders
           );
         }
-        const activeReader = await getPublicReaderSession(sb, request, url);
-        const buyerEmail = activeReader?.account.email || normalizeEmail(parsed.data.buyerEmail) || null;
-        const taxConfig = await fetchTaxConfig(sb, env);
-        const token = await getDarajaAccessToken(daraja);
-        const timestamp = formatDarajaTimestamp();
-        const password = toBase64Ascii(`${daraja.shortcode}${daraja.passkey}${timestamp}`);
-        const amount = Math.max(1, Math.ceil(Number(item.price_kes)));
-        const callbackUrl = daraja.callbackUrl || `${url.origin}/api/public-library/mpesa/callback`;
 
-        const stkRes = await fetch(daraja.endpoints.stkPushUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            BusinessShortCode: daraja.shortcode,
-            Password: password,
-            Timestamp: timestamp,
-            TransactionType: daraja.transactionType,
-            Amount: amount,
-            PartyA: phone,
-            PartyB: daraja.partyB || daraja.shortcode,
-            PhoneNumber: phone,
-            CallBackURL: callbackUrl,
-            AccountReference: `LIB-${item.id.slice(-8)}`.slice(0, 12),
-            TransactionDesc: 'Public Library View Access',
-          }),
-        });
-        const stkJson = await stkRes.json().catch(() => ({}));
-        if (!stkRes.ok || stkJson.ResponseCode !== '0' || !stkJson.CheckoutRequestID) {
+        // Idempotency key deduplication (network retries / double-clicks)
+        if (idempotencyKey) {
+          try {
+            const existingByKey = await sbRestJson(
+              sb,
+              `public_library_purchases?idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&limit=1`
+            );
+            const hit = Array.isArray(existingByKey) ? existingByKey[0] : null;
+            if (hit) {
+              if (hit.resource_id !== item.id) {
+                return jsonResp(
+                  { error: 'Idempotency key was already used for a different resource.' },
+                  409,
+                  corsHeaders
+                );
+              }
+              return jsonResp(
+                {
+                  ok: true,
+                  reused: true,
+                  purchaseId: hit.id,
+                  checkoutRequestId: hit.checkout_request_id || '',
+                  status: hit.status,
+                  amountKes: Number(hit.amount_kes) || Math.max(1, Math.ceil(Number(item.price_kes))),
+                  message:
+                    hit.status === 'verified'
+                      ? 'This payment is already confirmed.'
+                      : 'An M-Pesa prompt for this order is already in progress. Check your phone.',
+                },
+                200,
+                corsHeaders
+              );
+            }
+          } catch (err) {
+            if (!isMissingColumnError(err)) throw err;
+          }
+        }
+
+        // Guard against duplicate STK prompts for same resource + phone within 90 seconds
+        const recentRows = await sbRestJson(
+          sb,
+          `public_library_purchases?resource_id=eq.${encodeURIComponent(item.id)}&buyer_phone_masked=eq.${encodeURIComponent(phoneMasked)}&status=eq.pending&order=created_at.desc&limit=1`
+        ).catch(() => []);
+        const recentPending = Array.isArray(recentRows) ? recentRows[0] : null;
+        if (
+          recentPending &&
+          recentPending.checkout_request_id &&
+          Date.now() - Date.parse(recentPending.created_at || '') < 90_000
+        ) {
           return jsonResp(
-            { error: stkJson.errorMessage || stkJson.CustomerMessage || 'M-Pesa STK Push could not be initiated.' },
+            {
+              ok: true,
+              reused: true,
+              purchaseId: recentPending.id,
+              checkoutRequestId: recentPending.checkout_request_id,
+              status: 'pending',
+              amountKes: Number(recentPending.amount_kes) || Math.max(1, Math.ceil(Number(item.price_kes))),
+              message:
+                'An M-Pesa prompt was already sent to this phone moments ago. Check your phone or wait a minute before retrying.',
+            },
+            200,
+            corsHeaders
+          );
+        }
+
+        // Authoritative backend price from database — ignore any client-supplied amount
+        const taxConfig = await fetchTaxConfig(sb, env);
+        const amount = Math.max(1, Math.ceil(Number(item.price_kes)));
+        const split = computeTaxSplit(amount, taxConfig.taxPercent);
+        const rawCallbackBase = daraja.callbackUrl || `${url.origin}/api/public-library/mpesa/callback`;
+        const callbackUrl = buildDarajaCallbackUrl(rawCallbackBase, daraja.callbackSecret);
+
+        let token;
+        try {
+          token = await getDarajaAccessToken(daraja);
+        } catch {
+          return jsonResp(
+            {
+              ok: false,
+              code: 'daraja_auth_failed',
+              retryable: true,
+              error: 'Could not reach Safaricom M-Pesa right now. No money was charged. Please retry in a moment.',
+            },
             502,
             corsHeaders
           );
         }
 
-        const split = computeTaxSplit(amount, taxConfig.taxPercent);
+        const timestamp = formatDarajaTimestamp();
+        const password = toBase64Ascii(`${daraja.shortcode}${daraja.passkey}${timestamp}`);
+        const stkRes = await fetchWithTimeout(
+          daraja.endpoints.stkPushUrl,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              BusinessShortCode: daraja.shortcode,
+              Password: password,
+              Timestamp: timestamp,
+              TransactionType: daraja.transactionType,
+              Amount: amount,
+              PartyA: phone,
+              PartyB: daraja.partyB || daraja.shortcode,
+              PhoneNumber: phone,
+              CallBackURL: callbackUrl,
+              AccountReference: `LIB-${String(item.id).slice(-8)}`.slice(0, 12),
+              TransactionDesc: 'Public Library View Access',
+            }),
+          },
+          18_000
+        ).catch(() => null);
+
+        if (!stkRes) {
+          return jsonResp(
+            {
+              ok: false,
+              code: 'daraja_timeout',
+              retryable: true,
+              error: 'Safaricom M-Pesa timed out before sending the prompt. No order was marked paid. Please try again.',
+            },
+            504,
+            corsHeaders
+          );
+        }
+
+        const stkJson = await stkRes.json().catch(() => ({}));
+        if (!stkRes.ok || String(stkJson.ResponseCode) !== '0' || !stkJson.CheckoutRequestID) {
+          return jsonResp(
+            {
+              ok: false,
+              code: 'daraja_rejected',
+              retryable: true,
+              error:
+                stkJson.errorMessage ||
+                stkJson.CustomerMessage ||
+                'M-Pesa STK Push could not be initiated. Please verify the phone number and try again.',
+            },
+            502,
+            corsHeaders
+          );
+        }
+
         const rawAccessToken = randomHex(24);
         const purchaseId = crypto.randomUUID();
-        await sbRestJson(sb, 'public_library_purchases', {
-          method: 'POST',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({
-            id: purchaseId,
-            resource_id: item.id,
-            resource_title: item.title,
-            seller_user_id: item.seller_user_id,
-            buyer_email: buyerEmail,
-            buyer_phone_masked: maskPhone(phone),
-            amount_kes: split.grossAmountKes,
-            tax_percent: split.taxPercent,
-            tax_amount_kes: split.taxAmountKes,
-            net_seller_amount_kes: split.netSellerAmountKes,
-            currency: 'KES',
-            payment_method: 'stk_push',
-            mpesa_receipt: '',
-            checkout_request_id: stkJson.CheckoutRequestID,
-            access_token_hash: await sha256Hex(rawAccessToken),
-            status: 'pending',
-          }),
-        });
+        const basePurchase = {
+          id: purchaseId,
+          resource_id: item.id,
+          resource_title: item.title,
+          seller_user_id: item.seller_user_id,
+          buyer_email: buyerEmail,
+          buyer_phone_masked: phoneMasked,
+          amount_kes: split.grossAmountKes,
+          tax_percent: split.taxPercent,
+          tax_amount_kes: split.taxAmountKes,
+          net_seller_amount_kes: split.netSellerAmountKes,
+          currency: 'KES',
+          payment_method: 'stk_push',
+          mpesa_receipt: '',
+          checkout_request_id: String(stkJson.CheckoutRequestID),
+          access_token_hash: await sha256Hex(rawAccessToken),
+          status: 'pending',
+        };
+        const extraPurchase = {
+          reader_account_id: activeReader?.account.id || null,
+          idempotency_key: idempotencyKey || null,
+          merchant_request_id: cleanStr(String(stkJson.MerchantRequestID || ''), 120),
+          expected_amount_kes: split.grossAmountKes,
+          daraja_result_desc: cleanStr(String(stkJson.CustomerMessage || 'STK Push initiated.'), 240),
+        };
+        await insertPurchaseSafe(sb, basePurchase, extraPurchase);
+
         return jsonResp(
           {
             ok: true,
             purchaseId,
-            checkoutRequestId: stkJson.CheckoutRequestID,
+            checkoutRequestId: String(stkJson.CheckoutRequestID),
+            merchantRequestId: cleanStr(String(stkJson.MerchantRequestID || ''), 120),
             accessToken: rawAccessToken,
+            status: 'pending',
+            amountKes: split.grossAmountKes,
             taxPercent: split.taxPercent,
             message: stkJson.CustomerMessage || 'Check your phone to enter your M-Pesa PIN.',
           },
@@ -2219,6 +2683,7 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         }
         const activeReader = await getPublicReaderSession(sb, request, url);
         const buyerEmail = activeReader?.account.email || normalizeEmail(parsed.data.buyerEmail) || null;
+        const phoneMasked = maskPhone(phone);
 
         const existingRows = await sbRestJson(
           sb,
@@ -2228,6 +2693,22 @@ export async function handlePublicLibraryRequest(request, env, url, corsHeaders 
         if (existingWithCode && existingWithCode.status === 'verified') {
           if (existingWithCode.resource_id !== item.id) {
             return jsonResp({ error: 'This M-Pesa confirmation code has already been used for another resource.' }, 409, corsHeaders);
+          }
+          // Enforce ownership check so another reader cannot hijack a verified payment by guessing the receipt code
+          const ownerMatch = isPurchaseOwnedByReader(existingWithCode, activeReader);
+          const phoneMatch = Boolean(
+            existingWithCode.buyer_phone_masked &&
+              phoneMasked === String(existingWithCode.buyer_phone_masked)
+          );
+          if (!ownerMatch && !phoneMatch) {
+            return jsonResp(
+              {
+                error:
+                  'This M-Pesa code is already linked to another buyer. Sign in with the email used during purchase or use the phone number you paid from.',
+              },
+              403,
+              corsHeaders
+            );
           }
           const rawAccessToken = randomHex(24);
           await sbRestJson(sb, `public_library_purchases?id=eq.${encodeURIComponent(existingWithCode.id)}`, {

@@ -41,7 +41,7 @@ function corsHeadersFor(request) {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
-      'Content-Type, Accept, Authorization, x-wafula-ticket, x-public-lib-token, x-supabase-apikey',
+      'Content-Type, Accept, Authorization, Idempotency-Key, x-wafula-ticket, x-public-lib-token, x-supabase-apikey',
     Vary: 'Origin',
   };
 }
